@@ -416,6 +416,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), which includes the five AppKit and parsi
 
 [Ghostty](https://ghostty.org)'s terminal (libghostty, MIT) is the second engine, chosen in **Settings ▸ General ▸ Terminal**; SwiftTerm stays the default while it proves itself. It is faster and draws more of what agents send. Ghostty runs the program itself and offers no view of its output, so a Ghostty desk always runs through Coldfall's holder, which gives Coldfall a copy of what the agent writes and what is typed; the desk's state comes from that copy by the same rules as any other desk. Release builds carry it. Building from source includes it only after `scripts/ghostty-kit.sh` has built the library (it needs Zig and Apple's Metal toolchain); without that the app builds with SwiftTerm alone.
 
+The glasses' app at `/glasses/` carries Even Realities' [Even Hub SDK](https://www.npmjs.com/package/@evenrealities/even_hub_sdk) (MIT), version 0.0.16 as published, so it can draw on Even G2 glasses. It makes no network requests of its own. To use it, turn on developer mode in Even's app, give its permissions your own Tailscale address (that stays on your phone, not in this repo), open Coldfall's inbox link inside Even's app once, then go to `/glasses/` there.
+
 ## Renamed from Deskwork
 
 This project was called Deskwork until 20 September 2026. The name had to go: a live federal registration for `DESKWORKS`, held since 1989 for "computer programs for … personal productivity services", sits in the same class, and singular and plural forms are routinely treated as the same mark.

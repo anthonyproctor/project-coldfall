@@ -5351,6 +5351,20 @@ do {
     check("glasses: never presses keys", h.pressed.isEmpty)
     _ = respond(req("POST", "/api/glasses/end", body: "{}", cookie: sid))
     eq("glasses: ended, it can't send", respond(req("POST", "/api/glasses/send", body: #"{"desk":"idle","text":"hi"}"#, cookie: sid)).status, 403)
+    let sdk = respond(req("GET", "/glasses/even_hub_sdk.js"))
+    eq("glasses: Even's SDK is served as published",
+       SHA256.hash(data: sdk.body).map { String(format: "%02x", $0) }.joined(), "cbad997cff08c45ccbbd3a209ade4893ac974ac686939beab05885ad3bee2d40")
+    for p in ["/glasses/", "/glasses/app.js", "/glasses/even_hub_sdk.js"] {
+        let resp = respond(req("GET", p))
+        check("glasses: \(p) is served under its own policy, scripts only from here",
+              resp.status == 200 && resp.headers.contains { $0.0 == "Content-Security-Policy" && $0.1.contains("script-src 'self'") && $0.1.contains("connect-src 'self'") })
+    }
+    check("glasses: the app reads the session's end in seconds", Inbox.glassesAppJS.contains("new Date(until * 1000)"))
+    check("glasses: the app calls nothing but its own routes and the chat",
+          !Inbox.glassesAppJS.contains("/api/keys") && !Inbox.glassesAppJS.contains("/api/stop") && !Inbox.glassesAppJS.contains("/api/open")
+          && !Inbox.glassesAppJS.contains("/api/interrupt") && !Inbox.glassesAppJS.contains("/api/upload"))
+    let noCookie = Inbox.respond(Inbox.Request(method: "GET", path: "/glasses/app.js"), token: tok, allowedHosts: ["127.0.0.1"], host: h)
+    check("glasses: and none of it without the inbox's cookie", noCookie.status != 200)
     check("glasses: its page is served with the page policy", respond(req("GET", "/glasses")).headers.contains { $0.0 == "Content-Security-Policy" })
     var d = Desk(name: "hub"); d.glasses = true
     let path = testSandbox + "/glasses-desks.toml"

@@ -751,6 +751,15 @@ extension Inbox {
             let a = host.inboxSend(name, text: text)
             Glasses.log(desk: name, chars: text.count, outcome: a.outcome.rawValue)
             return answer(a)
+        case ("GET", "/glasses/"):
+            return Response(status: 200, headers: [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"), glassesAppPolicy],
+                            body: Data(glassesAppHTML.utf8))
+        case ("GET", "/glasses/app.js"):
+            return Response(status: 200, headers: [("Content-Type", "text/javascript; charset=utf-8"), ("Cache-Control", "no-store"), glassesAppPolicy],
+                            body: Data(glassesAppJS.utf8))
+        case ("GET", "/glasses/even_hub_sdk.js"):
+            return Response(status: 200, headers: [("Content-Type", "text/javascript; charset=utf-8"), ("Cache-Control", "no-store"), glassesAppPolicy],
+                            body: evenHubSDK)
         case ("GET", "/glasses"):
             return Response(status: 200, headers: [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"), pagePolicy],
                             body: Data(glassesPage.utf8))
@@ -790,7 +799,7 @@ extension Inbox {
              (_, "/api/faceid/register"), (_, "/api/faceid/verify"), (_, "/api/notice/clear"), (_, "/api/stop"), (_, "/api/pin"),
              (_, "/api/upload"), (_, "/api/chat"), (_, "/api/interrupt"), (_, "/api/look"), (_, "/api/report"),
              (_, "/api/glasses/begin"), (_, "/api/glasses/redeem"), (_, "/api/glasses/state"), (_, "/api/glasses/end"),
-             (_, "/api/glasses/send"), (_, "/glasses"):
+             (_, "/api/glasses/send"), (_, "/glasses"), (_, "/glasses/"), (_, "/glasses/app.js"), (_, "/glasses/even_hub_sdk.js"):
             return .text("Method not allowed.", status: 405)
         default:
             return .text("Not found.", status: 404)

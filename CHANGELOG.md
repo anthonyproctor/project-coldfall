@@ -17,7 +17,9 @@ opens this file.
   answer a question or a permission prompt, start or stop a desk, or anything
   else. **End it** stops it early. `/glasses` is a plain page for the glasses'
   app; each send is a line in `~/.local/share/coldfall/phone/glasses.log`, never
-  the words. It needs Face ID set up for the phone first.
+  the words. It needs Face ID set up for the phone first. `/glasses/` is the app
+  for Even Realities G2 glasses: the same session, with the latest reply drawn on
+  the lens; it carries Even's Even Hub SDK (MIT).
 
 ## [0.3.62] - 2026-11-27
 
