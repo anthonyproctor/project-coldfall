@@ -125,7 +125,13 @@ Each desk shows which vendor is behind it, and each runtime can have a **home** 
 
 ## Install
 
-Two ways. Download the app, or build it yourself.
+Three ways. One line in Terminal, download the app, or build it yourself.
+
+**One line.** This asks GitHub for the latest release, checks the zip against the SHA-256 GitHub publishes and the app's signature, puts it in Applications, and opens it. It installs nothing if a check fails, and run again, it updates. A file fetched by curl isn't marked as downloaded, so macOS doesn't stop the first launch. [Read the script](server/public/install.sh) first; [the install page](https://project-coldfall.vercel.app/install) has more.
+
+```sh
+curl -fsSL https://project-coldfall.vercel.app/install.sh | bash
+```
 
 **Download.** Get `Project-Coldfall.app.zip` from [Releases](https://github.com/anthonyproctor/project-coldfall/releases), unzip it, and drag it to Applications. It is not signed or notarized yet, so macOS blocks the first launch. The next section walks through it.
 
