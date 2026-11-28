@@ -9,8 +9,9 @@
 #   3. Checks it against the SHA-256 GitHub publishes for that file, and stops
 #      if they differ.
 #   4. Unzips it and checks the app's code signature is intact.
-#   5. Puts "Project Coldfall.app" in /Applications (or ~/Applications if you
-#      can't write to /Applications), replacing an older copy, then opens it.
+#   5. Puts "Project Coldfall.app" where it already is if you have it (replacing
+#      that copy), else in /Applications (or ~/Applications if you can't write
+#      to /Applications), then opens it.
 #
 # A file curl downloads isn't marked as "downloaded from the internet", so macOS
 # doesn't stop the first launch with "Apple could not verify". That check is
@@ -69,7 +70,10 @@ ditto -x -k "$tmp/$ASSET" "$tmp/unzipped" || fail "couldn't unzip the download."
 codesign --verify --deep --strict "$tmp/unzipped/$APP" 2>/dev/null || fail "the app's signature is broken. Nothing was installed."
 say "Checked: the app's signature is intact."
 
+# An update goes where the app already is, so there's never a second copy.
 if [ -n "${COLDFALL_INSTALL_DIR:-}" ]; then dest="$COLDFALL_INSTALL_DIR"
+elif [ -d "/Applications/$APP" ]; then dest="/Applications"
+elif [ -d "$HOME/Applications/$APP" ]; then dest="$HOME/Applications"
 elif [ -w /Applications ]; then dest="/Applications"
 else dest="$HOME/Applications"; fi
 mkdir -p "$dest"
