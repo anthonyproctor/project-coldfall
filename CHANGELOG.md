@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.63] - 2026-11-28
+
+Glasses sessions and the Even G2 glasses' app
+
 ### Added
 
 - **Glasses sessions, for talking to desks hands-free.** On the phone page,
@@ -1524,7 +1528,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.62...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.63...HEAD
+[0.3.63]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.62...v0.3.63
 [0.3.62]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.61...v0.3.62
 [0.3.61]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.60...v0.3.61
 [0.3.60]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.59...v0.3.60
