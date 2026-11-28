@@ -232,6 +232,10 @@ h2{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
       </div>
     </section>
     <section id="help">
+      <div class="card" id="glasses"><div id="glsay">Glasses: send to your desks hands-free for up to an hour, after Face ID.</div>
+        <div id="glcode" class="hidden" style="font:600 28px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.08em;color:var(--text);margin-top:10px"></div>
+        <div class="keys"><button id="glstart">Start a glasses session</button><button id="glend" class="hidden">End it</button></div>
+      </div>
       <div class="card">Something not working right? Your Mac keeps what this page notices going wrong.
         <div class="keys"><button id="reportbtn">Report a problem</button></div>
       </div>
@@ -603,7 +607,36 @@ for (const b of $("chips").querySelectorAll("button")) b.onclick = () => {
   renderAsks(); renderList();
 };
 $("q").addEventListener("input", renderList);
-function openDrawer() { refreshList(); document.body.classList.add("drawer"); }
+function openDrawer() { refreshList(); glassesState(); document.body.classList.add("drawer"); }
+
+// Glasses: Face ID here gives a one-time code; the glasses' app types it in
+// and can then send to the desks marked for glasses, for an hour at most.
+let glTimer = 0;
+function hm(t) { return new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}); }
+async function glassesState() {
+  try {
+    const s = await api("/api/glasses/state");
+    const on = s.anyUntil > Date.now() / 1000;
+    if (!$("glcode").classList.contains("hidden")) return;
+    $("glsay").textContent = on ? "A glasses session runs until " + hm(s.anyUntil) + ". It can send to " + (s.desks || []).join(", ") + "."
+      : "Glasses: send to " + ((s.desks || []).length ? (s.desks || []).join(", ") : "desks marked for glasses") + " hands-free, for up to an hour, after Face ID.";
+    $("glend").classList.toggle("hidden", !on);
+  } catch (e) {}
+}
+$("glstart").onclick = async () => {
+  const r = await act("/api/glasses/begin", {});
+  if (!r.ok) { $("glsay").textContent = r.message || "Couldn't start a glasses session."; return; }
+  const code = r.code.slice(0, 4) + "-" + r.code.slice(4);
+  $("glcode").textContent = code; $("glcode").classList.remove("hidden");
+  let left = r.seconds;
+  clearInterval(glTimer);
+  const tick = () => {
+    $("glsay").textContent = "Type this in the glasses' app within " + left + "s. It works once. The session can send to " + r.desks.join(", ") + " for " + r.minutes + " minutes.";
+    if (left-- <= 0) { clearInterval(glTimer); $("glcode").classList.add("hidden"); glassesState(); }
+  };
+  tick(); glTimer = setInterval(tick, 1000);
+};
+$("glend").onclick = () => { api("/api/glasses/end", {}).then(r => { say(r.message); $("glcode").classList.add("hidden"); glassesState(); }).catch(e => say(e.message)); };
 function closeDrawer() { document.body.classList.remove("drawer"); }
 $("menu").onclick = openDrawer;
 $("reportbtn").onclick = reportSheet;
@@ -1263,6 +1296,96 @@ self.addEventListener("notificationclick", e => {
 
     /// Shown instead of the inbox when the secret isn't there: a page opened
     /// from a Home Screen has no address bar to put the link in.
+    /// The glasses' page: one session, the desks marked for glasses, a box to
+    /// send, and the latest reply in large type (see Glasses). Plain on purpose:
+    /// the glasses' own app shapes it for the lens.
+    public static let glassesPage = #"""
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Coldfall glasses</title>
+<style>
+:root{--bg:#000;--text:#f2f2f2;--dim:#9a9a9a;--line:#333;--accent:#e9e6ec}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.4 -apple-system,system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px 24px}
+h1{font-size:20px;margin:0 0 12px}
+.dim{color:var(--dim);font-size:14px}
+input,textarea{width:100%;box-sizing:border-box;background:#111;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;font-size:18px}
+button{background:#1c1c1c;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font:inherit;margin:6px 6px 0 0}
+button.on{background:var(--accent);color:#000;font-weight:600}
+#reply{white-space:pre-wrap;font-size:22px;line-height:1.35;margin:14px 0;min-height:3em}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Coldfall glasses</h1>
+<div id="start" hidden>
+  <p class="dim">On the phone page, open the desk list and tap Start a glasses session. Face ID gives a code; type it here within a minute.</p>
+  <input id="code" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code from the phone page">
+  <button id="redeem">Start</button>
+</div>
+<div id="live" hidden>
+  <div class="dim" id="until"></div>
+  <div id="desks"></div>
+  <div id="reply" aria-live="polite"></div>
+  <textarea id="msg" rows="2" placeholder="Say or type a message"></textarea>
+  <button id="send">Send</button>
+  <button id="end">End session</button>
+</div>
+<p class="dim" id="say"></p>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let desk = null, desks = [];
+function say(t) { $("say").textContent = t || ""; }
+async function post(p, b) {
+  const r = await fetch(p, {method: "POST", headers: {"Content-Type": "application/json", "X-Coldfall": "1"}, body: JSON.stringify(b || {})});
+  if (r.status === 401) throw new Error("Open the inbox link from Coldfall's Settings here first.");
+  return r.json();
+}
+async function state() {
+  try {
+    const r = await fetch("/api/glasses/state");
+    if (r.status === 401) { say("Open the inbox link from Coldfall's Settings here first."); return; }
+    const s = await r.json();
+    desks = s.desks || [];
+    if (!desks.includes(desk)) desk = desks[0] || null;
+    $("start").hidden = s.active; $("live").hidden = !s.active;
+    if (s.active) {
+      $("until").textContent = "Session until " + new Date(s.until * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+      const box = $("desks"); box.textContent = "";
+      for (const d of desks) {
+        const b = document.createElement("button"); b.textContent = d; b.className = d === desk ? "on" : "";
+        b.onclick = () => { desk = d; state(); reply(); }; box.append(b);
+      }
+    }
+  } catch (e) { say("Can't reach your Mac."); }
+}
+async function reply() {
+  if (!desk || $("live").hidden) return;
+  try {
+    const r = await fetch("/api/chat?desk=" + encodeURIComponent(desk)).then(x => x.json());
+    const last = (r.messages || []).filter(m => m.role === "assistant").pop();
+    if (last) $("reply").textContent = last.text.length > 700 ? "…" + last.text.slice(-700) : last.text;
+  } catch (e) {}
+}
+$("redeem").onclick = async () => {
+  try { const r = await post("/api/glasses/redeem", {code: $("code").value}); say(r.ok ? "" : r.message); $("code").value = ""; state(); }
+  catch (e) { say(e.message); }
+};
+$("send").onclick = async () => {
+  const text = $("msg").value.trim(); if (!text || !desk) return;
+  try { const r = await post("/api/glasses/send", {desk, text}); say(r.message); if (r.outcome === "sent") $("msg").value = ""; if (r.outcome === "noSession") state(); }
+  catch (e) { say(e.message); }
+};
+$("end").onclick = async () => { try { await post("/api/glasses/end"); } catch (e) {} state(); };
+state(); setInterval(() => { state(); reply(); }, 4000);
+</script>
+</body>
+</html>
+"""#
+
     public static let askPage = #"""
 <!doctype html>
 <html lang="en">

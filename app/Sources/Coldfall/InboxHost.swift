@@ -80,6 +80,7 @@ extension Controller: InboxHost {
     }
 
     func inboxThemeFamily() -> String? { DeskConfig.themeSettings().palette }
+    func inboxGlassesDesks() -> [String] { desks.filter { $0.glasses && !$0.hidden }.map(\.name) }
 
     func inboxInterrupt(_ name: String) -> (ok: Bool, message: String) {
         guard let d = desks.first(where: { $0.name == name }), !d.hidden else { return (false, "No such desk.") }

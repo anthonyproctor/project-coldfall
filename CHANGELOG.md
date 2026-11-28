@@ -8,6 +8,17 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Glasses sessions, for talking to desks hands-free.** On the phone page,
+  **Start a glasses session** asks for Face ID and shows a one-time code (good
+  for a minute) that the glasses' app types in. For up to an hour it can send to
+  desks marked `glasses = true` in desks.toml, and read their replies; it can't
+  answer a question or a permission prompt, start or stop a desk, or anything
+  else. **End it** stops it early. `/glasses` is a plain page for the glasses'
+  app; each send is a line in `~/.local/share/coldfall/phone/glasses.log`, never
+  the words. It needs Face ID set up for the phone first.
+
 ## [0.3.62] - 2026-11-27
 
 The simple window: the desk list and the desk, nothing else

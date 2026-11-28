@@ -42,6 +42,14 @@ Fixes go into the newest release only.
   any other file, through it is a hole. The page sends its own trouble and
   problem reports to the Mac; one landing anywhere but Coldfall's `phone` folder,
   or a screenshot kept as anything but a picture, is a hole.
+- **Glasses.** A glasses session starts only with Face ID on a phone that has
+  been set up for it. That gives a one-time code, good for 60 seconds, which the
+  glasses' app trades for a session of an hour at most. A session can only send
+  text to desks marked `glasses = true`; it can't press keys (so it can't answer
+  a question or a permission prompt), start, stop, interrupt or attach anything,
+  and it ends from the phone page. Starting one without Face ID, a code working
+  twice or late, a session outliving its hour, or one sending anywhere else or
+  doing anything else is a hole.
 - **One desk reaching another.** `coldfall-cli send`, `ask` and `wake` let an
   agent in one desk reach another. Getting past the limits on them (a desk's
   `wake_from` list, the refusal to type into a desk that is asking a question)

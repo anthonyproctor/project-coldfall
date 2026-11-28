@@ -55,6 +55,8 @@ public struct Desk {
     /// Holder). Nil follows the setting in Settings, Desks; `keep_running`
     /// in desks.toml turns it on or off for this desk alone.
     public var keepRunning: Bool?
+    /// `glasses = true`: a glasses session (see Glasses) may send to this desk.
+    public var glasses: Bool = false
     /// The badge in the desk list, if not the vendor's letter: one
     /// character or emoji (`icon` in desks.toml).
     public var icon: String?
@@ -441,6 +443,7 @@ public enum DeskConfig {
             case "wake_chain": current?.wakeChain = val == "true"
             case "wake_per_hour": current?.wakePerHour = Int(val).map { max(0, $0) }
             case "keep_running": current?.keepRunning = val == "true" ? true : (val == "false" ? false : nil)
+            case "glasses": current?.glasses = val == "true"
             case "session": current?.session = UUID(uuidString: val) != nil ? val.lowercased() : nil
             case "cwd":     current?.cwd = val
             case "command": current?.command = val
@@ -590,6 +593,7 @@ public enum DeskConfig {
             if d.hidden { out += "hidden = true\n" }
             if d.pinned { out += "pinned = true\n" }
             if let k = d.keepRunning { out += "keep_running = \(k)\n" }
+            if d.glasses { out += "glasses = true\n" }
             if let w = d.wakeFrom {
                 out += "wake_from = [" + w.map { "\"\(TomlText.escape($0))\"" }.joined(separator: ", ") + "]\n"
             }

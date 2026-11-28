@@ -298,7 +298,7 @@ public enum Inbox {
     /// script is allowed by its SHA-256, not by 'unsafe-inline', so text that
     /// found its way into the page could never run as a script.
     public static let pagePolicy = ("Content-Security-Policy",
-                             "default-src 'none'; script-src " + (scriptHashes(page) + scriptHashes(askPage)).map { "'\($0)'" }.joined(separator: " ")
+                             "default-src 'none'; script-src " + (scriptHashes(page) + scriptHashes(askPage) + scriptHashes(glassesPage)).map { "'\($0)'" }.joined(separator: " ")
                              + "; style-src 'unsafe-inline'; connect-src 'self'; "
                              + "img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'")
 
@@ -472,6 +472,8 @@ public protocol InboxHost: AnyObject {
     func inboxInterrupt(_ name: String) -> (ok: Bool, message: String)
     /// The theme the Mac is in (desks.toml's palette), for the page to follow.
     func inboxThemeFamily() -> String?
+    /// Desks marked `glasses = true`, not hidden: what a glasses session may send to.
+    func inboxGlassesDesks() -> [String]
 }
 
 extension InboxHost {
@@ -484,6 +486,8 @@ extension InboxHost {
     public func inboxChat(_ name: String, before: Int?) -> Inbox.ChatAnswer { .none("No conversation to show here.") }
     public func inboxInterrupt(_ name: String) -> (ok: Bool, message: String) { (false, "Stopping a turn isn't available here.") }
     public func inboxThemeFamily() -> String? { nil }
+    /// Desks marked `glasses = true`, not hidden: what a glasses session may send to.
+    public func inboxGlassesDesks() -> [String] { [] }
 }
 
 extension Inbox {
@@ -703,6 +707,53 @@ extension Inbox {
             let shot = fields(r.body)["shot"].flatMap { Data(base64Encoded: $0) }
             let n = PhoneLog.record(r.body, shot: shot)
             return .json(["ok": n > 0, "kept": n, "message": n > 0 ? "Sent to your Mac." : "Nothing to send."])
+        case ("POST", "/api/glasses/begin"):
+            // A glasses session starts with Face ID, always: a phone without
+            // a passkey can't start one, whatever the inbox link allows.
+            guard PhoneKey.required else {
+                return .json(["ok": false, "message": "Set up Face ID first: on the Mac, Settings, General, Set Up a Phone."], status: 403)
+            }
+            if let no = needsFaceID(fields(r.body)) { return no }
+            let desks = host.inboxGlassesDesks()
+            guard !desks.isEmpty else {
+                return .json(["ok": false, "message": "No desk is marked for glasses. Add glasses = true to a desk in desks.toml."], status: 400)
+            }
+            return .json(["ok": true, "code": Glasses.begin(), "seconds": Int(Glasses.codeSeconds),
+                          "minutes": Int(Glasses.sessionSeconds / 60), "desks": desks])
+        case ("POST", "/api/glasses/redeem"):
+            guard let id = Glasses.redeem(fields(r.body)["code"] ?? "") else {
+                return .json(["ok": false, "message": "That code didn't work. Codes last a minute and work once."], status: 403)
+            }
+            var resp = Response.json(["ok": true, "until": Int(Glasses.until(id)?.timeIntervalSince1970 ?? 0),
+                                      "desks": host.inboxGlassesDesks()])
+            resp.headers.append(("Set-Cookie", "\(Glasses.cookieName)=\(id); HttpOnly; SameSite=Strict; Path=/; Max-Age=\(Int(Glasses.sessionSeconds))"
+                                 + (cameSecure(r) ? "; Secure" : "")))
+            return resp
+        case ("GET", "/api/glasses/state"):
+            let mine = Glasses.until(r.cookies[Glasses.cookieName])
+            return .json(["active": mine != nil, "until": Int(mine?.timeIntervalSince1970 ?? 0),
+                          "anyUntil": Int(Glasses.anyUntil()?.timeIntervalSince1970 ?? 0), "desks": host.inboxGlassesDesks()])
+        case ("POST", "/api/glasses/end"):
+            Glasses.end()
+            return .json(["ok": true, "message": "Glasses session ended."])
+        case ("POST", "/api/glasses/send"):
+            guard Glasses.until(r.cookies[Glasses.cookieName]) != nil else {
+                return .json(["outcome": "noSession", "message": "No glasses session. Start one from the phone page."], status: 403)
+            }
+            let f = fields(r.body)
+            guard let name = f["desk"], let text = f["text"], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .json(["outcome": "bad", "message": "Send needs a desk and text."], status: 400)
+            }
+            guard host.inboxGlassesDesks().contains(name) else {
+                Glasses.log(desk: name, chars: text.count, outcome: "notAllowed")
+                return .json(["outcome": "notAllowed", "message": "\(name) isn't marked for glasses."], status: 403)
+            }
+            let a = host.inboxSend(name, text: text)
+            Glasses.log(desk: name, chars: text.count, outcome: a.outcome.rawValue)
+            return answer(a)
+        case ("GET", "/glasses"):
+            return Response(status: 200, headers: [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"), pagePolicy],
+                            body: Data(glassesPage.utf8))
         case ("POST", "/api/faceid/state"):
             let e = PhoneKey.expect(host: r.headers["host"] ?? "", secure: cameSecure(r))
             return .json(["required": PhoneKey.required, "pairing": PhoneKey.pairing(), "here": e != nil,
@@ -737,7 +788,9 @@ extension Inbox {
              (_, "/manifest.webmanifest"), (_, "/sw.js"), (_, "/api/push/state"), (_, "/api/push/subscribe"),
              (_, "/api/push/unsubscribe"), (_, "/api/push/test"), (_, "/api/faceid/state"), (_, "/api/faceid/begin"),
              (_, "/api/faceid/register"), (_, "/api/faceid/verify"), (_, "/api/notice/clear"), (_, "/api/stop"), (_, "/api/pin"),
-             (_, "/api/upload"), (_, "/api/chat"), (_, "/api/interrupt"), (_, "/api/look"), (_, "/api/report"):
+             (_, "/api/upload"), (_, "/api/chat"), (_, "/api/interrupt"), (_, "/api/look"), (_, "/api/report"),
+             (_, "/api/glasses/begin"), (_, "/api/glasses/redeem"), (_, "/api/glasses/state"), (_, "/api/glasses/end"),
+             (_, "/api/glasses/send"), (_, "/glasses"):
             return .text("Method not allowed.", status: 405)
         default:
             return .text("Not found.", status: 404)

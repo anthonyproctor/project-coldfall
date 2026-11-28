@@ -4222,6 +4222,8 @@ do {
 
 final class FakeInboxHost: InboxHost {
     var sent: [(String, String)] = [], pressed: [(String, [UInt8])] = [], opened: [String] = []
+    var glasses: [String] = []
+    func inboxGlassesDesks() -> [String] { glasses }
     var blocked = Set<String>()
     func inboxRows() -> [Inbox.Row] {
         [Inbox.Row(name: "idle", group: nil, runtime: "claude", running: true, activity: "quiet", lastOutput: 50),
@@ -5296,6 +5298,64 @@ do {
     let cjob = FirstDesk.job(name: "ops", runtime: "codex", taken: [])
     FirstDesk.makeFolder(cjob, home: home)
     check("first desk: other agents read AGENTS.md", FileManager.default.fileExists(atPath: home + "/Coldfall/ops/AGENTS.md"))
+}
+
+// MARK: - glasses sessions (Glasses)
+do {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    Glasses.end()
+    let c = Glasses.begin(now: t0)
+    check("glasses: a code is 8 easy characters", c.count == 8 && c.allSatisfy { Glasses.alphabet.contains($0) })
+    let id = Glasses.redeem(c.lowercased(), now: t0.addingTimeInterval(30))
+    check("glasses: a code works within its minute, typed any case", id != nil)
+    eq("glasses: and only once", Glasses.redeem(c, now: t0.addingTimeInterval(31)), nil)
+    eq("glasses: the session lasts an hour", Glasses.until(id, now: t0.addingTimeInterval(30))?.timeIntervalSince(t0), 3630)
+    eq("glasses: and not past it", Glasses.until(id, now: t0.addingTimeInterval(3631)), nil)
+    let late = Glasses.begin(now: t0)
+    eq("glasses: a code past its minute fails", Glasses.redeem(late, now: t0.addingTimeInterval(61)), nil)
+    let waiting = Glasses.begin(now: t0)
+    for _ in 0..<5 { _ = Glasses.redeem("WRONGONE", now: t0) }
+    eq("glasses: five wrong codes throw away the ones waiting", Glasses.redeem(waiting, now: t0), nil)
+    let again = Glasses.redeem(Glasses.begin(now: t0), now: t0)
+    Glasses.end()
+    eq("glasses: ending ends every session", Glasses.until(again, now: t0), nil)
+
+    let tok = String(repeating: "g", count: 43)
+    func req(_ m: String, _ target: String, body: String = "", cookie: String? = nil) -> Inbox.Request {
+        var raw = "\(m) \(target) HTTP/1.1\r\nHost: 127.0.0.1:47101\r\nCookie: cf_inbox=\(Inbox.cookieValue(tok))"
+        if let cookie { raw += "; cf_glasses=\(cookie)" }
+        raw += "\r\nX-Coldfall: 1\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
+        guard case .request(let r) = Inbox.parse(Data(raw.utf8)) else { return Inbox.Request(method: "BAD", path: "") }
+        return r
+    }
+    let h = FakeInboxHost()
+    h.glasses = ["idle"]
+    func respond(_ r: Inbox.Request) -> Inbox.Response { Inbox.respond(r, token: tok, allowedHosts: ["127.0.0.1"], host: h) }
+    func json(_ r: Inbox.Response) -> [String: Any] { (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any] ?? [:] }
+    if !PhoneKey.required {
+        eq("glasses: no session without Face ID set up", respond(req("POST", "/api/glasses/begin", body: "{}")).status, 403)
+    }
+    eq("glasses: no sending without a session", respond(req("POST", "/api/glasses/send", body: #"{"desk":"idle","text":"hi"}"#)).status, 403)
+    let r = respond(req("POST", "/api/glasses/redeem", body: #"{"code":"\#(Glasses.begin())"}"#))
+    let cookie = r.headers.first { $0.0 == "Set-Cookie" }?.1 ?? ""
+    check("glasses: redeeming sets a session cookie, HttpOnly and SameSite", cookie.hasPrefix("cf_glasses=") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict") && cookie.contains("Max-Age=3600"))
+    let sid = String(cookie.dropFirst("cf_glasses=".count).prefix { $0 != ";" })
+    eq("glasses: the page sees its session", json(respond(req("GET", "/api/glasses/state", cookie: sid)))["active"] as? Bool, true)
+    let sent = respond(req("POST", "/api/glasses/send", body: #"{"desk":"idle","text":"what's next?"}"#, cookie: sid))
+    check("glasses: sends to a desk marked for glasses", sent.status == 200 && h.sent.last?.0 == "idle" && h.sent.last?.1 == "what's next?")
+    let n = h.sent.count
+    eq("glasses: not to any other desk", respond(req("POST", "/api/glasses/send", body: #"{"desk":"done","text":"hi"}"#, cookie: sid)).status, 403)
+    check("glasses: which got nothing", h.sent.count == n)
+    check("glasses: the log has the send, not the words",
+          Glasses.readLog().contains { $0.contains("send idle 12 chars sent") } && !Glasses.readLog().joined().contains("what's next"))
+    check("glasses: never presses keys", h.pressed.isEmpty)
+    _ = respond(req("POST", "/api/glasses/end", body: "{}", cookie: sid))
+    eq("glasses: ended, it can't send", respond(req("POST", "/api/glasses/send", body: #"{"desk":"idle","text":"hi"}"#, cookie: sid)).status, 403)
+    check("glasses: its page is served with the page policy", respond(req("GET", "/glasses")).headers.contains { $0.0 == "Content-Security-Policy" })
+    var d = Desk(name: "hub"); d.glasses = true
+    let path = testSandbox + "/glasses-desks.toml"
+    DeskConfig.write([d, Desk(name: "other")], to: path)
+    eq("glasses: glasses = true is kept in desks.toml", DeskConfig.load(path: path).map(\.glasses), [true, false])
 }
 
 // MARK: - the suite must not touch a real home directory
