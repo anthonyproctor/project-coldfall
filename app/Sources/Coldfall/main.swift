@@ -1550,6 +1550,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         besideMenu.delegate = self
         ob.submenu = besideMenu
         deskMenu.addItem(ob)
+        let sa = NSMenuItem(title: "Show All Side by Side", action: #selector(showAllBeside(_:)), keyEquivalent: "a")
+        sa.keyEquivalentModifierMask = [.command, .option]
+        sa.target = self
+        deskMenu.addItem(sa)
+        let so = NSMenuItem(title: "Show Only This Desk", action: #selector(showOnlyThis(_:)), keyEquivalent: "1")
+        so.keyEquivalentModifierMask = [.command, .option]
+        so.target = self
+        deskMenu.addItem(so)
         let cb = NSMenuItem(title: "Take Desk Off Screen", action: #selector(closeBeside), keyEquivalent: "w")
         cb.keyEquivalentModifierMask = [.command, .option]
         cb.target = self
@@ -3345,6 +3353,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             if m.items.count > 1, !m.items[1].isSeparatorItem { m.insertItem(.separator(), at: 1) }
         }
         while m.items.first?.isSeparatorItem == true { m.removeItem(at: 0) }
+        addScreenItems(to: m, for: name)
         addTabGroupItems(to: m, for: name)
         return m
     }
@@ -3531,6 +3540,58 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         if hadKeys || visible == nil { focusSlot(next) } else { syncPairFocus(); refreshTabs(sidebar.status) }
     }
 
+    /// The desk a tab's menu item is about, or the one with the keys.
+    func deskFor(_ sender: Any?) -> String? {
+        (sender as? NSMenuItem)?.representedObject as? String ?? visible?.desk.name
+    }
+
+    /// Show All Side by Side: the tab row's desks on screen at once, in its
+    /// order, six at most (see DeskGrid.allBeside), with the keys on the desk
+    /// it was asked from. Desks it leaves off keep running as tabs.
+    @objc func showAllBeside(_ sender: Any?) {
+        guard let keep = deskFor(sender) else { return }
+        let want = DeskGrid.allBeside(row: tabRow, keep: keep).shown.filter { deskIndex($0) != nil }
+        guard want.count > 1, let first = want.first else { NSSound.beep(); return }
+        showOnly(first)
+        for n in want.dropFirst() { if let i = deskIndex(n) { openBeside(i) } }
+        if let k = slots.firstIndex(where: { $0.session?.desk.name == keep }) { focusSlot(k) }
+        refreshTabs(sidebar.status)
+    }
+
+    /// Show Only This Desk: back to one screen. The others leave it and keep running.
+    @objc func showOnlyThis(_ sender: Any?) {
+        guard let keep = deskFor(sender) else { return }
+        showOnly(keep)
+        refreshTabs(sidebar.status)
+    }
+
+    func showOnly(_ name: String) {
+        guard let i = deskIndex(name) else { return }
+        if let k = slots.firstIndex(where: { $0.session?.desk.name == name }) { focusSlot(k) } else { show(i) }
+        for k in slots.indices.reversed() where slots.count > 1 && slots[k].session?.desk.name != name { closeSlot(k) }
+        if let k = slots.firstIndex(where: { $0.session?.desk.name == name }) { focusSlot(k) }
+    }
+
+    /// The two items at the top of a tab's menu.
+    func addScreenItems(to m: NSMenu, for name: String) {
+        let pick = DeskGrid.allBeside(row: tabRow, keep: name)
+        var at = 0
+        if pick.shown.count > 1 {
+            let all = NSMenuItem(title: pick.left > 0 ? "Show All Side by Side (\(pick.shown.count) of \(pick.shown.count + pick.left) tabs)" : "Show All Side by Side",
+                                 action: #selector(showAllBeside(_:)), keyEquivalent: "")
+            all.target = self; all.representedObject = name
+            all.toolTip = "Every tab in the row on screen at once, left to right, six at most. Nothing stops."
+            m.insertItem(all, at: at); at += 1
+        }
+        if slots.count > 1 {
+            let only = NSMenuItem(title: "Show Only This Desk", action: #selector(showOnlyThis(_:)), keyEquivalent: "")
+            only.target = self; only.representedObject = name
+            only.toolTip = "Back to one screen: this desk. The others keep running as tabs."
+            m.insertItem(only, at: at); at += 1
+        }
+        if at > 0, m.items.count > at, !m.items[at].isSeparatorItem { m.insertItem(.separator(), at: at) }
+    }
+
     /// Take the desk that has the keys off the screen. It keeps running.
     @objc func closeBeside() {
         guard slots.count > 1 else { return }
@@ -3595,6 +3656,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             print("grid: the list showed \(sidebar.shownOrder)")
             sidebar.browse(other.group)
             print("grid: looking at \(other.group ?? "General"), the list shows \(sidebar.shownOrder)")
+        }))
+        steps.append(("show only the one with the keys", { [self] in showOnlyThis(nil) }))
+        steps.append(("show all side by side, from the last tab", { [self] in
+            let m = tabMenu(tabRow.last ?? "")
+            print("grid: the last tab's menu starts \(m?.items.prefix(3).map { $0.isSeparatorItem ? "-" : $0.title } ?? [])")
+            if let it = m?.items.first(where: { $0.action == #selector(showAllBeside(_:)) }) { showAllBeside(it) }
         }))
         steps.append(("take the one with the keys off", { [self] in closeBeside() }))
         steps.append(("take the first off", { [self] in closeSlot(0) }))

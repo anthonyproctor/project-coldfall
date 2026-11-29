@@ -5372,6 +5372,20 @@ do {
     eq("glasses: glasses = true is kept in desks.toml", DeskConfig.load(path: path).map(\.glasses), [true, false])
 }
 
+// MARK: - Show All Side by Side, Show Only This Desk
+do {
+    let row = ["api", "docs", "review", "notes", "ops", "web", "mail", "ideas"]
+    eq("all beside: the row in order, six at most", DeskGrid.allBeside(row: row, keep: "api").shown, ["api", "docs", "review", "notes", "ops", "web"])
+    eq("all beside: and says how many are left out", DeskGrid.allBeside(row: row, keep: "api").left, 2)
+    eq("all beside: the desk right-clicked always comes, in the last place",
+       DeskGrid.allBeside(row: row, keep: "ideas").shown, ["api", "docs", "review", "notes", "ops", "ideas"])
+    eq("all beside: fewer than six, all of them", DeskGrid.allBeside(row: ["a", "b", "c"], keep: "b").shown, ["a", "b", "c"])
+    eq("all beside: none left out then", DeskGrid.allBeside(row: ["a", "b", "c"], keep: "b").left, 0)
+    eq("all beside: a desk not in the row still comes", DeskGrid.allBeside(row: ["a", "b"], keep: "z").shown, ["a", "b", "z"])
+    eq("all beside: a name twice counts once", DeskGrid.allBeside(row: ["a", "a", "b"], keep: nil).shown, ["a", "b"])
+    check("all beside: never more than the grid holds", DeskGrid.allBesideMost <= DeskGrid.most)
+}
+
 // MARK: - the suite must not touch a real home directory
 //
 // Checked LAST, after every other test has run. A test that writes to the

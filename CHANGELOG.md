@@ -8,6 +8,15 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Show All Side by Side** and **Show Only This Desk**, at the top of a tab's
+  right-click menu and in the Desks menu (⌥⌘A and ⌥⌘1). The first puts the tabs
+  in your tab row on screen at once, left to right, six at most, always with the
+  one you right-clicked; the menu says when some are left out ("6 of 9 tabs").
+  The second goes back to one screen, that desk. Nothing stops: desks taken off
+  the screen keep running as tabs.
+
 ## [0.3.63] - 2026-11-28
 
 Glasses sessions and the Even G2 glasses' app

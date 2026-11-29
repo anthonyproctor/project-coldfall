@@ -127,6 +127,22 @@ public enum DeskGrid {
     /// Twelve terminals is already more than a screen reads; past it they
     /// are too small to type in.
     public static let most = 12
+    /// Show All Side by Side puts at most this many on screen: past six,
+    /// each one is too small to read on a laptop.
+    public static let allBesideMost = 6
+
+    /// Show All Side by Side: the tab row's desks in its order, left to
+    /// right, at most `cap`, always with `keep` (the desk right-clicked, or
+    /// the one with the keys). Past the cap, `keep` takes the last place if it
+    /// wasn't among the first. `left` is how many tabs aren't shown.
+    public static func allBeside(row: [String], keep: String?, cap: Int = allBesideMost) -> (shown: [String], left: Int) {
+        var r: [String] = []
+        for n in row where !r.contains(n) { r.append(n) }
+        if let k = keep, !r.contains(k) { r.append(k) }
+        var shown = Array(r.prefix(max(1, cap)))
+        if let k = keep, !shown.contains(k), !shown.isEmpty { shown[shown.count - 1] = k }
+        return (shown, r.count - shown.count)
+    }
 
     public enum Placement: Equatable {
         /// Already on screen, in this place: go to it.
