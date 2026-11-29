@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.64] - 2026-11-29
+
+Show All Side by Side and Show Only This Desk
+
 ### Added
 
 - **Show All Side by Side** and **Show Only This Desk**, at the top of a tab's
@@ -1537,7 +1541,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.63...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.64...HEAD
+[0.3.64]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.63...v0.3.64
 [0.3.63]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.62...v0.3.63
 [0.3.62]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.61...v0.3.62
 [0.3.61]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.60...v0.3.61
