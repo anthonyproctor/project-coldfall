@@ -1972,6 +1972,35 @@ do {
         try? FileManager.default.removeItem(atPath: repo)
     }
     do {
+        let c = GroupColor.assign(["General", "personal", "halcyon", "work", "military", "personal"])
+        eq("group colour: one each", Set(c.values).count, 5)
+        eq("group colour: in the order groups appear", c["General"], GroupColor.palette[0])
+        eq("group colour: a new group leaves the others alone",
+           GroupColor.assign(["General", "personal", "halcyon", "work", "military", "new"])["work"], c["work"])
+        eq("group colour: past eight, round again", GroupColor.assign((0..<9).map { "g\($0)" })["g8"], GroupColor.palette[0])
+        // Each colour far from every other (hue apart, or clearly lighter or
+        // darker), and white letters readable on each.
+        func hsl(_ x: UInt32) -> (h: Double, l: Double) {
+            let r = Double((x >> 16) & 0xff) / 255, g = Double((x >> 8) & 0xff) / 255, b = Double(x & 0xff) / 255
+            let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
+            var h = 0.0
+            if d > 0 { h = mx == r ? (g - b) / d : mx == g ? (b - r) / d + 2 : (r - g) / d + 4 }
+            return ((h * 60 + 360).truncatingRemainder(dividingBy: 360), (mx + mn) / 2)
+        }
+        func lum(_ x: UInt32) -> Double {
+            func ch(_ s: UInt32) -> Double { let v = Double((x >> s) & 0xff) / 255; return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+        }
+        var closest = 360.0
+        for (i, a) in GroupColor.palette.enumerated() { for b in GroupColor.palette[(i + 1)...] {
+            let d = abs(hsl(a).h - hsl(b).h); closest = min(closest, min(d, 360 - d))
+        } }
+        check("group colour: every hue at least 15 degrees from the next", closest >= 15, "closest \(closest)")
+        let p = GroupColor.palette
+        var nearest = 360.0
+        for i in 0..<4 { for j in (i + 1)..<5 { let d = abs(hsl(p[i]).h - hsl(p[j]).h); nearest = min(nearest, min(d, 360 - d)) } }
+        check("group colour: the first five at least 50 degrees apart", nearest >= 50, "nearest \(nearest)")
+        check("group colour: white letters read on each", GroupColor.palette.allSatisfy { 1.05 / (lum($0) + 0.05) >= 3 })
         eq("colour: a palette name", DeskColor.rgb("teal"), 0x39C5BB)
         eq("colour: a hex value, with or without #", DeskColor.rgb("#FF8800"), DeskColor.rgb("ff8800"))
         eq("colour: nonsense is no colour", DeskColor.rgb("sparkly"), nil)

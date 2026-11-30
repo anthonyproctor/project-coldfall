@@ -8,6 +8,9 @@ opens this file.
 
 ## [Unreleased]
 
+### Changed
+- Group colours in the sidebar are easier to tell apart. Each group gets its own colour from a brighter set, with the first few far apart (orange, green, purple, pink, teal). Before, two groups could get the same colour or two close greens. A new group takes the next colour, and the others keep theirs.
+
 ## [0.3.66] - 2026-11-29
 
 Builds and updates never replace the app while it runs

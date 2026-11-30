@@ -261,6 +261,10 @@ final class SidebarView: NSView {
         // The group on show: the selected desk's, else the first with a
         // desk in it. The Desks section lists that group only.
         let order = order0(desks)
+        // By where groups first appear in desks.toml, not by the order on
+        // show: sorting or dragging groups doesn't repaint them. Only groups
+        // on show count, so a group of hidden desks takes no colour.
+        GroupRow.colours = GroupColor.assign(desks.filter { !$0.hidden }.map { $0.group ?? "General" })
         let withDesks = order.filter { g in desks.contains { $0.group == g && !$0.hidden } }
         let ofSelected: String?? = selected >= 0 && selected < desks.count && !desks[selected].hidden
             ? .some(desks[selected].group) : nil
@@ -903,11 +907,11 @@ final class GroupRow: NSView {
 
     /// A steady colour per group name, from a small palette that reads on
     /// both themes.
+    /// Each group's colour (see GroupColor), set by the sidebar from the
+    /// order groups first appear in desks.toml.
+    static var colours: [String: UInt32] = [:]
     static func colour(_ name: String) -> NSColor {
-        let palette: [UInt32] = [0x3F7F6E, 0xC96442, 0x5B6FD6, 0x8A6BBF, 0xB5893A, 0x4F8FB3, 0xB0526B, 0x6E8B3D]
-        var h: UInt32 = 2166136261
-        for b in name.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
-        let x = palette[Int(h % UInt32(palette.count))]
+        let x = colours[name] ?? GroupColor.palette[0]
         return NSColor(srgbRed: CGFloat((x >> 16) & 0xff) / 255, green: CGFloat((x >> 8) & 0xff) / 255,
                        blue: CGFloat(x & 0xff) / 255, alpha: 1)
     }
