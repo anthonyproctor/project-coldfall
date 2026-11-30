@@ -8,6 +8,9 @@ opens this file.
 
 ## [Unreleased]
 
+### Changed
+- Releases ride out a dropped connection: the push, the CI wait, publishing, the download check and the site deploy each try again before giving up, and say what to run by hand if they still can't finish. Nothing in the app changed.
+
 ## [0.3.64] - 2026-11-29
 
 Show All Side by Side and Show Only This Desk
