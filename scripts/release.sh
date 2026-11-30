@@ -22,6 +22,17 @@ set -euo pipefail
 
 say()  { printf '\n== %s\n' "$*"; }
 fail() { printf '\nrelease: %s\n' "$*" >&2; exit 1; }
+# retry TRIES WAIT command...: run it again after WAIT seconds (doubling) when
+# it fails. For steps that talk to the network, which has dropped mid-release
+# before (0.3.62, 0.3.64) and left a release half done.
+retry() {
+  local tries="$1" wait="$2" n=1; shift 2
+  until "$@"; do
+    [ "$n" -ge "$tries" ] && return 1
+    echo "  that failed (try $n of $tries); trying again in ${wait}s" >&2
+    sleep "$wait"; n=$((n + 1)); wait=$((wait * 2))
+  done
+}
 
 VERSION="${1:-}"; SUMMARY="${2:-}"
 [ -n "$VERSION" ] && [ -n "$SUMMARY" ] || fail 'usage: scripts/release.sh X.Y.Z "One-line summary" [--skip-soak] [--dry-run]'
@@ -141,7 +152,7 @@ echo "committed ${SHA:0:7}, tagged $TAG"
 
 # ---------------------------------------------------------------- 4. push, wait for CI
 say "4. push and CI"
-git push -q origin main "$TAG"
+retry 5 15 git push -q origin main "$TAG" || fail "couldn't push main and $TAG; when the network is back: git push origin main $TAG, then the steps after 4 by hand"
 RUN=""
 for _ in $(seq 1 30); do
   RUN="$(gh run list --workflow ci.yml --commit "$SHA" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
@@ -149,7 +160,17 @@ for _ in $(seq 1 30); do
   sleep 5
 done
 [ -n "$RUN" ] || fail "no CI run appeared for ${SHA:0:7}"
-gh run watch "$RUN" --exit-status >/dev/null || fail "CI failed: gh run view $RUN --log-failed"
+# A dropped connection also ends `gh run watch` with an error, so ask the run
+# itself how it ended before calling it a CI failure.
+ci=""
+for _ in $(seq 1 5); do
+  gh run watch "$RUN" >/dev/null 2>&1 || true
+  ci="$(retry 4 10 gh run view "$RUN" --json status,conclusion -q '.status + " " + .conclusion' 2>/dev/null || true)"
+  case "$ci" in "completed success") break ;; completed*) fail "CI failed ($ci): gh run view $RUN --log-failed" ;; esac
+  echo "  lost track of CI run $RUN (${ci:-no answer}); watching again"
+  sleep 15
+done
+[ "$ci" = "completed success" ] || fail "couldn't tell how CI run $RUN ended: gh run view $RUN"
 echo "CI passed (run $RUN)"
 
 # ---------------------------------------------------------------- 5. build and zip
@@ -172,7 +193,12 @@ a = s.index(f"## [{v}]"); b = s.index("\n## [", a + 1)
 print(s[a:b].split("\n", 1)[1].strip())
 EOF
 [ -s "$NOTES" ] || fail "empty release notes"
-gh release create "$TAG" "$ZIP" --title "$VERSION" --notes-file "$NOTES"
+# If an earlier try created the release but the upload dropped, put the zip on it.
+publish() {
+  if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" "$ZIP" --clobber
+  else gh release create "$TAG" "$ZIP" --title "$VERSION" --notes-file "$NOTES"; fi
+}
+retry 4 15 publish || fail "couldn't publish the GitHub release for $TAG (the tag is pushed; rerun: gh release create $TAG $ZIP)"
 rm -f "$NOTES"
 
 # ---------------------------------------------------------------- 7. verify the download
@@ -180,7 +206,7 @@ say "7. verify the published zip"
 V="$(mktemp -d)"
 (
   cd "$V"
-  gh release download "$TAG" -R anthonyproctor/project-coldfall -p "Project-Coldfall.app.zip"
+  retry 4 15 gh release download "$TAG" -R anthonyproctor/project-coldfall -p "Project-Coldfall.app.zip" --clobber
   unzip -q Project-Coldfall.app.zip
   codesign --verify --deep --strict "Project Coldfall.app"
   # A home path, not the bare user name: the project's own public GitHub
@@ -193,7 +219,7 @@ V="$(mktemp -d)"
   [ "$dv" = "$TAG" ] || { echo "the download says $dv"; exit 1; }
 ) || fail "the published zip didn't verify (left in $V)"
 rm -rf "$V"
-latest="$(gh api repos/anthonyproctor/project-coldfall/releases/latest -q .tag_name)"
+latest="$(retry 4 10 gh api repos/anthonyproctor/project-coldfall/releases/latest -q .tag_name || true)"
 [ "$latest" = "$TAG" ] || fail "GitHub's latest release is $latest, not $TAG"
 echo "download: signature ok, no home path or user name, version $TAG, marked latest"
 
@@ -201,13 +227,15 @@ echo "download: signature ok, no home path or user name, version $TAG, marked la
 say "8. site"
 # Read the whole page first: `grep -q` stops at the match, curl then fails
 # writing the rest, and pipefail called a good site bad (0.3.55).
-site_ok() { local page; page="$(curl -fsS "$SITE")" || return 1; grep -qF "\"softwareVersion\":\"$VERSION\"" <<<"$page"; }
-( cd server && vercel deploy --prod --yes >/dev/null )
+# --max-time: curl once hung on connect for minutes (0.3.64).
+site_ok() { local page; page="$(curl -fsS --max-time 20 "$SITE")" || return 1; grep -qF "\"softwareVersion\":\"$VERSION\"" <<<"$page"; }
+deploy() { ( cd server && vercel deploy --prod --yes >/dev/null ); }
+retry 3 20 deploy || fail "vercel deploy failed three times; when the network is back: cd server && vercel deploy --prod --yes"
 ok=0
 for _ in $(seq 1 6); do site_ok && { ok=1; break; }; sleep 10; done
 if [ "$ok" = 0 ]; then
   echo "the site doesn't say $VERSION yet; deploying once more"
-  ( cd server && vercel deploy --prod --yes >/dev/null )
+  retry 3 20 deploy || fail "vercel deploy failed; cd server && vercel deploy --prod --yes"
   for _ in $(seq 1 6); do site_ok && { ok=1; break; }; sleep 10; done
 fi
 [ "$ok" = 1 ] || fail "the site still doesn't say $VERSION"
