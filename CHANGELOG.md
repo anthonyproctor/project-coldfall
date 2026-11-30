@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.67] - 2026-11-30
+
+Group colours you can tell apart
+
 ### Changed
 - Group colours in the sidebar are easier to tell apart. Each group gets its own colour from a brighter set, with the first few far apart (orange, green, purple, pink, teal). Before, two groups could get the same colour or two close greens. A new group takes the next colour, and the others keep theirs.
 
@@ -1558,7 +1562,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.66...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.67...HEAD
+[0.3.67]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.66...v0.3.67
 [0.3.66]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.65...v0.3.66
 [0.3.65]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.64...v0.3.65
 [0.3.64]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.63...v0.3.64
