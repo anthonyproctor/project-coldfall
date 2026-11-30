@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.65] - 2026-11-29
+
+Releases retry their network steps
+
 ### Changed
 - Releases ride out a dropped connection: the push, the CI wait, publishing, the download check and the site deploy each try again before giving up, and say what to run by hand if they still can't finish. Nothing in the app changed.
 
@@ -1544,7 +1548,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.64...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.65...HEAD
+[0.3.65]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.64...v0.3.65
 [0.3.64]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.63...v0.3.64
 [0.3.63]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.62...v0.3.63
 [0.3.62]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.61...v0.3.62
