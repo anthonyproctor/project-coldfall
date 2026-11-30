@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.66] - 2026-11-29
+
+Builds and updates never replace the app while it runs
+
 ### Fixed
 - Rebuilding or updating no longer replaces the app's files while Coldfall is running from them. Doing that could leave a running desk's programs refused on the local network ("No route to host") until the desk was restarted. A build made while Coldfall runs now waits in `dist/`, and Update and relaunch puts it in place after Coldfall has quit.
 
@@ -1551,7 +1555,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.65...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.66...HEAD
+[0.3.66]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.65...v0.3.66
 [0.3.65]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.64...v0.3.65
 [0.3.64]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.63...v0.3.64
 [0.3.63]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.62...v0.3.63
