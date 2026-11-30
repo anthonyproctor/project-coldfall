@@ -175,11 +175,13 @@ echo "CI passed (run $RUN)"
 
 # ---------------------------------------------------------------- 5. build and zip
 say "5. build"
-scripts/build-app.sh
-APP="$HOME/Applications/Project Coldfall.app"
+# Built in dist/, never over the app in ~/Applications: Coldfall and its held
+# desks are probably running from there (see scripts/install-app.sh).
+scripts/build-app.sh "$PWD/dist"
+APP="$PWD/dist/Project Coldfall.app"
 got="$(defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString)"
 [ "$got" = "$TAG" ] || fail "the bundle says $got, not $TAG"
-scripts/release-zip.sh
+scripts/release-zip.sh "$APP"
 ZIP="dist/Project-Coldfall.app.zip"
 [ -f "$ZIP" ] || fail "no $ZIP"
 
@@ -244,6 +246,6 @@ echo "site says $VERSION"
 # ---------------------------------------------------------------- 9. done
 say "released $TAG"
 echo "  https://github.com/anthonyproctor/project-coldfall/releases/tag/$TAG"
-echo "  local bundle: $APP"
-echo "Coldfall was NOT restarted. The running app keeps the old version until"
-echo "whoever runs it quits and reopens it (held desks keep running through that)."
+echo "  built app: $APP"
+echo "Coldfall was NOT restarted, and the app in ~/Applications is unchanged."
+echo "To switch: quit Coldfall, then scripts/install-app.sh, then open it."

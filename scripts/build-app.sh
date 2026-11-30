@@ -138,9 +138,30 @@ else
   echo "  run ./scripts/make-signing-cert.sh once to stop that."
 fi
 
-rm -rf "$DEST"
-mv "$APP" "$DEST"
-APP="$DEST"
-echo "built $APP"
+# Never swapped in under a running Coldfall or its held desks (see
+# install-app.sh): then the build waits in dist/ until it's quit.
+set +e
+"$SOURCE_ROOT/scripts/install-app.sh" "$APP" "$(dirname "$DEST")" >"$STAGE/install.log" 2>&1
+rc=$?
+set -e
+if [ "$rc" = 0 ]; then
+  APP="$DEST"
+  echo "built $APP"
+elif [ "$rc" = 3 ]; then
+  PENDING="$SOURCE_ROOT/dist/Project Coldfall.app"
+  mkdir -p "$(dirname "$PENDING")"
+  rm -rf "$PENDING"
+  mv "$APP" "$PENDING"
+  APP="$PENDING"
+  echo "built $APP"
+  echo "  $DEST is in use (Coldfall or its held desks run from it), so it was left alone."
+  echo "  to switch: quit Coldfall, then scripts/install-app.sh, then open it"
+  echo "  (Coldfall's own Update and relaunch does those for you)"
+  exit 0
+else
+  cat "$STAGE/install.log"
+  echo "couldn't install the build"
+  exit 1
+fi
 echo "  open it:    open '$APP'"
 echo "  cli:        '$APP/Contents/MacOS/coldfall-cli' usage"

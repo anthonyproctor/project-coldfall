@@ -56,7 +56,8 @@ swift build -c release
 ./.build/release/Coldfall --snapshot /tmp/shot.png --all-desks        # the Desks section as every desk by name
 ./.build/release/Coldfall --snapshot /tmp/shot.png --settings Agents --settings-at "ssh hosts" --tailnet status.json   # a tab scrolled to a heading, with made-up Tailscale machines
 ./.build/release/Coldfall --snapshot /tmp/shot.png --drip             # Drip in each mood in a stand-in notch, to shot-drip.png (a snapshot never shows the real one)
-../scripts/build-app.sh                                        # ~/Applications/Project Coldfall.app
+../scripts/build-app.sh                                        # ~/Applications/Project Coldfall.app, or dist/ while that one runs
+../scripts/install-app.sh                                      # dist/'s build into ~/Applications, once Coldfall has quit
 ../scripts/release-zip.sh                                      # the zip a GitHub release ships
 ../scripts/release.sh X.Y.Z "summary"                          # the whole release (see below)
 ```
@@ -64,7 +65,11 @@ swift build -c release
 `scripts/release.sh X.Y.Z "summary"` is the whole release: the CI checks, the soak test, the release
 commit and tag, push and wait for CI, the zip, the GitHub release, checking the download, and deploying
 the site. `--dry-run` changes nothing; `--skip-soak` skips the ten-minute soak. It never restarts
-Coldfall. Only with the person's go-ahead for that release.
+Coldfall, and it builds the app in `dist/`, never over the copy in ~/Applications. Only with the person's go-ahead for that release.
+
+Nothing replaces the app's files while Coldfall or a held desk's `coldfall-holder` runs from them: after a swap like that
+(2026-11-29) a running desk's programs were refused on the local network ("No route to host") until the desk restarted.
+`scripts/install-app.sh` is the one place that swaps it, and refuses while either runs.
 
 A release zip always comes from `scripts/release-zip.sh`, never a hand-made
 zip of the local bundle. The local bundle carries the builder's home path (in

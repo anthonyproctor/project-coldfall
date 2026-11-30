@@ -8,6 +8,9 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+- Rebuilding or updating no longer replaces the app's files while Coldfall is running from them. Doing that could leave a running desk's programs refused on the local network ("No route to host") until the desk was restarted. A build made while Coldfall runs now waits in `dist/`, and Update and relaunch puts it in place after Coldfall has quit.
+
 ## [0.3.65] - 2026-11-29
 
 Releases retry their network steps

@@ -99,14 +99,22 @@ enum SelfUpdate {
     /// without asking.
     static var relaunching = false
 
-    static func relaunch() {
+    static func relaunch(root: String) {
         relaunching = true
         // Prefer the bundle the build just produced; fall back to the running
         // one only if the build somehow put nothing there.
         let path = FileManager.default.fileExists(atPath: rebuiltBundle)
             ? rebuiltBundle : Bundle.main.bundlePath
         let pid = ProcessInfo.processInfo.processIdentifier
-        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; open \(Shell.quote(path))"
+        // build-app.sh won't replace the app while this one runs from it (see
+        // scripts/install-app.sh): the build waits in dist/, and goes in once
+        // this process has exited. Held desks keep running through an update,
+        // on the old build until each is next started, as they always have.
+        let pending = (root as NSString).appendingPathComponent("dist/Project Coldfall.app")
+        let install = (root as NSString).appendingPathComponent("scripts/install-app.sh")
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; "
+            + "if [ -d \(Shell.quote(pending)) ]; then \(Shell.quote(install)) \(Shell.quote(pending)) \(Shell.quote(installDir)) --with-held-desks; fi; "
+            + "open \(Shell.quote(path))"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         p.arguments = ["-lc", script]
@@ -220,7 +228,7 @@ final class UpdateWindow: NSWindowController {
             guard i < steps.count else {
                 status.stringValue = "relaunching"
                 say("\nrelaunching…")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { SelfUpdate.relaunch() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { SelfUpdate.relaunch(root: self.root) }
                 return
             }
             let (label, argv) = steps[i]
