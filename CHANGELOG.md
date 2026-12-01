@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.68] - 2026-11-30
+
+The Mac's memory on the meter, with fixes and self-healing
+
 ### Added
 - The Mac's memory on the meter: how much is free, how full swap is, and Chrome's total across all its helpers. It's quiet while things are fine, orange when memory is getting tight and red when the Mac is almost out. With the meter hidden, its button takes the colour instead.
 - A Memory window, opened from that reading, listing who is using memory by desk (everything each desk started, emulators and test browsers included) and by app. Each line has buttons: Stop What It Started ends the programs a desk's agent ran and keeps the agent and its conversation; Sleep puts the desk to sleep; Quit asks an app to quit, as ⌘Q would. Each asks first before ending anything.
@@ -1569,7 +1573,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.67...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.68...HEAD
+[0.3.68]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.67...v0.3.68
 [0.3.67]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.66...v0.3.67
 [0.3.66]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.65...v0.3.66
 [0.3.65]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.64...v0.3.65
