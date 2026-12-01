@@ -76,6 +76,11 @@ public struct UIState: Codable {
     /// The simple window (View, Simple Window): the desk list and the desk,
     /// nothing else. Welcome turns it on for someone new to agents.
     public var simple: Bool = false
+    /// When the Mac has been almost out of memory for a few minutes, put
+    /// done, idle desks to sleep, biggest first (see MemoryHeal). Off unless chosen.
+    public var memorySleep: Bool = false
+    /// Then, end what a stopped desk left running (see Leftovers). Off unless chosen.
+    public var memoryLeftovers: Bool = false
 
     public init() {}
 
@@ -123,6 +128,8 @@ public struct UIState: Codable {
         compactRail = try c.decodeIfPresent(Bool.self, forKey: .compactRail) ?? true
         dripOn = try c.decodeIfPresent(Bool.self, forKey: .dripOn) ?? true
         simple = try c.decodeIfPresent(Bool.self, forKey: .simple) ?? false
+        memorySleep = try c.decodeIfPresent(Bool.self, forKey: .memorySleep) ?? false
+        memoryLeftovers = try c.decodeIfPresent(Bool.self, forKey: .memoryLeftovers) ?? false
     }
 
     public static var path: String { NSString(string: "~/.config/coldfall/ui.json").expandingTildeInPath }

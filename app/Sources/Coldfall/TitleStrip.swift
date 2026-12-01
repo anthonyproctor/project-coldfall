@@ -96,10 +96,27 @@ final class TitleStrip: NSView {
 
     /// Tint each toggle by whether its region is showing, VS Code style.
     func setShowing(rail: Bool, reader: Bool, meter: Bool) {
+        lastRail = rail; lastReader = reader
         let on = Theme.ui.text, off = Theme.ui.dimText.withAlphaComponent(0.55)
         railBtn.contentTintColor = rail ? on : off
         readerBtn.contentTintColor = reader ? on : off
         meterBtn.contentTintColor = meter ? on : off
+        meterShown = meter
+        // The meter hidden while memory runs short: its button takes the
+        // warning's colour, so it's seen without the strip.
+        if !meter, let c = MemoryWindow.colour(memoryAlert) {
+            meterBtn.contentTintColor = c
+            meterBtn.toolTip = (memoryAlert == .critical ? "The Mac is almost out of memory" : "Memory is getting tight")
+                + ". Show the meter  ⌘J"
+        } else {
+            meterBtn.toolTip = "Show or hide the usage meter  ⌘J"
+        }
+    }
+    private var meterShown = true
+    private var lastRail = true, lastReader = true
+    /// How the Mac's memory is doing, for the meter button.
+    var memoryAlert: MacMemory.Level = .fine {
+        didSet { if memoryAlert != oldValue { setShowing(rail: lastRail, reader: lastReader, meter: meterShown) } }
     }
 
     func restyle() {

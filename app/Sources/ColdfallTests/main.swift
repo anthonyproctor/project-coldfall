@@ -1972,6 +1972,85 @@ do {
         try? FileManager.default.removeItem(atPath: repo)
     }
     do {
+        // MacMemory: the Mac's state, and who holds its memory.
+        let ps = """
+          1     0   9000  0.5 /sbin/launchd
+        100     1  80000  1.0 /srv/demo/Project Coldfall.app/Contents/MacOS/Coldfall
+        200   100   4000  0.0 /srv/demo/Project Coldfall.app/Contents/MacOS/coldfall-holder
+        201   200   3000  0.0 -zsh
+        202   201 300000  4.0 claude
+        203   202  60000  0.5 node
+        204   202   2000  0.0 /bin/zsh
+        205   204 4000000 90.0 /srv/sdk/emulator/qemu-system-aarch64
+        300     1 900000  5.0 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        301   300 700000  3,5 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)
+        400     1 500000 60.0 /srv/demo/node_modules/playwright/chrome-headless-shell
+        bad line
+        """
+        let procs = MacMemory.parse(ps)
+        eq("mac memory: rows parsed, bad ones skipped", procs.count, 11)
+        eq("mac memory: a path with spaces kept whole", procs.first { $0.pid == 301 }?.path.hasSuffix("Helper (Renderer)"), true)
+        eq("mac memory: a comma decimal read", procs.first { $0.pid == 301 }?.cpu, 3.5)
+        eq("mac memory: helpers count as their app", MacMemory.appName(procs.first { $0.pid == 301 }!.path), "Google Chrome")
+        eq("mac memory: no .app, the program's name", MacMemory.appName("/srv/sdk/emulator/qemu-system-aarch64"), "qemu-system-aarch64")
+        let owners = MacMemory.owners(procs, desks: ["ideas": [200]])
+        eq("mac memory: the desk's whole tree, emulator included", owners.first { $0.name == "ideas" }?.kb, 4000 + 3000 + 300000 + 60000 + 2000 + 4000000)
+        eq("mac memory: biggest first", owners.first?.name, "ideas")
+        eq("mac memory: its biggest program named", owners.first?.biggest.first, "qemu-system-aarch64")
+        eq("mac memory: Chrome summed across helpers", owners.first { $0.name == "Google Chrome" }?.kb, 1_600_000)
+        eq("mac memory: Chrome counted as one app", owners.first { $0.name == "Google Chrome" }?.processes, 2)
+        eq("mac memory: everything counted once", owners.reduce(0) { $0 + $1.kb }, procs.reduce(0) { $0 + $1.rssKB })
+        let adopted = MacMemory.owners(procs, desks: ["ideas": [200]], adopted: [400: "halcyon"])
+        eq("mac memory: a stopped desk's leftover counts under it", adopted.first { $0.name == "halcyon" }?.leftBehind, true)
+        eq("mac memory: a running desk isn't left behind", adopted.first { $0.name == "ideas" }?.leftBehind, false)
+        eq("mac memory: the agent is past the holder and shell", MacMemory.agent(root: 200, in: procs), 202)
+        eq("mac memory: stop what it started ends the shell tool's branch only", MacMemory.started(roots: [200], in: procs), [204])
+        eq("mac memory: a shell desk has no agent", MacMemory.agent(root: 201, in: procs.filter { $0.pid != 202 && $0.pid != 203 && $0.pid != 204 && $0.pid != 205 }), nil)
+
+        let morning = MacMemory.demoStats
+        eq("mac memory: swap 96% full is critical", MacMemory.level(morning), .critical)
+        var calm = morning; calm.swapUsed = 1 << 30; calm.freePercent = 60
+        eq("mac memory: plenty free and little swap is fine", MacMemory.level(calm), .fine)
+        var tight = calm; tight.freePercent = 25
+        eq("mac memory: under 30% free is tight", MacMemory.level(tight), .tight)
+        var small = calm; small.swapTotal = 512 << 20; small.swapUsed = 500 << 20
+        eq("mac memory: a small swap file nearly full is no alarm", MacMemory.level(small), .fine)
+        eq("mac memory: the meter's line", MacMemory.line(morning, chromeKB: 2_200_000), "Mac 33% free · swap 14.8 of 15.4 GB · Chrome 2.1 GB")
+        calm.swapUsed = 0
+        eq("mac memory: no swap, no Chrome, short", MacMemory.line(calm, chromeKB: nil), "Mac 60% free")
+
+        // Leftovers: what a desk started, after it leaves the desk's tree.
+        var starts: [Int32: Double] = [205: 10, 204: 9, 202: 5, 203: 6, 201: 4]
+        var lo = Leftovers()
+        lo.observe(procs, desks: ["ideas": [200]], start: { starts[$0] })
+        eq("leftovers: the desk's programs noted, not its root", lo.seen.keys.sorted(), [201, 202, 203, 204, 205])
+        // The desk stops; the emulator detaches and keeps going.
+        let after = procs.filter { ![200, 201, 202, 203, 204].contains($0.pid) }.map {
+            $0.pid == 205 ? MacMemory.Proc(pid: 205, ppid: 1, rssKB: $0.rssKB, cpu: $0.cpu, path: $0.path) : $0 }
+        lo.observe(after, desks: [:], start: { starts[$0] })
+        eq("leftovers: the ended are forgotten", lo.seen.keys.sorted(), [205])
+        eq("leftovers: the emulator is the stopped desk's", lo.adrift(after, desks: [:]), [205: "ideas"])
+        starts[205] = 99
+        lo.observe(after, desks: [:], start: { starts[$0] })
+        eq("leftovers: a pid reused by something else isn't it", lo.adrift(after, desks: [:]), [:])
+
+        // What Coldfall does by itself, with the switches on.
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        eq("heal: not before three minutes critical", MemoryHeal.due(level: .critical, criticalSince: t0, lastStep: nil, now: t0 + 60), false)
+        eq("heal: after three minutes critical", MemoryHeal.due(level: .critical, criticalSince: t0, lastStep: nil, now: t0 + 200), true)
+        eq("heal: a minute between steps", MemoryHeal.due(level: .critical, criticalSince: t0, lastStep: t0 + 190, now: t0 + 200), false)
+        eq("heal: never when only tight", MemoryHeal.due(level: .tight, criticalSince: t0, lastStep: nil, now: t0 + 999), false)
+        let os = [MacMemory.Owner(name: "ideas", isDesk: true, kb: 6_000_000, cpu: 0, processes: 9, biggest: []),
+                  MacMemory.Owner(name: "Google Chrome", isDesk: false, kb: 2_000_000, cpu: 0, processes: 30, biggest: []),
+                  MacMemory.Owner(name: "old", isDesk: true, kb: 900_000, cpu: 0, processes: 2, biggest: [], leftBehind: true),
+                  MacMemory.Owner(name: "hub", isDesk: true, kb: 800_000, cpu: 0, processes: 4, biggest: [])]
+        eq("heal: leftovers first", MemoryHeal.next(owners: os, sleepable: ["hub"], leftoversOn: true, sleepOn: true), .endLeftovers(desk: "old"))
+        eq("heal: then the biggest desk that may sleep, never a working one",
+           MemoryHeal.next(owners: os, sleepable: ["hub"], leftoversOn: false, sleepOn: true), .sleep(desk: "hub"))
+        eq("heal: never an app", MemoryHeal.next(owners: Array(os.prefix(2)), sleepable: [], leftoversOn: true, sleepOn: true), nil)
+        eq("heal: both switches off, nothing", MemoryHeal.next(owners: os, sleepable: ["hub"], leftoversOn: false, sleepOn: false), nil)
+    }
+    do {
         let c = GroupColor.assign(["General", "personal", "halcyon", "work", "military", "personal"])
         eq("group colour: one each", Set(c.values).count, 5)
         eq("group colour: in the order groups appear", c["General"], GroupColor.palette[0])

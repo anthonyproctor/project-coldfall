@@ -306,9 +306,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             let a = self.inboxSend(name, text: text)
             return (a.outcome == .sent, a.message)
         }
-        feed.onGo = { [weak self] n in self?.showDesk(named: n) }
+        feed.onGo = { [weak self] n in n == MemoryWindow.card ? self?.openMemory() : self?.showDesk(named: n) }
+        feed.onMemory = { [weak self] a in self?.memoryAction(a) }
+        meter.onMac = { [weak self] in self?.openMemory() }
+        memoryWindow.onAction = { [weak self] a in self?.memoryAction(a) }
         feed.onAnswer = { [weak self] n, o in self?.answer(desk: n, with: o) }
-        feed.onDismiss = { [weak self] n in Notice.clear(desk: n); self?.notifier.clearNotice(desk: n) }
+        feed.onDismiss = { [weak self] n in
+            // The memory card stays down until the Mac recovers and runs short again.
+            if n == MemoryWindow.card { self?.memoryCardDismissed = true; return }
+            Notice.clear(desk: n); self?.notifier.clearNotice(desk: n)
+        }
         feed.onDismissPR = { [weak self] a in
             guard let self else { return }
             self.ui.prDismissed[a.desk] = a.key
@@ -426,6 +433,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             [weak self] n in
             guard let self, let on = n.object as? Bool else { return }
             self.ui.notifyDesks = on
+            self.ui.save()
+        }
+        NotificationCenter.default.addObserver(forName: .coldfallMemoryHealChanged, object: nil, queue: .main) {
+            [weak self] n in
+            guard let self, let m = n.object as? [String: Bool] else { return }
+            if let v = m["sleep"] { self.ui.memorySleep = v }
+            if let v = m["leftovers"] { self.ui.memoryLeftovers = v }
             self.ui.save()
         }
         NotificationCenter.default.addObserver(forName: .coldfallWatchPRsChanged, object: nil, queue: .main) {
@@ -641,6 +655,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             }
             sidebar.status = sample
             refreshTabs(sample)
+            // `--memory-demo`: the meter, Needs You and the Memory window with
+            // made-up readings shaped like 2026-11-30's (MacMemory.demo*).
+            if CommandLine.arguments.contains("--memory-demo") {
+                memoryDemo = true
+                applyMacMemory(stats: MacMemory.demoStats, owners: MacMemory.demoOwners,
+                               started: ["ideas": 5_100_000, "halcyon": 1_300_000])
+            }
             meter.setCounts(DeskCounts.of(sample.values.filter(\.running).map(\.activity)))
             for (name, s) in sessions { s.setMark(Mark(sample[name] ?? DeskStatus())) }
             // `--offer <runtime>`: the rail offering a desk for that agent.
@@ -899,6 +920,21 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     }
                     return
                 }
+                // `--memory-demo`: plus the Memory window, to shot-memory.png.
+                if CommandLine.arguments.contains("--memory-demo"), let me = self, !CommandLine.arguments.contains("--feed") {
+                    me.healLog = ["put golf to sleep (310 MB)."]
+                    me.openMemory()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        guard let pv = me.memoryWindow.contentView,
+                              let prep = pv.bitmapImageRepForCachingDisplay(in: pv.bounds) else { exit(1) }
+                        pv.cacheDisplay(in: pv.bounds, to: prep)
+                        if let png = prep.representation(using: .png, properties: [:]) {
+                            try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-memory.png"))
+                        }
+                        exit(0)
+                    }
+                    return
+                }
                 // `--schedules`: the Schedules window with made-up ones, to
                 // shot-schedules.png.
                 if CommandLine.arguments.contains("--schedules"), let me = self {
@@ -1021,6 +1057,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                         list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: a.headline,
                                                    prompt: nil, tail: a.detail, unread: "", pr: a))
                     }
+                    // `--memory-demo`: plus the Mac-memory card, first, as it would be.
+                    if CommandLine.arguments.contains("--memory-demo") { list = me.memoryCard() + list }
                     // `--connector`: plus what the Connector at CONNECTOR_SOCKET has
                     // waiting (point it at connector-fixture, never a real one).
                     var family: [Connector.Item] = []
@@ -1207,6 +1245,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         notifier.start()
         applyInbox()
         watchDeskMemory()
+        watchMacMemory()
         watchLiveRail()
         watchDeskConfig()
         watchNewAgents()
@@ -3933,7 +3972,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: "needs you to do something",
                                   prompt: nil, tail: n.text,
                                   unread: "The desk asked for this itself. Dismiss it once it's done.", notice: true)
-        } + prShown.compactMap { a in
+        } + memoryCard() + prShown.compactMap { a in
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
@@ -4032,6 +4071,210 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 }
             }
         }
+    }
+
+    // MARK: - the Mac's memory (MacMemory)
+
+    let memoryWindow = MemoryWindow()
+    var macStats: MacMemory.Stats?
+    var macOwners: [MacMemory.Owner] = []
+    /// What "Stop What It Started" would end, per running desk (kb).
+    var macStarted: [String: Int] = [:]
+    var macLevel: MacMemory.Level = .fine
+    var macBusy = false
+    var macTimer: Timer?
+    var leftovers = Leftovers()
+    var criticalSince: Date?
+    var lastHeal: Date?
+    /// What Coldfall did about memory by itself, newest last.
+    var healLog: [String] = []
+    var memoryCardDismissed = false
+    /// Snapshots only: every desk gets its buttons, as if running.
+    var memoryDemo = false
+
+    /// Every 15 seconds, off the main thread and never two at once: the
+    /// Mac's state, one `ps` table, who holds what, and what desks started.
+    func watchMacMemory() {
+        guard !CommandLine.arguments.contains("--snapshot") else { return }
+        readMacMemory()
+        macTimer = Timer.inEveryMode(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.readMacMemory() }
+    }
+
+    func readMacMemory() {
+        guard !macBusy else { return }
+        macBusy = true
+        let roots = sessions.mapValues(\.pids)
+        var tracker = leftovers
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let stats = MacMemory.read()
+            let procs = MacMemory.readProcesses()
+            tracker.observe(procs, desks: roots)
+            let adrift = tracker.adrift(procs, desks: roots)
+            let owners = MacMemory.owners(procs, desks: roots, adopted: adrift)
+            var started: [String: Int] = [:]
+            let rows = procs.map { ProcessTree.Row(pid: $0.pid, ppid: $0.ppid, rssKB: $0.rssKB) }
+            for (name, pids) in roots {
+                started[name] = MacMemory.started(roots: pids, in: procs).reduce(0) { $0 + ProcessTree.totalKB(root: $1, in: rows) }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.macBusy = false
+                self.leftovers = tracker
+                self.applyMacMemory(stats: stats, owners: owners, started: started)
+            }
+        }
+    }
+
+    func applyMacMemory(stats: MacMemory.Stats?, owners: [MacMemory.Owner], started: [String: Int], now: Date = Date()) {
+        macStats = stats; macOwners = owners; macStarted = started
+        let was = macLevel
+        macLevel = stats.map(MacMemory.level) ?? .fine
+        if macLevel == .critical { criticalSince = criticalSince ?? now } else { criticalSince = nil }
+        // Recovered: the next time it runs short is a new warning.
+        if macLevel < .critical { memoryCardDismissed = false }
+        let chrome = owners.first { !$0.isDesk && $0.name == "Google Chrome" }?.kb
+        meter.setMac(stats.map { MacMemory.line($0, chromeKB: chrome) }, level: macLevel)
+        strip.memoryAlert = macLevel
+        if macLevel != was || feed.isOpen { feed.refresh(force: true) }
+        memoryWindow.update(stats: stats, rows: memoryRows(), log: healLog)
+        heal(now: now)
+    }
+
+    func memoryRows() -> [MemoryWindow.Row] {
+        let apps = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            .compactMap { $0.bundleURL?.deletingPathExtension().lastPathComponent })
+        return macOwners.filter { $0.kb >= 20 * 1024 }.map { o in
+            var r = MemoryWindow.Row(owner: o)
+            if o.isDesk, !o.leftBehind, let s = sessions[o.name], let d = desks.first(where: { $0.name == o.name }) {
+                r.startedKB = macStarted[o.name] ?? 0
+                r.canSleep = d.resumesItself && s.started && slotIndex(of: s) == nil
+            }
+            r.canQuit = !o.isDesk && apps.contains(o.name) && o.name != "Project Coldfall" && o.name != "Finder"
+            if memoryDemo {
+                r.startedKB = o.isDesk ? macStarted[o.name] ?? 0 : 0
+                r.canSleep = o.isDesk && !o.leftBehind
+                r.canQuit = !o.isDesk && ["Google Chrome", "Google Drive"].contains(o.name)
+            }
+            return r
+        }
+    }
+
+    func openMemory() {
+        memoryWindow.show(stats: macStats, rows: memoryRows(), log: healLog)
+        if macStats == nil { readMacMemory() }
+    }
+
+    /// Needs You's card while the Mac is almost out: who to look at, and the
+    /// buttons for the biggest desk.
+    func memoryCard() -> [FeedPanel.Item] {
+        guard macLevel == .critical, !memoryCardDismissed, let s = macStats else { return [] }
+        let top = macOwners.first
+        var fixes: [FeedPanel.Item.Fix] = []
+        if let r = memoryRows().first(where: { $0.owner.isDesk }) {
+            if r.owner.leftBehind { fixes.append(.init(title: "End What \(r.owner.name) Left Running", action: .endLeftovers(r.owner.name))) }
+            if let l = ProcessTree.label(kb: r.startedKB) { fixes.append(.init(title: "Stop What \(r.owner.name) Started (\(l))", action: .stopStarted(r.owner.name))) }
+            if r.canSleep { fixes.append(.init(title: "Sleep \(r.owner.name)", action: .sleep(r.owner.name))) }
+        }
+        var text = MacMemory.warning(s, top: top)
+        if let l = healLog.last { text += " Done so far: " + l }
+        return [FeedPanel.Item(desk: MemoryWindow.card, runtime: "shell", icon: nil, reason: "is almost out",
+                               prompt: nil, tail: text, unread: "", memory: fixes)]
+    }
+
+    /// A button pressed (memory window or card). The ones that end programs
+    /// say what they will end first.
+    func memoryAction(_ a: MemoryWindow.Action) {
+        switch a {
+        case .sleep(let n):
+            putToSleep(n)
+        case .stopStarted(let n):
+            guard let s = sessions[n] else { return }
+            let procs = MacMemory.readProcesses()
+            let rows = procs.map { ProcessTree.Row(pid: $0.pid, ppid: $0.ppid, rssKB: $0.rssKB) }
+            let tops = MacMemory.started(roots: s.pids, in: procs)
+            let ending = tops.flatMap { ProcessTree.descendants(of: $0, in: rows) }
+            guard !ending.isEmpty else { return }
+            let names = Set(procs.filter { ending.contains($0.pid) && !MacMemory.isShellPath($0.path) }
+                .map { ($0.path as NSString).lastPathComponent }).sorted()
+            guard confirmEnd("Stop what \(n) started?", names: names,
+                             note: "The agent and its conversation keep going. If it was using one of these, it will see it stop.") else { return }
+            for t in tops { ProcessTree.end(ProcessTree.descendants(of: t, in: rows)) }
+            healLog.append("ended what \(n) started (\(names.prefix(3).joined(separator: ", "))).")
+        case .endLeftovers(let n):
+            let procs = MacMemory.readProcesses()
+            let rows = procs.map { ProcessTree.Row(pid: $0.pid, ppid: $0.ppid, rssKB: $0.rssKB) }
+            let tops = leftovers.adrift(procs, desks: sessions.mapValues(\.pids)).filter { $0.value == n }.map(\.key)
+            guard !tops.isEmpty else { return }
+            let names = Set(procs.filter { tops.contains($0.pid) }.map { ($0.path as NSString).lastPathComponent }).sorted()
+            guard confirmEnd("End what \(n) left running?", names: names, note: "\(n) has stopped; these kept going without it.") else { return }
+            for t in tops { ProcessTree.end(ProcessTree.descendants(of: t, in: rows)) }
+            healLog.append("ended what \(n) left running (\(names.prefix(3).joined(separator: ", "))).")
+        case .quit(let name):
+            let apps = NSWorkspace.shared.runningApplications.filter {
+                $0.bundleURL?.deletingPathExtension().lastPathComponent == name && $0.processIdentifier != getpid()
+            }
+            guard !apps.isEmpty else { return }
+            let al = NSAlert()
+            al.messageText = "Quit \(name)?"
+            al.informativeText = "It's asked to quit as ⌘Q would, so it can save first, or ask you."
+            al.addButton(withTitle: "Quit"); al.addButton(withTitle: "Cancel")
+            guard al.runModal() == .alertFirstButtonReturn else { return }
+            apps.forEach { $0.terminate() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.readMacMemory() }
+    }
+
+    func confirmEnd(_ title: String, names: [String], note: String) -> Bool {
+        let al = NSAlert()
+        al.messageText = title
+        al.informativeText = "Ends " + (names.isEmpty ? "its programs" : names.prefix(6).joined(separator: ", ")) + ". " + note
+        al.addButton(withTitle: "End Them"); al.addButton(withTitle: "Cancel")
+        return al.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Put a desk to sleep as idle sleep does: it ends, keeps its moon, and
+    /// picks its conversation up when opened.
+    func putToSleep(_ name: String) {
+        guard let s = sessions[name], let d = desks.first(where: { $0.name == name }), d.resumesItself else { return }
+        if !ui.sleeping.contains(name) { ui.sleeping.append(name); ui.save() }
+        sessions.removeValue(forKey: name)
+        memory.removeValue(forKey: name)
+        s.terminateAll()
+        if let kb = macOwners.first(where: { $0.isDesk && $0.name == name })?.kb, let l = ProcessTree.label(kb: kb) {
+            healLog.append("put \(name) to sleep (\(l)).")
+        } else { healLog.append("put \(name) to sleep.") }
+    }
+
+    /// With the switches on, one step a minute once the Mac has been
+    /// critical for three (see MemoryHeal), and a card saying what was done.
+    func heal(now: Date) {
+        guard ui.memorySleep || ui.memoryLeftovers,
+              MemoryHeal.due(level: macLevel, criticalSince: criticalSince, lastStep: lastHeal, now: now) else { return }
+        var sleepable: Set<String> = []
+        for d in desks {
+            guard let s = sessions[d.name], slotIndex(of: s) == nil, !(peek.isOpen && peek.desk == d.name) else { continue }
+            let f = Hibernate.Facts(runtime: d.runtime, resumes: d.resumesItself, running: s.started, visible: s.isVisible,
+                                    activity: s.activity, lastOutput: s.lastOutput, lastKey: s.lastKey,
+                                    panes: s.panes.count, draft: s.holdsDraft)
+            if Hibernate.shouldSleep(f, now: now, after: MemoryHeal.idle) { sleepable.insert(d.name) }
+        }
+        guard let step = MemoryHeal.next(owners: macOwners, sleepable: sleepable,
+                                         leftoversOn: ui.memoryLeftovers, sleepOn: ui.memorySleep) else { return }
+        lastHeal = now
+        switch step {
+        case .sleep(let n):
+            putToSleep(n)
+        case .endLeftovers(let n):
+            let procs = MacMemory.readProcesses()
+            let rows = procs.map { ProcessTree.Row(pid: $0.pid, ppid: $0.ppid, rssKB: $0.rssKB) }
+            let tops = leftovers.adrift(procs, desks: sessions.mapValues(\.pids)).filter { $0.value == n }.map(\.key)
+            let names = Set(procs.filter { tops.contains($0.pid) }.map { ($0.path as NSString).lastPathComponent }).sorted()
+            DispatchQueue.global(qos: .utility).async { for t in tops { ProcessTree.end(ProcessTree.descendants(of: t, in: rows)) } }
+            healLog.append("ended what \(n) left running (\(names.prefix(3).joined(separator: ", "))).")
+        }
+        healLog = Array(healLog.suffix(10))
+        memoryCardDismissed = false
+        feed.refresh(force: true)
     }
 
     // MARK: - panes
@@ -4604,6 +4847,7 @@ extension Notification.Name {
     static let coldfallTerminalChanged = Notification.Name("coldfallTerminalChanged")
     static let coldfallNotifyChanged = Notification.Name("coldfallNotifyChanged")
     static let coldfallWatchPRsChanged = Notification.Name("coldfallWatchPRsChanged")
+    static let coldfallMemoryHealChanged = Notification.Name("coldfallMemoryHealChanged")
     static let coldfallDripChanged = Notification.Name("coldfallDripChanged")
     static let coldfallInboxChanged = Notification.Name("coldfallInboxChanged")
     static let coldfallPushChanged = Notification.Name("coldfallPushChanged")

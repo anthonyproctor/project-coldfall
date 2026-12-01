@@ -203,6 +203,20 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
                + "comes back, its row shows a moon, and opening it picks the conversation up. Never one "
                + "that's working, asking or on screen. Jobs the agent left running end with it.", width: 350)
         ] as [NSView])
+        let memSleep = NSButton(checkboxWithTitle: "Put idle desks to sleep",
+                                target: self, action: #selector(toggleMemorySleep(_:)))
+        memSleep.state = UIState.load().memorySleep ? .on : .off
+        let memLeft = NSButton(checkboxWithTitle: "End what a stopped desk left running",
+                               target: self, action: #selector(toggleMemoryLeftovers(_:)))
+        memLeft.state = UIState.load().memoryLeftovers ? .on : .off
+        rtLines.append(contentsOf: [
+            caps("WHEN MEMORY RUNS OUT"), memSleep, memLeft,
+            note("Only after three minutes almost out (the meter's Mac reading in red), one step a minute, "
+               + "biggest first: an emulator or browser a stopped desk left behind, then a desk that has "
+               + "finished and sat untouched five minutes, the same desks the idle sleep above would choose. "
+               + "Never a desk that's working, asking or on screen, and never another app. Each step "
+               + "is a card in Needs You saying what was done.", width: 350)
+        ] as [NSView])
         rtLines.append(caps("LIVE PLAN LIMITS"))
         let limitsBtn = NSButton(title: Limits.recorderInstalled ? "Claude recorder installed ✓" : "Turn on live limits for Claude",
                                  target: self, action: #selector(installLimits))
@@ -894,6 +908,12 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
 
     @objc private func toggleDrip(_ sender: NSButton) {
         NotificationCenter.default.post(name: .coldfallDripChanged, object: sender.state == .on)
+    }
+    @objc private func toggleMemorySleep(_ b: NSButton) {
+        NotificationCenter.default.post(name: .coldfallMemoryHealChanged, object: ["sleep": b.state == .on])
+    }
+    @objc private func toggleMemoryLeftovers(_ b: NSButton) {
+        NotificationCenter.default.post(name: .coldfallMemoryHealChanged, object: ["leftovers": b.state == .on])
     }
     @objc private func toggleWatchPRs(_ b: NSButton) {
         NotificationCenter.default.post(name: .coldfallWatchPRsChanged, object: b.state == .on)

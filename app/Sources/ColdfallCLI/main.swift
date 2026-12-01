@@ -267,6 +267,20 @@ case "checkup":
     }
     exit(0)
 
+case "memory":
+    // The Mac's memory as the meter reads it, and the biggest apps (see
+    // MacMemory). Reads only; desks show in the app, which knows their processes.
+    guard let st = MacMemory.read() else { print("couldn't read the Mac's memory"); exit(1) }
+    let owners = MacMemory.owners(MacMemory.readProcesses(), desks: [:])
+    let chrome = owners.first { $0.name == "Google Chrome" }?.kb
+    print(MacMemory.line(st, chromeKB: chrome) + "  (\(MacMemory.level(st)))")
+    print("compressed \(MacMemory.gb(st.compressed)) GB of \(MacMemory.gb(st.physical)) GB")
+    for o in owners.prefix(12) {
+        let size = (ProcessTree.label(kb: o.kb) ?? "-").padding(toLength: 8, withPad: " ", startingAt: 0)
+        print("  \(size) \(o.name) (\(o.processes) process\(o.processes == 1 ? "" : "es"), \(Int(o.cpu.rounded()))% CPU)")
+    }
+    exit(0)
+
 case "phone-log":
     // What the phone page saw go wrong (its errors, failed or slow requests,
     // stalls, reloads) and the problem reports written on it. See PhoneLog.
@@ -591,6 +605,7 @@ default:
       holders [end <desk>]  desks kept running outside the app; end one
       checkup [--share]  how this Mac uses AI and a suggested start; --share: counts only, copied to send
       phone-log [--last N] [--reports] [--trouble]  what went wrong on the phone page, and reports sent from it
+      memory                                         the Mac's memory as the meter reads it, and the biggest apps
       hooks [install|remove]  the hook that tells Coldfall when a desk is done
       inventory <desk>   its MCP servers, hooks, skills and plugins, and what changed
       limits             remaining quota per vendor, stale entries dropped

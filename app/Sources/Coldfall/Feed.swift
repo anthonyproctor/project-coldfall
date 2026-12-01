@@ -25,6 +25,9 @@ final class FeedPanel: NSObject {
         var notice: Bool = false
         /// A pull request with a failing check or a review asking for changes (PRWatch).
         var pr: PRWatch.Alert? = nil
+        /// The Mac almost out of memory (see MacMemory), with what can be done.
+        var memory: [Fix]? = nil
+        struct Fix: Equatable { let title: String; let action: MemoryWindow.Action }
     }
 
     private let panel: NSPanel
@@ -43,6 +46,8 @@ final class FeedPanel: NSObject {
     var onDismiss: ((String) -> Void)?
     /// Hide a pull request's card until its state changes.
     var onDismissPR: ((PRWatch.Alert) -> Void)?
+    /// A button on the memory card.
+    var onMemory: ((MemoryWindow.Action) -> Void)?
     /// Send this to the desk (the failing checks). Returns a line to show.
     var onSend: ((String, String) -> String)?
     /// What's waiting in the Family Connector, if it runs and let Coldfall in.
@@ -141,7 +146,7 @@ final class FeedPanel: NSObject {
     }
     var contentView: NSView? { panel.contentView }
 
-    private func refresh(force: Bool) {
+    func refresh(force: Bool) {
         let now = items?() ?? []
         let fam = family?() ?? []
         if force || now != shown || fam != shownFamily { render(now, family: fam) }
@@ -167,6 +172,7 @@ final class FeedPanel: NSObject {
                 if let a = it.pr { self?.onDismissPR?(a) } else { self?.onDismiss?(it.desk) }
                 self?.refresh(force: true)
             }
+            card.onMemory = { [weak self] a in self?.onMemory?(a); self?.refresh(force: true) }
             card.onSend = { [weak self, weak card] text in
                 if let note = self?.onSend?(it.desk, text) { card?.say(note) }
             }
@@ -322,6 +328,8 @@ private final class FeedCard: NSView {
     var onGo: (() -> Void)?
     var onDismiss: (() -> Void)?
     var onSend: ((String) -> Void)?
+    var onMemory: ((MemoryWindow.Action) -> Void)?
+    private var fixes: [FeedPanel.Item.Fix] = []
     private let note = NSTextField(labelWithString: "")
     private var options: [Prompt.Option] = []
     private var pr: PRWatch.Alert?
@@ -345,13 +353,13 @@ private final class FeedCard: NSView {
         why.textColor = MarkView.pillInk
         why.lineBreakMode = .byTruncatingTail
         why.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let go = NSButton(title: "Go to Desk", target: self, action: #selector(goTo))
+        let go = NSButton(title: it.memory != nil ? "Open Memory" : "Go to Desk", target: self, action: #selector(goTo))
         go.bezelStyle = .inline
         go.isBordered = false
         go.font = .systemFont(ofSize: 11.5)
         go.contentTintColor = ui.dimText
         var tail: [NSView] = [go]
-        if it.notice || it.pr != nil {
+        if it.notice || it.pr != nil || it.memory != nil {
             let dismiss = NSButton(title: "Dismiss", target: self, action: #selector(dismissIt))
             dismiss.bezelStyle = .inline
             dismiss.isBordered = false
@@ -369,7 +377,7 @@ private final class FeedCard: NSView {
         let about = it.prompt.map { $0.context.joined(separator: "\n") } ?? it.tail
         let body = NSTextField(wrappingLabelWithString: about)
         // A notice is the agent's sentence to you, not a screen: ordinary type.
-        body.font = it.notice || it.pr != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        body.font = it.notice || it.pr != nil || it.memory != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = ui.text.withAlphaComponent(0.85)
         body.maximumNumberOfLines = it.prompt == nil ? 10 : Prompt.maxContext
         body.isSelectable = true
@@ -393,6 +401,19 @@ private final class FeedCard: NSView {
                 row.addArrangedSubview(b)
             }
             col.addArrangedSubview(row)
+        } else if let m = it.memory {
+            fixes = m
+            if !m.isEmpty {
+                let row = NSStackView(views: m.enumerated().map { n, f in
+                    let b = NSButton(title: f.title, target: self, action: #selector(fix(_:)))
+                    b.bezelStyle = .rounded
+                    b.tag = n
+                    return b
+                })
+                row.orientation = .horizontal
+                row.spacing = 8
+                col.addArrangedSubview(row)
+            }
         } else if let a = it.pr {
             pr = a
             var buttons: [NSButton] = []
@@ -444,6 +465,7 @@ private final class FeedCard: NSView {
     }
     @objc private func goTo() { onGo?() }
     @objc private func dismissIt() { onDismiss?() }
+    @objc private func fix(_ b: NSButton) { if fixes.indices.contains(b.tag) { onMemory?(fixes[b.tag].action) } }
     @objc private func sendFix() { if let m = pr?.pr.fixChecksMessage { onSend?(m) } }
     @objc private func openPR() { if let u = pr.flatMap({ URL(string: $0.pr.url) }), u.scheme == "https" { NSWorkspace.shared.open(u) } }
 }

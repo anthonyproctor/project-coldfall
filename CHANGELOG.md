@@ -8,6 +8,13 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+- The Mac's memory on the meter: how much is free, how full swap is, and Chrome's total across all its helpers. It's quiet while things are fine, orange when memory is getting tight and red when the Mac is almost out. With the meter hidden, its button takes the colour instead.
+- A Memory window, opened from that reading, listing who is using memory by desk (everything each desk started, emulators and test browsers included) and by app. Each line has buttons: Stop What It Started ends the programs a desk's agent ran and keeps the agent and its conversation; Sleep puts the desk to sleep; Quit asks an app to quit, as ⌘Q would. Each asks first before ending anything.
+- When the Mac is almost out, a card in Needs You names the biggest user and offers those buttons.
+- Two switches in Settings, Agents, both off unless you turn them on. After three minutes almost out, Coldfall can put idle, finished desks to sleep (biggest first, never a working, asking or on-screen desk) and end what a stopped desk left running (an emulator or browser that outlived it). It takes one step a minute and says what it did.
+- `coldfall-cli memory` prints the Mac's memory as the meter reads it, and the biggest apps.
+
 ## [0.3.67] - 2026-11-30
 
 Group colours you can tell apart

@@ -82,6 +82,12 @@ Where it went), to shot-usage.png.
 `coldfall-cli checkup` prints how this Mac uses AI and a suggested start (see `Checkup` in the core: counts, dates and the `cwd`
 field only, never a conversation's text); `--share` is the version without names. Its tests build a made-up home.
 
+`coldfall-cli memory` prints the Mac's memory as the meter reads it (see `MacMemory` in the core: sysctl, host VM
+statistics and one `ps`, no admin rights) and the biggest apps. `--memory-demo` snapshots the meter with made-up readings
+plus the Memory window to shot-memory.png; with `--terminal out.txt --feed`, Needs You with the memory card. What a desk
+started is remembered by pid and start time (`Leftovers`), so a stopped desk's emulator can be named and ended; never
+try Stop What It Started, Sleep or the self-healing switches against real desks.
+
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.
 

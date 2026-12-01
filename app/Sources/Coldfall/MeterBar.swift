@@ -34,6 +34,17 @@ final class MeterBar: NSView {
 
     override func mouseDown(with e: NSEvent) { onClick?() }
 
+    private let mac = NSTextField(labelWithString: "")
+    /// The Mac reading was clicked.
+    var onMac: (() -> Void)?
+    @objc private func macClicked() { onMac?() }
+    func setMac(_ line: String?, level: MacMemory.Level) {
+        mac.isHidden = line == nil
+        mac.stringValue = line ?? ""
+        mac.textColor = MemoryWindow.colour(level) ?? Theme.ui.dimText
+        mac.font = .monospacedSystemFont(ofSize: 11, weight: level == .fine ? .regular : .semibold)
+    }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -63,7 +74,15 @@ final class MeterBar: NSView {
         chips.setHuggingPriority(.required, for: .horizontal)
         for c in [needsChip, familyChip, workingChip, doneChip] as [NSView] { c.isHidden = true }
 
-        let stack = NSStackView(views: [chips, summary, NSView(), hint])
+        // The Mac's memory (see MacMemory): quiet while it's fine, orange or
+        // red when it isn't; a click opens the Memory window.
+        mac.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        mac.textColor = Theme.ui.dimText
+        mac.isHidden = true
+        mac.toolTip = "The Mac's memory. Click to see who is using it."
+        mac.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(macClicked)))
+        mac.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let stack = NSStackView(views: [chips, summary, NSView(), hint, mac])
         stack.orientation = .horizontal
         stack.spacing = 14
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
