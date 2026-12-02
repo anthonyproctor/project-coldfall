@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.69] - 2026-12-02
+
+Out of date: desks still on an older agent build say so
+
 ### Added
 
 - A desk whose agent is an older build than the one installed says **out of date** beside its name while it rests,
@@ -1582,7 +1586,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.68...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.69...HEAD
+[0.3.69]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.68...v0.3.69
 [0.3.68]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.67...v0.3.68
 [0.3.67]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.66...v0.3.67
 [0.3.66]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.65...v0.3.66
