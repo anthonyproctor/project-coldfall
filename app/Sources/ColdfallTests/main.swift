@@ -2007,6 +2007,32 @@ do {
         eq("mac memory: stop what it started ends the shell tool's branch only", MacMemory.started(roots: [200], in: procs), [204])
         eq("mac memory: a shell desk has no agent", MacMemory.agent(root: 201, in: procs.filter { $0.pid != 202 && $0.pid != 203 && $0.pid != 204 && $0.pid != 205 }), nil)
 
+        // A desk still on the agent build it started with (AgentBuild).
+        let cv = "/srv/demo/.local/share/claude/versions/"
+        eq("agent build: an older Claude version file", AgentBuild.behind(running: cv + "2.1.332", installed: cv + "2.1.334"),
+           AgentBuild.Behind(running: "2.1.332", installed: "2.1.334"))
+        eq("agent build: the tooltip names both versions", AgentBuild.behind(running: cv + "2.1.332", installed: cv + "2.1.334")?.tip(agent: "Claude Code").hasPrefix("This desk runs Claude Code 2.1.332; 2.1.334 is installed."), true)
+        eq("agent build: the same version is current", AgentBuild.behind(running: cv + "2.1.334", installed: cv + "2.1.334"), nil)
+        eq("agent build: a newer build than installed isn't behind", AgentBuild.behind(running: cv + "2.1.334", installed: cv + "2.1.332"), nil)
+        eq("agent build: 0.10.0 is newer than 0.9.9", AgentBuild.newer("0.10.0", than: "0.9.9"), true)
+        let rel = "/srv/demo/.codex/packages/standalone/releases/"
+        eq("agent build: Codex release folders", AgentBuild.behind(running: rel + "0.168.2-aarch64-apple-darwin/bin/codex",
+                                                                   installed: rel + "0.169.0-aarch64-apple-darwin/bin/codex")?.installed, "0.169.0")
+        eq("agent build: a program under node isn't judged", AgentBuild.behind(running: "/opt/homebrew/Cellar/node/24.1.0/bin/node",
+                                                                               installed: "/srv/demo/.npm/bin/gemini"), nil)
+        eq("agent build: a different program isn't judged", AgentBuild.behind(running: "/srv/a/2.1.0/x", installed: "/srv/b/2.2.0/x"), nil)
+        eq("agent build: replaced in place after it started", AgentBuild.behind(running: "/srv/demo/bin/agent", installed: "/srv/demo/bin/agent",
+                                                                               started: 1000, modified: 2000)?.note, "out of date")
+        eq("agent build: unchanged since it started", AgentBuild.behind(running: "/srv/demo/bin/agent", installed: "/srv/demo/bin/agent",
+                                                                       started: 2000, modified: 1000), nil)
+        let tree = [MacMemory.Proc(pid: 300, ppid: 1, rssKB: 1, cpu: 0, path: "/srv/demo/coldfall-holder"),
+                    MacMemory.Proc(pid: 301, ppid: 300, rssKB: 1, cpu: 0, path: "/bin/zsh"),
+                    MacMemory.Proc(pid: 302, ppid: 301, rssKB: 1, cpu: 0, path: "claude")]
+        eq("agent build: the desk's agent is the one checked",
+           AgentBuild.check(roots: [300], procs: tree, installed: cv + "2.1.334", exe: { $0 == 302 ? cv + "2.1.332" : nil })?.running, "2.1.332")
+        eq("agent build: a desk with no agent has nothing to say",
+           AgentBuild.check(roots: [300], procs: Array(tree.prefix(2)), installed: cv + "2.1.334", exe: { _ in cv + "2.1.332" }), nil)
+
         let morning = MacMemory.demoStats
         eq("mac memory: swap 96% full is critical", MacMemory.level(morning), .critical)
         var calm = morning; calm.swapUsed = 1 << 30; calm.freePercent = 60

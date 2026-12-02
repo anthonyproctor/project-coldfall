@@ -8,6 +8,15 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- A desk whose agent is an older build than the one installed says **out of date** beside its name while it rests,
+  and its tooltip names both versions. An agent updates itself on disk, but a running desk keeps the build it
+  started on until it is restarted: a day after Claude Code 2.1.334 (with fixes for MCP servers burning CPU and
+  memory) was installed, most running desks were still on 2.1.332, and nothing said so. Checked with the Mac's
+  memory reading every 15 seconds, from where each desk's agent program runs; Claude Code and Codex, whose
+  versions sit in their paths. Stop the desk and click it to start it again on the new build.
+
 ## [0.3.68] - 2026-11-30
 
 The Mac's memory on the meter, with fixes and self-healing

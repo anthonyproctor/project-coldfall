@@ -625,6 +625,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 sample[CommandLine.arguments[k + 1]] = DeskStatus(activity: .blocked, lastOutput: now.addingTimeInterval(-300), running: true,
                                                                   detail: "wants to use Bash")
             }
+            // `--update-demo <desk>`: that desk on an older agent build.
+            if let k = CommandLine.arguments.firstIndex(of: "--update-demo"), k + 1 < CommandLine.arguments.count {
+                let b = AgentBuild.Behind(running: "2.1.332", installed: "2.1.334")
+                var st = sample[CommandLine.arguments[k + 1]] ?? DeskStatus()
+                st.activity = .quiet; st.running = true; st.lastOutput = now.addingTimeInterval(-5400)
+                st.update = b.note; st.updateTip = b.tip(agent: "Claude Code")
+                sample[CommandLine.arguments[k + 1]] = st
+            }
             // `--asleep <desk>`: that desk put to sleep (the moon on its row).
             if let k = CommandLine.arguments.firstIndex(of: "--asleep"), k + 1 < CommandLine.arguments.count {
                 sample[CommandLine.arguments[k + 1]] = DeskStatus(asleep: true)
@@ -3255,7 +3263,9 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 self.lastActivity[name] = a
                 map[name] = DeskStatus(activity: a, lastOutput: s.lastOutput, running: s.started,
                                        memory: self.memory[name], news: self.inventoryNews[name] ?? 0,
-                                       detail: s.started ? s.detailLine : nil)
+                                       detail: s.started ? s.detailLine : nil,
+                                       update: s.started ? self.agentBehind[name]?.note : nil,
+                                       updateTip: s.started ? self.agentBehind[name]?.tip(agent: AgentOffer.shortName(s.desk.runtime)) : nil)
                 if a == .ready || a == .blocked { waiting += 1 }
             }
             // Asleep: no session, but the row should say why it isn't running.
@@ -4082,6 +4092,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var macStarted: [String: Int] = [:]
     var macLevel: MacMemory.Level = .fine
     var macBusy = false
+    /// Running desks whose agent is an older build than the installed one.
+    var agentBehind: [String: AgentBuild.Behind] = [:]
     var macTimer: Timer?
     var leftovers = Leftovers()
     var criticalSince: Date?
@@ -4105,9 +4117,19 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         macBusy = true
         let roots = sessions.mapValues(\.pids)
         var tracker = leftovers
+        // Each running desk's agent command, to see whether it runs an older
+        // build than the one installed (AgentBuild).
+        let bins = sessions.compactMapValues { $0.started ? PromptCheck.bin(for: $0.desk) : nil }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let stats = MacMemory.read()
             let procs = MacMemory.readProcesses()
+            var installed: [String: String] = [:]
+            var behind: [String: AgentBuild.Behind] = [:]
+            for (name, bin) in bins {
+                guard let pids = roots[name] else { continue }
+                if installed[bin] == nil { installed[bin] = DeskConfig.which(bin).map(AgentBuild.resolve) }
+                if let path = installed[bin], let b = AgentBuild.check(roots: pids, procs: procs, installed: path) { behind[name] = b }
+            }
             tracker.observe(procs, desks: roots)
             let adrift = tracker.adrift(procs, desks: roots)
             let owners = MacMemory.owners(procs, desks: roots, adopted: adrift)
@@ -4120,6 +4142,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 guard let self else { return }
                 self.macBusy = false
                 self.leftovers = tracker
+                self.agentBehind = behind.filter { name, _ in self.sessions[name].map { $0.pids == roots[name] } ?? false }
                 self.applyMacMemory(stats: stats, owners: owners, started: started)
             }
         }

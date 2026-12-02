@@ -52,6 +52,7 @@ swift build -c release
 ./.build/release/Coldfall --snapshot /tmp/shot.png --conversations    # the Conversations window with made-up ones, to shot-conversations.png
 ./.build/release/Coldfall --snapshot /tmp/shot.png --changes          # the Changes window with a made-up diff, to shot-changes.png
 ./.build/release/Coldfall --snapshot /tmp/shot.png --asleep docs       # that desk put to sleep (the moon on its row)
+./.build/release/Coldfall --snapshot /tmp/shot.png --update-demo docs  # that desk on an older agent build ("out of date")
 ./.build/release/Coldfall --snapshot /tmp/shot.png --by-priority      # the Desks section by priority instead of by group
 ./.build/release/Coldfall --snapshot /tmp/shot.png --all-desks        # the Desks section as every desk by name
 ./.build/release/Coldfall --snapshot /tmp/shot.png --settings Agents --settings-at "ssh hosts" --tailnet status.json   # a tab scrolled to a heading, with made-up Tailscale machines

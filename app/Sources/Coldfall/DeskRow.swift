@@ -29,13 +29,17 @@ struct DeskStatus: Equatable {
     var detail: String?
     /// Put to sleep by Coldfall: not running, and it resumes when opened.
     var asleep = false
+    /// Its agent is an older build than the one installed (AgentBuild):
+    /// the note beside the name, and the tooltip line.
+    var update: String?
+    var updateTip: String?
 
     /// Equal when it would draw the same. The time of the last output goes
     /// by its label ("2m"): compared exactly, every desk printing anything
     /// differed on every 0.35s tick and was restyled each time.
     static func == (a: DeskStatus, b: DeskStatus) -> Bool {
         a.activity == b.activity && a.running == b.running && a.memory == b.memory && a.news == b.news
-            && a.detail == b.detail && a.asleep == b.asleep
+            && a.detail == b.detail && a.asleep == b.asleep && a.update == b.update
             && a.lastOutput.map(DeskRow.ago) == b.lastOutput.map(DeskRow.ago)
     }
 }
@@ -221,7 +225,11 @@ final class DeskRow: NSView {
 
         // Why it waits, in amber; or what it's on, dim. A pinned desk's pin
         // sits where this goes, and the pin says more there.
-        info.stringValue = showsPin ? "" : (status.detail ?? groupHint ?? "")
+        // An older agent build is said while the desk rests (done or idle),
+        // when restarting it costs nothing; while it works or waits on you,
+        // that comes first.
+        let rests = Mark(status) == .done || Mark(status) == .idle
+        info.stringValue = showsPin ? "" : ((rests ? status.update : nil) ?? status.detail ?? groupHint ?? "")
         mark.compact = !info.stringValue.isEmpty
         info.textColor = Mark(status) == .needsYou ? MarkView.pillInk : ui.dimText
         time.stringValue = status.lastOutput.map(Self.ago) ?? ""
@@ -252,6 +260,7 @@ final class DeskRow: NSView {
         detail = parts.joined(separator: " \u{00B7} ")
         var tips: [String] = [deskName + ": " + detail + (showsPin ? " · pinned" : "")]
         if let b = DeskBudget.label(budget) { tips.append("\(deskName): \(b)") }
+        if let u = status.updateTip { tips.append(u) }
         if status.news > 0 {
             tips.append("\(status.news) new on this desk: servers, hooks, skills or plugins added since you last looked. "
                         + "Right-click, See What's New, to see them and clear this.")
