@@ -112,7 +112,7 @@ final class ReaderView: NSView {
             select(i)
             return
         }
-        guard let v = buildView(for: url) else { return }
+        guard let v = buildView(for: url, transient: transient) else { return }
 
         if transient {
             // Keep the flood bounded: recycle the oldest transient tab.
@@ -245,7 +245,9 @@ final class ReaderView: NSView {
         return l
     }
 
-    private func buildView(for url: URL) -> NSView? {
+    /// `transient`: opened because a desk wrote it. Then a file with lines
+    /// too long to show in full isn't opened at all (see ReaderText).
+    private func buildView(for url: URL, transient: Bool = false) -> NSView? {
         let ext = url.pathExtension.lowercased()
 
         if ext == "pdf", let doc = PDFDocument(url: url) {
@@ -263,10 +265,13 @@ final class ReaderView: NSView {
             return message("Could not read that file.")
         }
         if data.prefix(8000).contains(0) { return message("Binary file — nothing to show.") }
-        guard let text = String(data: data.prefix(2_000_000), encoding: .utf8)
-                      ?? String(data: data.prefix(2_000_000), encoding: .isoLatin1) else {
+        // Lines cut and size capped, so no file can hold the window while
+        // it's laid out (a 1 MB one-line JSON file did, for over a minute).
+        guard let prepared = ReaderText.prepare(data) else {
             return message("Could not decode that file as text.")
         }
+        if transient, prepared.cutLines > 0 { return nil }
+        let text = prepared.note.map { "[\($0)]\n\n" } .map { $0 + prepared.text } ?? prepared.text
 
         // Markdown is prose meant to be rendered, and most of what agents
         // write is markdown. Showing its raw source in a terminal font — `#`

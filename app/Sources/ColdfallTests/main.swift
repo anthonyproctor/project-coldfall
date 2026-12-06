@@ -2007,6 +2007,25 @@ do {
         eq("mac memory: stop what it started ends the shell tool's branch only", MacMemory.started(roots: [200], in: procs), [204])
         eq("mac memory: a shell desk has no agent", MacMemory.agent(root: 201, in: procs.filter { $0.pid != 202 && $0.pid != 203 && $0.pid != 204 && $0.pid != 205 }), nil)
 
+        // What the reader shows of a file (ReaderText).
+        let plain = ReaderText.prepare(Data("one\ntwo\n".utf8))
+        eq("reader text: short lines as they are", plain?.text, "one\ntwo\n")
+        eq("reader text: nothing to say about them", plain?.note, nil)
+        let oneLine = ReaderText.prepare(Data(("{" + String(repeating: "a", count: 10_000) + "}").utf8), maxLine: 100)
+        eq("reader text: a long line is cut", oneLine?.text.hasPrefix("{" + String(repeating: "a", count: 99) + " … (9902 more characters"), true)
+        eq("reader text: and counted", oneLine?.cutLines, 1)
+        eq("reader text: the note says so", oneLine?.note, "Too long to show in full: 1 line cut at 2000 characters.")
+        let accents = ReaderText.prepare(Data(String(repeating: "é", count: 100).utf8), maxLine: 51)
+        eq("reader text: a cut never splits a character", accents?.text.hasPrefix(String(repeating: "é", count: 25) + " …"), true)
+        let big = ReaderText.prepare(Data(String(repeating: "é", count: 100).utf8), maxBytes: 51)
+        eq("reader text: nor does the size cap", big?.text, String(repeating: "é", count: 25))
+        eq("reader text: which is noted", big?.truncated, true)
+        eq("reader text: Latin-1 when it isn't UTF-8", ReaderText.prepare(Data([0x63, 0x61, 0x66, 0xE9]))?.text, "café")
+        let mb = Data(("[" + String(repeating: "{\"name\":\"x\"},", count: 70_000) + "]").utf8)
+        let rtStart = Date(); let huge = ReaderText.prepare(mb)
+        eq("reader text: a 1 MB one-line file comes down to one short line", huge.map { $0.text.utf8.count < 2_100 }, true)
+        check("reader text: and quickly", Date().timeIntervalSince(rtStart) < 1)
+
         // A desk still on the agent build it started with (AgentBuild).
         let cv = "/srv/demo/.local/share/claude/versions/"
         eq("agent build: an older Claude version file", AgentBuild.behind(running: cv + "2.1.332", installed: cv + "2.1.334"),

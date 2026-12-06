@@ -8,6 +8,14 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A file with a very long line can no longer freeze the window. On 2026-12-05 a desk rewrote a 1 MB JSON file
+  that was all one line; the reader opened it, as it does any file an agent writes, and laying out that line
+  held Coldfall for over a minute until it was forced to quit. Lines are now cut at 2,000 characters with a note
+  saying so, and a file an agent writes that needs cutting isn't opened by itself (click it in the files list to
+  see it). The same file now opens in about a second.
+
 ## [0.3.69] - 2026-12-02
 
 Out of date: desks still on an older agent build say so
