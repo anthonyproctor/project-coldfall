@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.70] - 2026-12-06
+
+No file can freeze the window with a very long line
+
 ### Fixed
 
 - A file with a very long line can no longer freeze the window. On 2026-12-05 a desk rewrote a 1 MB JSON file
@@ -1594,7 +1598,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.69...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.70...HEAD
+[0.3.70]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.69...v0.3.70
 [0.3.69]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.68...v0.3.69
 [0.3.68]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.67...v0.3.68
 [0.3.67]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.66...v0.3.67
