@@ -28,6 +28,8 @@ public enum EditGuard {
     /// How recent another desk's edit must be to warn about.
     public static let window = 1800
     public static var scriptPath: String { (Limits.configDir as NSString).appendingPathComponent(marker) }
+    /// Which desk owns which folder: `"<folder>" = "<desk>[, <desk>…]"`, one per line.
+    public static var ownersPath: String { (Limits.configDir as NSString).appendingPathComponent("owners.toml") }
     static let events: [(String, String)] = [("PreToolUse", "pre"), ("PostToolUse", "post")]
 
     /// The script. `$1` is pre or post; the hook's JSON comes on stdin. Exit
@@ -58,6 +60,34 @@ public enum EditGuard {
           pre) ;;
           *) exit 0 ;;
         esac
+        # Folder owners (owners.toml): a desk editing in a folder another desk
+        # owns is warned once for each file. The longest folder that holds the
+        # file decides; an owner's list is desk names joined by commas.
+        own="${COLDFALL_OWNERS:-$HOME/.config/coldfall/owners.toml}"
+        if [ -f "$own" ]; then
+          owners=$(awk -v p="$path" -v home="$HOME" '
+            /^[[:space:]]*"/ {
+              line = $0; sub(/^[[:space:]]*"/, "", line)
+              k = line; sub(/".*$/, "", k)
+              v = line; sub(/^[^"]*"[[:space:]]*=[[:space:]]*"/, "", v); sub(/".*$/, "", v)
+              if (substr(k, 1, 2) == "~/") k = home substr(k, 2)
+              sub(/\/$/, "", k)
+              if ((p == k || substr(p, 1, length(k) + 1) == k "/") && length(k) > best) { best = length(k); who = v }
+            }
+            END { print who }' "$own")
+          if [ -n "$owners" ]; then
+            mine=$(printf '%s' "$owners" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -cx "$desk")
+            if [ "$mine" = 0 ]; then
+              omark="$dir/edit-warned/$desk-own-$(printf '%s' "$path" | cksum | cut -d' ' -f1)"
+              if [ ! -f "$omark" ]; then
+                mkdir -p "$dir/edit-warned"; : > "$omark"
+                first=$(printf '%s' "$owners" | cut -d, -f1 | sed 's/[[:space:]]//g')
+                echo "Coldfall: $path is in a folder the \"$first\" desk owns. Unless this change is yours to make, leave it to that desk (or ask it with coldfall-cli). To go ahead, make the edit again: this note shows once for each file." >&2
+                exit 2
+              fi
+            fi
+          fi
+        fi
         [ -f "$log" ] || exit 0
         found=$(tail -n 2000 "$log" | awk -v p="$path" -v me="$desk" -v now="$now" -v w=__WINDOW__ '
           { t = $1; d = $2; f = $0; sub(/^[^ ]+ [^ ]+ /, "", f)
@@ -67,7 +97,7 @@ public enum EditGuard {
                 if (bt > 0) print bt, bd }')
         [ -n "$found" ] || exit 0
         at=${found%% *}; other=${found#* }
-        mark="$dir/edit-warned/$desk-$(printf '%s' "$path" | md5 -q)"
+        mark="$dir/edit-warned/$desk-$(printf '%s' "$path" | cksum | cut -d' ' -f1)"
         # Warned about this change already: this try goes through.
         if [ -f "$mark" ] && [ "$(cat "$mark")" = "$at" ]; then exit 0; fi
         mkdir -p "$dir/edit-warned"; printf '%s' "$at" > "$mark"

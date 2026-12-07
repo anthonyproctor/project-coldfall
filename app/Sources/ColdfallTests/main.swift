@@ -2018,7 +2018,8 @@ do {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/bin/sh")
                 p.arguments = [script, phase]
-                var env = ["PATH": "/usr/bin:/bin:/sbin", "HOME": tmp, "COLDFALL_DATA_DIR": tmp + "/data"]
+                var env = ["PATH": "/usr/bin:/bin", "HOME": tmp, "COLDFALL_DATA_DIR": tmp + "/data",
+                           "COLDFALL_OWNERS": tmp + "/owners.toml"]
                 if let desk { env["CLAUDE_DESK"] = desk }
                 p.environment = env
                 let input = Pipe(), err = Pipe()
@@ -2046,6 +2047,24 @@ do {
             check("edit guard: and its next try goes through", hook("pre", desk: "api", file: f).code == 0)
             eq("edit guard: another file is nobody's", hook("pre", desk: "docs", file: "/srv/demo/other.md").code, 0)
             eq("edit guard: outside a desk it does nothing", hook("pre", desk: nil, file: f).code, 0)
+            // Folder owners.
+            try? """
+            # made-up owners
+            "~/ws/documents/Ascension" = "work"
+            "~/ws/documents/Finances/" = "money, cpa"
+            "~/ws/documents/Finances/Taxes" = "tax"
+            """.write(toFile: tmp + "/owners.toml", atomically: true, encoding: .utf8)
+            let asc = tmp + "/ws/documents/Ascension/plan.md"
+            eq("owners: the owner edits freely", hook("pre", desk: "work", file: asc).code, 0)
+            let other = hook("pre", desk: "hub", file: asc)
+            eq("owners: another desk is stopped once", other.code, 2)
+            check("owners: and told whose folder", other.err.contains("the \"work\" desk owns"))
+            eq("owners: then it goes through", hook("pre", desk: "hub", file: asc).code, 0)
+            eq("owners: each file gets its own note", hook("pre", desk: "hub", file: tmp + "/ws/documents/Ascension/other.md").code, 2)
+            eq("owners: a second owner in the list edits freely", hook("pre", desk: "cpa", file: tmp + "/ws/documents/Finances/a.csv").code, 0)
+            eq("owners: the longest folder decides", hook("pre", desk: "money", file: tmp + "/ws/documents/Finances/Taxes/2026.pdf").code, 2)
+            eq("owners: a name that only starts the same isn't inside", hook("pre", desk: "hub", file: tmp + "/ws/documents/AscensionOld/x.md").code, 0)
+            eq("owners: unowned folders are anyone's", hook("pre", desk: "hub", file: tmp + "/ws/scratch/x.md").code, 0)
             // An old edit doesn't count.
             let log = tmp + "/data/edits.log"
             try? "\(Int(Date().timeIntervalSince1970) - 4000) review /srv/demo/old.md\n".write(toFile: log, atomically: true, encoding: .utf8)
@@ -2076,6 +2095,20 @@ do {
         eq("relay review: not offered where it doesn't apply",
            DeskMenu.items(runtime: "shell", running: true, hidden: false, canReveal: true, canMakeDefault: true,
                           hasInventory: false, hasMcp: false).contains { $0.action == .reviewMessages }, false)
+
+        // Which folders the file tree reloads (TreeChange).
+        do {
+            let listed: [String: Set<String>] = ["/w": ["docs", "a.md"], "/w/docs": ["plan.md"]]
+            let now: [String: Set<String>] = ["/w": ["docs", "a.md", "new"], "/w/docs": ["plan.md"]]
+            let list: (String) -> Set<String> = { now[$0] ?? [] }
+            eq("tree change: an edit to a listed file reloads nothing", TreeChange.folders(changed: ["/w/docs/plan.md"], listed: listed, list: list), [])
+            eq("tree change: a file in an unopened new folder reloads the folder above",
+               TreeChange.folders(changed: ["/w/new/deep/x.md"], listed: listed, list: list), ["/w"])
+            let gone: (String) -> Set<String> = { $0 == "/w/docs" ? [] : (listed[$0] ?? []) }
+            eq("tree change: a deleted file reloads its folder", TreeChange.folders(changed: ["/w/docs/plan.md"], listed: listed, list: gone), ["/w/docs"])
+            eq("tree change: each folder once", TreeChange.folders(changed: ["/w/new/a", "/w/new/b"], listed: listed, list: list), ["/w"])
+            eq("tree change: outside the tree, nothing", TreeChange.folders(changed: ["/elsewhere/x.md"], listed: listed, list: list), [])
+        }
 
         // What the reader shows of a file (ReaderText).
         let plain = ReaderText.prepare(Data("one\ntwo\n".utf8))

@@ -23,8 +23,10 @@ final class FileNode {
             let items = (try? FileManager.default.contentsOfDirectory(
                 at: url, includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles])) ?? []
+            // Keep the nodes still there, so folders open below stay open.
+            let old = Dictionary(kids.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
             kids = items
-                .map(FileNode.init)
+                .map { old[$0.lastPathComponent] ?? FileNode(url: $0) }
                 .sorted {
                     if $0.isDir != $1.isDir { return $0.isDir }        // folders first
                     return $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -33,8 +35,16 @@ final class FileNode {
         return kids
     }
 
-    /// Drop caches so a refresh picks up what an agent just wrote.
-    func invalidate() { loaded = false; kids = [] }
+    /// Read the folder again next time; the nodes still there are kept.
+    func invalidate() { loaded = false }
+
+    /// Each folder loaded so far, with the names it lists, keyed by path.
+    func listed(into out: inout [String: Set<String>], nodes: inout [String: FileNode]) {
+        guard isDir, loaded else { return }
+        out[url.path] = Set(kids.map(\.name))
+        nodes[url.path] = self
+        for k in kids { k.listed(into: &out, nodes: &nodes) }
+    }
 }
 
 final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate {
@@ -113,6 +123,19 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     func refresh() {
         root?.invalidate()
         outline.reloadData()
+    }
+
+    /// Files changed: reload only the shown folders whose listing is now
+    /// different (see TreeChange). Edits to files already listed reload nothing.
+    func refresh(changed urls: [URL]) {
+        guard let root else { return }
+        var listed: [String: Set<String>] = [:], nodes: [String: FileNode] = [:]
+        root.listed(into: &listed, nodes: &nodes)
+        for dir in TreeChange.folders(changed: urls.map(\.path), listed: listed) {
+            guard let n = nodes[dir] else { continue }
+            n.invalidate()
+            outline.reloadItem(n === root ? nil : n, reloadChildren: true)
+        }
     }
 
     @objc private func clicked() {

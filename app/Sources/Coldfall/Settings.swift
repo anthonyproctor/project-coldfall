@@ -255,7 +255,9 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         rtLines.append(note("For Claude desks. When another desk changed a file in the last half hour, the agent is "
             + "stopped once with a note naming that desk and asking it to look at what changed first; its next "
             + "try goes through. Adds a small hook to Claude Code that writes one line per edit to a file on "
-            + "this Mac and sends nothing anywhere. Desks pick it up the next time they start."))
+            + "this Mac and sends nothing anywhere. Desks pick it up the next time they start. "
+            + "Folders a desk owns are in ~/.config/coldfall/owners.toml: another desk editing there is told "
+            + "once for each file. Change a line there to hand a folder to another desk."))
         rtLines.append(caps("KNOWING WHEN A DESK IS DONE"))
         let doneOn = DoneSignal.isInstalled
         let doneBtn = NSButton(title: doneOn ? "Agents report when they're done ✓" : "Let agents say when they're done",

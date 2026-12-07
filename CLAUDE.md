@@ -111,7 +111,8 @@ throwaway `COLDFALL_HOLDER_DIR`, `coldfall-holder attach` and the CLI each in a 
 A desk can have messages from other desks held for review (right-click, Review Messages From Other Desks; see
 `RelayReview` in the core): `send`, `ask` and `wake` then exit 5 and the message waits in Needs You to approve, edit or
 drop. `--terminal out.txt --feed --feed-relay` snapshots that card. `coldfall-cli edit-guard [on|off]` is the hook that
-warns a desk before it edits a file another desk just changed (see `EditGuard`; its tests run the script in a temp folder).
+warns a desk before it edits a file another desk just changed, or one in a folder another desk owns (`owners.toml`
+beside `desks.toml`; see `EditGuard`; its tests run the script in a temp folder with `PATH=/usr/bin:/bin`, as a hook may get).
 Try neither against real desks.
 
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;

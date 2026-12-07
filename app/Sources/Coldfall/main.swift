@@ -365,7 +365,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             if !urls.isEmpty, self.reader.poppedOut, self.readerWindow?.isVisible != true {
                 self.readerWindow?.orderFront(nil)
             }
-            self.tree.refresh()
+            self.tree.refresh(changed: urls)
         }
 
         sidebar.collapsed = Set(ui.collapsed)

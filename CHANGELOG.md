@@ -8,6 +8,16 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Coldfall's slow memory growth.** Every time a desk changed a file, the file tree under the desk list was
+  reloaded whole, and each reload leaves AppKit's little disclosure buttons behind (one per folder row). A
+  Coldfall running for a day held about 4,000 of them, with their gesture recognizers and observers. The tree
+  now reloads only a folder whose listing changed (a file added, removed or renamed), which most agent edits
+  aren't. 100 edits left 600 buttons behind before and none now. Folders you have open stay open, too.
+- The ten-minute soak test's "growth" was each desk's 2,000-line scrollback filling up after the warm-up
+  mark, then stopping: bounded, not a leak.
+
 ### Added
 
 - **Warn a desk before it edits a file another desk just changed** (Settings, Agents; off until you turn it on).
@@ -16,6 +26,9 @@ opens this file.
   once, with a note naming that desk and asking it to look at what changed first; its next try goes through.
   A small hook writes one line per edit to a file on this Mac and sends nothing anywhere. `coldfall-cli
   edit-guard [on|off]` does the same from a terminal. The idea is Agent Hub's file claims, made lighter.
+- **Folder owners** for the same warning: `~/.config/coldfall/owners.toml` lists which desk owns which folder
+  (`"<folder>" = "<desk>, <desk>"`). Another desk editing a file there is told once for that file, then let
+  through. Handing a folder to another desk is changing its line; nothing moves.
 - **Review messages from other desks** (right-click a desk). A message another desk sends it with
   `coldfall-cli send`, `ask` or `wake` waits in Needs You, to approve, edit or drop, with a banner; the sender
   is told it's held (exit code 5) and not to send it again. Approving one for a desk that isn't running starts
