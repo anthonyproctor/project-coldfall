@@ -80,8 +80,10 @@ public enum Usage {
     /// `claudeRoot` is overridable for tests.
     private static let scanning = NSLock()
 
+    /// `remote`: mirrored transcripts from other machines (RemoteHelper.mirrorRoots).
     public static func scan(since: Date, accounts: [ClaudeAccount] = [],
-                            claudeRoot: String = NSString(string: "~/.claude/projects").expandingTildeInPath) -> Report {
+                            claudeRoot: String = NSString(string: "~/.claude/projects").expandingTildeInPath,
+                            remote: [String] = []) -> Report {
         // One pass at a time. The meter strip, the usage panel and the desk
         // budgets each ask on their own queue; passes that overlapped stacked
         // up (each one slower for the others) until a Mac ran out of memory.
@@ -94,6 +96,7 @@ public enum Usage {
         for a in accounts {
             scanClaude(since: since, into: &r, live: &live, root: a.projectsRoot(), vendor: a.vendor)
         }
+        for m in remote { scanClaude(since: since, into: &r, live: &live, root: m) }
         scanCodex(since: since, into: &r, live: &live)
         scanCopilot(since: since, into: &r)
         UsageCache.flush(keeping: live)

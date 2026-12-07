@@ -3363,8 +3363,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 for sig in said {
                     // By the name the desk started under: a rename doesn't
                     // reach the agent's environment until it restarts.
-                    for (name, s) in self.sessions where DoneSignal.fileName(s.launchName ?? name) == sig.desk { s.noteSignal(sig.event, message: sig.message) }
+                    for (name, s) in self.sessions where s.desk.host == nil && DoneSignal.fileName(s.launchName ?? name) == sig.desk { s.noteSignal(sig.event, message: sig.message) }
                 }
+            }
+            // From the machines remote desks run on: only that machine's desks.
+            for (host, sig) in self.remote.drain() {
+                for (name, s) in self.sessions where s.desk.host == host && DoneSignal.fileName(s.launchName ?? name) == sig.desk { s.noteSignal(sig.event, message: sig.message) }
             }
             var map: [String: DeskStatus] = [:]
             var waiting = 0
@@ -4250,6 +4254,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     /// Whether each host a desk runs on answered the last time it was asked.
     var hostAnswers: [String: Bool] = [:]
+    /// Signals and transcripts from those machines (RemoteLink).
+    let remote = RemoteLink()
     var hostBusy = false
     var hostTimer: Timer?
 
@@ -4279,6 +4285,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 guard let self else { return }
                 self.hostBusy = false
                 self.hostAnswers = out
+                self.remote.keep(out)
+                // Transcripts of the Claude desks on each machine that answered, for the phone and usage.
+                var folders: [String: [String]] = [:]
+                for d in self.desks where d.runtime == "claude" { if let h = d.host, out[h] == true { folders[h, default: []].append(d.cwd ?? "~") } }
+                self.remote.mirror(folders)
             }
         }
     }
@@ -4982,6 +4993,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// is the default: it's the point of holding them. Nothing to ask when
     /// no desk is held, or when an update is relaunching Coldfall, which
     /// keeps them.
+    func applicationWillTerminate(_ n: Notification) { remote.stop() }
+
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
         let held = desks.map(\.name).filter { n in
             guard let s = sessions[n], s.started, s.isHeld else { return false }

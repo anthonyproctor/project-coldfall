@@ -118,7 +118,10 @@ Try neither against real desks.
 
 A desk with `host = "<ssh host>"` runs on that machine through ssh and tmux (see `RemoteDesk` in the core; its tests run
 the generated command through a stand-in `ssh` that runs the remote part locally). `--remote-demo a,b` snapshots the rail
-with those desks on another machine, the last one offline. Never point a test at a real host's desks.
+with those desks on another machine, the last one offline. `coldfall-cli remote setup|status <host>` sets up and checks such
+a machine (see `RemoteHelper`: the done hook there, its signals.log followed over ssh, transcripts mirrored with rsync
+`--append`, since the Mac's openrsync has no `--append-verify`). Its tests use a stand-in ssh that pins a throwaway HOME.
+Never point a test at a real host's desks.
 
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.

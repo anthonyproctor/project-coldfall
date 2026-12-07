@@ -15,7 +15,13 @@ opens this file.
   the desk, quitting Coldfall or closing the laptop only drops the connection, and opening it again from
   anywhere attaches to the same agent. `command` and `cwd` are then the host's. The row shows the host's name
   as a small tag where the memory usually goes, and turns it amber with "offline" when the host doesn't answer
-  (checked every 30 seconds). The done signal, the phone's chat view and usage don't reach across yet.
+  (checked every 30 seconds).
+- **Remote desks report like local ones.** `coldfall-cli remote setup <host>` installs the done hook on that
+  machine over ssh (its Claude settings kept as `settings.json.bak-coldfall` first). Coldfall then follows the
+  machine's signal log over ssh, so a remote desk turns green or orange on its agent's word, with notifications
+  and phone alerts, and copies the machine's Claude conversations for those desks into
+  `~/.local/share/coldfall/remote/` (only what grew, once a minute) so the phone's chat view and the usage
+  numbers include them. `coldfall-cli remote status <host>` checks a machine: reachable, hook, tmux, rsync.
 
 ## [0.3.71] - 2026-12-07
 

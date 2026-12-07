@@ -2146,6 +2146,63 @@ do {
             try? FileManager.default.removeItem(atPath: tmp)
         }
 
+        // What Coldfall needs from a remote desk's machine (RemoteHelper), run
+        // for real through a stand-in ssh that runs the remote part here, in
+        // a throwaway home it sets itself, never the real one.
+        do {
+            var lines = RemoteHelper.Lines()
+            eq("remote helper: half a line waits", lines.add(Data("1 stop mar".utf8)), [])
+            eq("remote helper: then whole lines", lines.add(Data("ket\n2 notify hub\n3".utf8)), ["1 stop market", "2 notify hub"])
+            let tmp = NSTemporaryDirectory() + "rh-" + UUID().uuidString
+            let home = tmp + "/home"
+            try? FileManager.default.createDirectory(atPath: home + "/.claude", withIntermediateDirectories: true)
+            let fake = tmp + "/ssh"
+            try? "#!/bin/sh\nfor a; do last=\"$a\"; done\nHOME='\(home)' exec /bin/sh -c \"$last\"\n".write(toFile: fake, atomically: true, encoding: .utf8)
+            chmod(fake, 0o755)
+            let realSSH = RemoteHelper.ssh
+            RemoteHelper.ssh = fake
+            try? #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/srv/other.sh"}]}]},"model":"opus"}"#
+                .write(toFile: home + "/.claude/settings.json", atomically: true, encoding: .utf8)
+            let log = RemoteHelper.setup(host: "minipc")
+            check("remote helper: setup says what it did", log.last?.hasPrefix("Turned the done hook on") == true)
+            check("remote helper: the hook script is on the host", FileManager.default.isExecutableFile(atPath: home + "/.config/coldfall/done-hook.sh"))
+            let j = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: home + "/.claude/settings.json")))) as? [String: Any] ?? [:]
+            check("remote helper: hook on in the host's Claude settings", DoneSignal.installed(in: j, events: ["Stop", "Notification"]))
+            eq("remote helper: other settings kept", j["model"] as? String, "opus")
+            check("remote helper: and the hook command is absolute on the host",
+                  ((j["hooks"] as? [String: Any])?["Stop"] as? [[String: Any]])?.last.flatMap { ($0["hooks"] as? [[String: Any]])?.first?["command"] as? String }?.hasPrefix(home + "/.config/coldfall/done-hook.sh") == true)
+            check("remote helper: the old settings kept as a backup", FileManager.default.fileExists(atPath: home + "/.claude/settings.json.bak-coldfall"))
+            check("remote helper: a second setup changes nothing", RemoteHelper.setup(host: "minipc").last?.contains("already on") == true)
+            try? "{not json".write(toFile: home + "/.claude/settings.json", atomically: true, encoding: .utf8)
+            check("remote helper: unreadable settings left alone", RemoteHelper.setup(host: "minipc").last?.hasPrefix("Left") == true)
+            eq("remote helper: unreadable settings untouched", try? String(contentsOfFile: home + "/.claude/settings.json", encoding: .utf8), "{not json")
+            // Following the host's signals: a line the hook writes arrives here.
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: fake)
+            p.arguments = RemoteHelper.followArgs(host: "minipc")
+            let out = Pipe(); p.standardOutput = out
+            try? p.run()
+            Thread.sleep(forTimeInterval: 0.6)
+            let sig = home + "/.local/share/coldfall/signals.log"
+            if let fh = FileHandle(forWritingAtPath: sig) { fh.seekToEndOfFile(); fh.write(Data("1796700000 stop market\n".utf8)); try? fh.close() }
+            var got: [String] = [], follow = RemoteHelper.Lines()
+            let until = Date().addingTimeInterval(5)
+            while got.isEmpty, Date() < until {
+                let d = out.fileHandleForReading.availableData
+                if d.isEmpty { break }
+                got = follow.add(d)
+            }
+            p.terminate()
+            eq("remote helper: the host's signal arrives", got.first.flatMap { DoneSignal.parse(Substring($0)) }?.desk, "market")
+            RemoteHelper.ssh = realSSH
+            let args = RemoteHelper.mirrorArgs(host: "minipc", home: "/home/me", folders: ["~/ws", "/srv/a.b", "~/ws"], dest: "/tmp/m")
+            check("remote helper: mirror only transcripts", args.contains("--include=*.jsonl") && args.contains("--exclude=*"))
+            eq("remote helper: each folder once, absolute on the host",
+               args.filter { $0.hasPrefix("minipc:") }, ["minipc:/home/me/.claude/projects/-home-me-ws", "minipc:/home/me/.claude/projects/-srv-a-b"])
+            eq("remote helper: ~ is the host's home", RemoteHelper.absolute("~", home: "/home/me"), "/home/me")
+            try? FileManager.default.removeItem(atPath: tmp)
+        }
+
         // Which folders the file tree reloads (TreeChange).
         do {
             let listed: [String: Set<String>] = ["/w": ["docs", "a.md"], "/w/docs": ["plan.md"]]

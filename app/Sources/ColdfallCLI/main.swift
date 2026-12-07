@@ -104,7 +104,7 @@ case "tokenomics":
     var tdays = 7
     if let i = args.firstIndex(of: "--days"), args.count > i + 1, let n = Int(args[i + 1]) { tdays = n }
     let tsince = tdays == 7 ? Usage.weekStart() : Date().addingTimeInterval(-Double(tdays) * 86_400)
-    let t = Tokenomics.scan(since: tsince, accounts: ClaudeAccount.known())
+    let t = Tokenomics.scan(since: tsince, accounts: ClaudeAccount.known(), remote: RemoteHelper.mirrorRoots())
     var counts: [String: Int] = [:]
     for d in DeskConfig.load() where d.runtime != "shell" {
         let n = Inventory.of(d).mcp.filter { !$0.off }.count
@@ -165,7 +165,7 @@ case "usage":
     if let i = args.firstIndex(of: "--days"), args.count > i + 1, let n = Int(args[i + 1]) { days = n }
     let since = days == 7 ? Usage.weekStart()
                           : Date().addingTimeInterval(-Double(days) * 86_400)
-    let r = Usage.scan(since: since, accounts: ClaudeAccount.known())
+    let r = Usage.scan(since: since, accounts: ClaudeAccount.known(), remote: RemoteHelper.mirrorRoots())
     out([
         "since": ISO8601DateFormatter().string(from: since),
         // No dollar figure for a vendor Coldfall doesn't price, rather than 0.
@@ -209,6 +209,31 @@ case "hooks":
     case "install": DoneSignal.install(desks: desks).forEach { print($0) }
     case "remove":  DoneSignal.uninstall(desks: desks).forEach { print($0) }
     default: out(["installed": DoneSignal.isInstalled, "script": DoneSignal.scriptPath, "log": DoneSignal.logPath])
+    }
+
+case "remote":
+    // `remote setup <host>`: install the done hook on a machine remote desks
+    // run on, over ssh (see RemoteHelper). `remote status <host>`: whether
+    // it answers, its signals log, and what's mirrored here.
+    guard args.count > 2 else { print("usage: coldfall-cli remote setup|status <host>"); exit(2) }
+    let host = args[2]
+    switch args[1] {
+    case "setup":
+        let lines = RemoteHelper.setup(host: host)
+        lines.forEach { print($0) }
+        exit(lines.last?.hasPrefix("Couldn't") == true || lines.last?.hasPrefix("Left") == true ? 1 : 0)
+    case "status":
+        let a = RemoteDesk.address(host)
+        let r = RemoteHelper.run(RemoteHelper.batch + [host, #"f="$HOME/.local/share/coldfall/signals.log"; h="$HOME/.config/coldfall/done-hook.sh"; printf 'home=%s\nhook=%s\nsignals=%s\ntmux=%s\nrsync=%s\n' "$HOME" "$([ -x "$h" ] && echo yes || echo no)" "$([ -f "$f" ] && wc -l < "$f" | tr -d ' ' || echo none)" "$(command -v tmux >/dev/null && echo yes || echo no)" "$(command -v rsync >/dev/null && echo yes || echo no)""#], nil)
+        var o: [String: Any] = ["host": host, "address": "\(a.host):\(a.port)", "reachable": r.status == 0,
+                                "mirror": RemoteHelper.mirrorRoot(host: host)]
+        for line in String(decoding: r.out, as: UTF8.self).split(separator: "\n") {
+            let kv = line.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 { o[String(kv[0])] = String(kv[1]) }
+        }
+        out(o)
+    default:
+        print("usage: coldfall-cli remote setup|status <host>"); exit(2)
     }
 
 case "edit-guard":
@@ -637,6 +662,7 @@ default:
       memory                                         the Mac's memory as the meter reads it, and the biggest apps
       hooks [install|remove]  the hook that tells Coldfall when a desk is done
       edit-guard [on|off]  warn a desk before it edits a file another desk just changed
+      remote setup|status <host>  set up a machine desks run on (host = "..."), or check it
       inventory <desk>   its MCP servers, hooks, skills and plugins, and what changed
       limits             remaining quota per vendor, stale entries dropped
       usage [--days N]   consumption by vendor and by desk (default: this week)

@@ -103,9 +103,18 @@ extension Controller: InboxHost {
         if known == nil || Date().timeIntervalSince(known!.at) > 60, !chatFinding.contains(name) {
             chatFinding.insert(name)
             let desk = d
+            let remoteHome = d.host.flatMap { remote.home($0) }
             DispatchQueue.global(qos: .userInitiated).async {
                 var path: String?
-                if desk.runtime == "claude" { path = Reopen.claude(desk)?.path }
+                if let h = desk.host {
+                    // On another machine: its mirrored transcript (RemoteLink).
+                    if let home = remoteHome, desk.runtime == "claude" {
+                        let cwd = RemoteHelper.absolute(desk.cwd ?? "~", home: home)
+                        let root = RemoteHelper.mirrorRoot(host: h)
+                        path = Resume.claudeSession(named: desk.conversation ?? desk.name, cwd: cwd, root: root)
+                            .map { (Resume.claudeProjectDir(for: cwd, root: root) as NSString).appendingPathComponent($0 + ".jsonl") }
+                    }
+                } else if desk.runtime == "claude" { path = Reopen.claude(desk)?.path }
                 else { path = Transcripts.codex(folder: desk.resolvedCwd, limit: 200).first?.path }
                 DispatchQueue.main.async { [weak self] in
                     self?.chatFinding.remove(name)

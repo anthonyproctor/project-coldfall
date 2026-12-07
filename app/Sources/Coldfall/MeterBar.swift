@@ -121,7 +121,7 @@ final class MeterBar: NSView {
         scanning = true
         let since = Usage.weekStart()
         DispatchQueue.global(qos: .utility).async {
-            let r = Usage.scan(since: since, accounts: ClaudeAccount.known())
+            let r = Usage.scan(since: since, accounts: ClaudeAccount.known(), remote: RemoteHelper.mirrorRoots())
             DispatchQueue.main.async { self.scanning = false; self.render(r, since: since) }
         }
     }

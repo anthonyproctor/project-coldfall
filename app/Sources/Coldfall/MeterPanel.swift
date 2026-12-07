@@ -157,8 +157,8 @@ final class MeterPanel: NSWindowController {
         let since = self.since
         DispatchQueue.global(qos: .userInitiated).async {
             let accounts = ClaudeAccount.known()
-            let r = Usage.scan(since: since, accounts: accounts)
-            let t = Tokenomics.scan(since: since, accounts: accounts)
+            let r = Usage.scan(since: since, accounts: accounts, remote: RemoteHelper.mirrorRoots())
+            let t = Tokenomics.scan(since: since, accounts: accounts, remote: RemoteHelper.mirrorRoots())
             // How many MCP servers each desk starts, so the advice can point
             // at the ones a desk doesn't need.
             // Keyed by the title the desk's conversation carries, which is

@@ -110,9 +110,9 @@ public struct Tokenomics {
     /// injectable so tests read a fixture rather than a real home.
     public static func scan(since: Date,
                             root: String = NSString(string: "~/.claude/projects").expandingTildeInPath,
-                            accounts: [ClaudeAccount] = []) -> Tokenomics {
+                            accounts: [ClaudeAccount] = [], remote: [String] = []) -> Tokenomics {
         var t = Tokenomics()
-        for r in [root] + accounts.map({ $0.projectsRoot() }) {
+        for r in [root] + accounts.map({ $0.projectsRoot() }) + remote {
             scan(root: r, since: since, into: &t)
         }
         return t
