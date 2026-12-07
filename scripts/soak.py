@@ -139,7 +139,14 @@ try:
     next_sample = start
     while time.time() < end:
         if app.poll() is not None:
-            failed.append(f"Coldfall exited during the run (code {app.returncode})"); break
+            failed.append(f"Coldfall exited during the run (code {app.returncode})")
+            # Its own account of why (the last lines of the throwaway exit.log),
+            # before the throwaway home is deleted.
+            try:
+                with open(os.path.join(home, ".local/share/coldfall/exit.log")) as f:
+                    for line in f.readlines()[-5:]: print("  exit.log: " + line.rstrip()[:300])
+            except OSError: print("  exit.log: none")
+            break
         try:
             t = json.load(open(status))["time"]
             # After warm-up only: starting a dozen desks at once may stall it briefly.
