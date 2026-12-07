@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.71] - 2026-12-07
+
+Memory creep fixed; edit warnings and folder owners; review for desk-to-desk messages
+
 ### Fixed
 
 - **Coldfall's slow memory growth.** Every time a desk changed a file, the file tree under the desk list was
@@ -1625,7 +1629,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.70...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.71...HEAD
+[0.3.71]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.70...v0.3.71
 [0.3.70]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.69...v0.3.70
 [0.3.69]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.68...v0.3.69
 [0.3.68]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.67...v0.3.68
