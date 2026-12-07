@@ -2007,6 +2007,76 @@ do {
         eq("mac memory: stop what it started ends the shell tool's branch only", MacMemory.started(roots: [200], in: procs), [204])
         eq("mac memory: a shell desk has no agent", MacMemory.agent(root: 201, in: procs.filter { $0.pid != 202 && $0.pid != 203 && $0.pid != 204 && $0.pid != 205 }), nil)
 
+        // The warning before editing another desk's file (EditGuard), run for
+        // real: the script under /bin/sh with a throwaway data folder.
+        do {
+            let tmp = NSTemporaryDirectory() + "eg-" + UUID().uuidString
+            try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+            let script = tmp + "/edit-guard.sh"
+            check("edit guard: script written", EditGuard.writeScript(to: script))
+            func hook(_ phase: String, desk: String?, file: String) -> (code: Int32, err: String) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/bin/sh")
+                p.arguments = [script, phase]
+                var env = ["PATH": "/usr/bin:/bin:/sbin", "HOME": tmp, "COLDFALL_DATA_DIR": tmp + "/data"]
+                if let desk { env["CLAUDE_DESK"] = desk }
+                p.environment = env
+                let input = Pipe(), err = Pipe()
+                p.standardInput = input; p.standardError = err; p.standardOutput = FileHandle.nullDevice
+                try? p.run()
+                input.fileHandleForWriting.write(Data("{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"\(file)\",\"content\":\"{\\\"file_path\\\": \\\"/srv/decoy\\\"}\"}}".utf8))
+                try? input.fileHandleForWriting.close()
+                p.waitUntilExit()
+                return (p.terminationStatus, String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+            }
+            let f = "/srv/demo/notes/plan one.md"
+            eq("edit guard: a first edit goes through", hook("pre", desk: "api", file: f).code, 0)
+            _ = hook("post", desk: "api", file: f)
+            eq("edit guard: the same desk again goes through", hook("pre", desk: "api", file: f).code, 0)
+            let warned = hook("pre", desk: "docs", file: f)
+            eq("edit guard: another desk is stopped once", warned.code, 2)
+            check("edit guard: and told which desk", warned.err.contains("\"api\" desk edited /srv/demo/notes/plan one.md just now"))
+            eq("edit guard: its next try goes through", hook("pre", desk: "docs", file: f).code, 0)
+            _ = hook("post", desk: "docs", file: f)
+            eq("edit guard: after its own edit, no more warnings", hook("pre", desk: "docs", file: f).code, 0)
+            // Times a minute apart, not within the same second.
+            let nowS = Int(Date().timeIntervalSince1970)
+            try? "\(nowS - 120) api \(f)\n\(nowS - 60) docs \(f)\n".write(toFile: tmp + "/data/edits.log", atomically: true, encoding: .utf8)
+            eq("edit guard: but the first desk now hears of it", hook("pre", desk: "api", file: f).code, 2)
+            check("edit guard: and its next try goes through", hook("pre", desk: "api", file: f).code == 0)
+            eq("edit guard: another file is nobody's", hook("pre", desk: "docs", file: "/srv/demo/other.md").code, 0)
+            eq("edit guard: outside a desk it does nothing", hook("pre", desk: nil, file: f).code, 0)
+            // An old edit doesn't count.
+            let log = tmp + "/data/edits.log"
+            try? "\(Int(Date().timeIntervalSince1970) - 4000) review /srv/demo/old.md\n".write(toFile: log, atomically: true, encoding: .utf8)
+            eq("edit guard: an edit over half an hour old doesn't count", hook("pre", desk: "docs", file: "/srv/demo/old.md").code, 0)
+            try? FileManager.default.removeItem(atPath: tmp)
+        }
+        let withOther: [String: Any] = ["hooks": ["PreToolUse": [["matcher": "Bash", "hooks": [["type": "command", "command": "/srv/x.sh"]]]]]]
+        let guarded = EditGuard.adding(to: withOther, script: "/srv/demo/edit-guard.sh") ?? [:]
+        check("edit guard: added before and after edits", EditGuard.installed(in: guarded))
+        eq("edit guard: someone else's hook kept", ((guarded["hooks"] as? [String: Any])?["PreToolUse"] as? [[String: Any]])?.count, 2)
+        check("edit guard: adding twice changes nothing", EditGuard.adding(to: guarded, script: "/srv/demo/edit-guard.sh") == nil)
+        let unguarded = EditGuard.removing(from: guarded) ?? [:]
+        check("edit guard: removed again", !EditGuard.installed(in: unguarded))
+        eq("edit guard: leaving the other hook", ((unguarded["hooks"] as? [String: Any])?["PreToolUse"] as? [[String: Any]])?.count, 1)
+
+        // Messages from other desks held for review (RelayReview).
+        eq("relay review: from another desk to a reviewed one, held", RelayReview.holds(to: "money", from: "hub", reviewed: ["money"]), true)
+        eq("relay review: not reviewed, straight in", RelayReview.holds(to: "docs", from: "hub", reviewed: ["money"]), false)
+        eq("relay review: typed by the person (no sender), straight in", RelayReview.holds(to: "money", from: nil, reviewed: ["money"]), false)
+        eq("relay review: a desk to itself, straight in", RelayReview.holds(to: "money", from: "money", reviewed: ["money"]), false)
+        var held: [RelayReview.Held] = []
+        for n in 0..<25 { held = RelayReview.adding(RelayReview.Held(from: "hub", to: "money", text: "m\(n)"), to: held) }
+        eq("relay review: at most 20 kept", held.count, RelayReview.maxHeld)
+        eq("relay review: the oldest go first", held.first?.text, "m5")
+        let menu = DeskMenu.items(runtime: "claude", running: true, hidden: false, canReveal: true, canMakeDefault: true,
+                                  hasInventory: true, hasMcp: true, reviewMessages: true)
+        eq("relay review: on the desk's menu, checked", menu.first { $0.action == .reviewMessages }?.checked, true)
+        eq("relay review: not offered where it doesn't apply",
+           DeskMenu.items(runtime: "shell", running: true, hidden: false, canReveal: true, canMakeDefault: true,
+                          hasInventory: false, hasMcp: false).contains { $0.action == .reviewMessages }, false)
+
         // What the reader shows of a file (ReaderText).
         let plain = ReaderText.prepare(Data("one\ntwo\n".utf8))
         eq("reader text: short lines as they are", plain?.text, "one\ntwo\n")

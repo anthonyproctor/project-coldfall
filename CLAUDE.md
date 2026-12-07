@@ -108,6 +108,12 @@ snapshots Needs You with a made-up one. Try it only in a throwaway home.
 in the core: the agent draws for whichever terminal typed last; `Ctrl-\` leaves). It needs a real terminal: try it with a short
 throwaway `COLDFALL_HOLDER_DIR`, `coldfall-holder attach` and the CLI each in a pty from a script, never against a real desk.
 
+A desk can have messages from other desks held for review (right-click, Review Messages From Other Desks; see
+`RelayReview` in the core): `send`, `ask` and `wake` then exit 5 and the message waits in Needs You to approve, edit or
+drop. `--terminal out.txt --feed --feed-relay` snapshots that card. `coldfall-cli edit-guard [on|off]` is the hook that
+warns a desk before it edits a file another desk just changed (see `EditGuard`; its tests run the script in a temp folder).
+Try neither against real desks.
+
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
 

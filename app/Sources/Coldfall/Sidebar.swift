@@ -78,6 +78,9 @@ final class SidebarView: NSView {
     /// Pin or unpin: the desk, and whether it should now be pinned.
     var onPinDesk: ((Int, Bool) -> Void)?
     var onToggleAskResume: ((Int) -> Void)?
+    var onToggleReview: ((Int) -> Void)?
+    /// Desks whose messages from other desks wait for review.
+    var reviewed: Set<String> = []
     /// Each desk's week against its budget, for desks that have one.
     var budgets: [String: DeskBudget.Status] = [:] {
         didSet { for r in rows.values { r.budget = budgets[r.deskName] ?? .unset } }
@@ -520,6 +523,10 @@ final class SidebarView: NSView {
                 if d.runtime == "claude", d.freshCommand() != nil {
                     r.asksResume = !d.alwaysResume
                     r.onToggleAskResume = { [weak self] in self?.onToggleAskResume?(i) }
+                }
+                if d.runtime != "shell" {
+                    r.reviewsMessages = reviewed.contains(d.name)
+                    r.onToggleReview = { [weak self] in self?.onToggleReview?(i) }
                 }
                 r.status = status[d.name] ?? DeskStatus()
                 r.budget = budgets[d.name] ?? .unset

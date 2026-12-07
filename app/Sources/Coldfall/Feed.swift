@@ -28,7 +28,10 @@ final class FeedPanel: NSObject {
         /// The Mac almost out of memory (see MacMemory), with what can be done.
         var memory: [Fix]? = nil
         struct Fix: Equatable { let title: String; let action: MemoryWindow.Action }
+        /// A message from another desk waiting for review (RelayReview): its id.
+        var relay: String? = nil
     }
+    enum RelayChoice { case approve, edit, drop }
 
     private let panel: NSPanel
     private let stack = NSStackView()
@@ -48,6 +51,9 @@ final class FeedPanel: NSObject {
     var onDismissPR: ((PRWatch.Alert) -> Void)?
     /// A button on the memory card.
     var onMemory: ((MemoryWindow.Action) -> Void)?
+    /// A held message's buttons: its id and the choice. Returns a line to
+    /// show on the card when it couldn't be done.
+    var onRelay: ((String, RelayChoice) -> String?)?
     /// Send this to the desk (the failing checks). Returns a line to show.
     var onSend: ((String, String) -> String)?
     /// What's waiting in the Family Connector, if it runs and let Coldfall in.
@@ -173,6 +179,10 @@ final class FeedPanel: NSObject {
                 self?.refresh(force: true)
             }
             card.onMemory = { [weak self] a in self?.onMemory?(a); self?.refresh(force: true) }
+            card.onRelay = { [weak self, weak card] c in
+                guard let id = it.relay else { return }
+                if let note = self?.onRelay?(id, c) { card?.say(note) } else { self?.refresh(force: true) }
+            }
             card.onSend = { [weak self, weak card] text in
                 if let note = self?.onSend?(it.desk, text) { card?.say(note) }
             }
@@ -329,6 +339,7 @@ private final class FeedCard: NSView {
     var onDismiss: (() -> Void)?
     var onSend: ((String) -> Void)?
     var onMemory: ((MemoryWindow.Action) -> Void)?
+    var onRelay: ((FeedPanel.RelayChoice) -> Void)?
     private var fixes: [FeedPanel.Item.Fix] = []
     private let note = NSTextField(labelWithString: "")
     private var options: [Prompt.Option] = []
@@ -359,7 +370,7 @@ private final class FeedCard: NSView {
         go.font = .systemFont(ofSize: 11.5)
         go.contentTintColor = ui.dimText
         var tail: [NSView] = [go]
-        if it.notice || it.pr != nil || it.memory != nil {
+        if it.notice || it.pr != nil || it.memory != nil, it.relay == nil {
             let dismiss = NSButton(title: "Dismiss", target: self, action: #selector(dismissIt))
             dismiss.bezelStyle = .inline
             dismiss.isBordered = false
@@ -377,7 +388,7 @@ private final class FeedCard: NSView {
         let about = it.prompt.map { $0.context.joined(separator: "\n") } ?? it.tail
         let body = NSTextField(wrappingLabelWithString: about)
         // A notice is the agent's sentence to you, not a screen: ordinary type.
-        body.font = it.notice || it.pr != nil || it.memory != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = ui.text.withAlphaComponent(0.85)
         body.maximumNumberOfLines = it.prompt == nil ? 10 : Prompt.maxContext
         body.isSelectable = true
@@ -400,6 +411,19 @@ private final class FeedCard: NSView {
                 b.toolTip = o.label
                 row.addArrangedSubview(b)
             }
+            col.addArrangedSubview(row)
+        } else if it.relay != nil {
+            let approve = NSButton(title: "Approve and Send", target: self, action: #selector(relayApprove))
+            approve.bezelStyle = .rounded
+            approve.bezelColor = .controlAccentColor
+            approve.keyEquivalent = ""
+            let edit = NSButton(title: "Edit…", target: self, action: #selector(relayEdit))
+            edit.bezelStyle = .rounded
+            let drop = NSButton(title: "Drop", target: self, action: #selector(relayDrop))
+            drop.bezelStyle = .rounded
+            let row = NSStackView(views: [approve, edit, drop])
+            row.orientation = .horizontal
+            row.spacing = 8
             col.addArrangedSubview(row)
         } else if let m = it.memory {
             fixes = m
@@ -466,6 +490,9 @@ private final class FeedCard: NSView {
     @objc private func goTo() { onGo?() }
     @objc private func dismissIt() { onDismiss?() }
     @objc private func fix(_ b: NSButton) { if fixes.indices.contains(b.tag) { onMemory?(fixes[b.tag].action) } }
+    @objc private func relayApprove() { onRelay?(.approve) }
+    @objc private func relayEdit() { onRelay?(.edit) }
+    @objc private func relayDrop() { onRelay?(.drop) }
     @objc private func sendFix() { if let m = pr?.pr.fixChecksMessage { onSend?(m) } }
     @objc private func openPR() { if let u = pr.flatMap({ URL(string: $0.pr.url) }), u.scheme == "https" { NSWorkspace.shared.open(u) } }
 }

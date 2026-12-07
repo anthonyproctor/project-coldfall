@@ -8,6 +8,20 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Warn a desk before it edits a file another desk just changed** (Settings, Agents; off until you turn it on).
+  Most desks can share one folder, so two agents could work on the same file and the second quietly undo the
+  first. With this on, a Claude desk about to edit a file another desk changed in the last half hour is stopped
+  once, with a note naming that desk and asking it to look at what changed first; its next try goes through.
+  A small hook writes one line per edit to a file on this Mac and sends nothing anywhere. `coldfall-cli
+  edit-guard [on|off]` does the same from a terminal. The idea is Agent Hub's file claims, made lighter.
+- **Review messages from other desks** (right-click a desk). A message another desk sends it with
+  `coldfall-cli send`, `ask` or `wake` waits in Needs You, to approve, edit or drop, with a banner; the sender
+  is told it's held (exit code 5) and not to send it again. Approving one for a desk that isn't running starts
+  the desk and types it in once the agent is up. Messages you send yourself go straight in. The idea is Agent
+  Hub's "review before relay".
+
 ## [0.3.70] - 2026-12-06
 
 No file can freeze the window with a very long line

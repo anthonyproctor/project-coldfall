@@ -52,10 +52,12 @@ public enum RemoteOpen {
         /// For sleep: when the wake began. A key pressed in the desk since
         /// then means someone is using it, so it stays awake.
         public var since: Double?
+        /// For send: the desk sending it, when it comes from one (see RelayReview).
+        public var from: String?
         public init(id: String = UUID().uuidString, desk: String, show: Bool = false, time: Double = Date().timeIntervalSince1970,
-                    action: String? = nil, text: String? = nil, lines: Int? = nil, since: Double? = nil) {
+                    action: String? = nil, text: String? = nil, lines: Int? = nil, since: Double? = nil, from: String? = nil) {
             self.id = id; self.desk = desk; self.show = show; self.time = time
-            self.action = action; self.text = text; self.lines = lines; self.since = since
+            self.action = action; self.text = text; self.lines = lines; self.since = since; self.from = from
         }
     }
 
@@ -68,6 +70,8 @@ public enum RemoteOpen {
         case slept, keptAwake
         /// `notify`: the desk's notice is up, or taken down (or there was none).
         case noticed, cleared, empty
+        /// `send` to a desk under review: waiting in Needs You (RelayReview).
+        case held
     }
 
     public struct Answer: Codable, Equatable {

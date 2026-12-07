@@ -70,6 +70,9 @@ final class DeskRow: NSView {
     /// Toggle whether opening this desk asks about starting fresh. Nil where
     /// it can't be started fresh, so the item isn't offered.
     var onToggleAskResume: (() -> Void)?
+    /// Review messages from other desks (RelayReview): on or off.
+    var onToggleReview: (() -> Void)?
+    var reviewsMessages = false
     /// Show this desk's screen over the current one (see PeekPanel).
     var onPeek: (() -> Void)?
     var onMarkUnread: (() -> Void)?
@@ -323,6 +326,7 @@ final class DeskRow: NSView {
                                      canReveal: onReveal != nil, canMakeDefault: onMakeDefault != nil,
                                      hasInventory: onInventory != nil, hasMcp: onMcp != nil,
                                      askResume: onToggleAskResume != nil ? asksResume : nil,
+                                     reviewMessages: onToggleReview != nil ? reviewsMessages : nil,
                                      pinned: onUnpin != nil ? true : (onPin != nil ? false : nil),
                                      news: status.news, canPeek: onPeek != nil && !selected,
                                      canMarkUnread: onMarkUnread != nil && Mark(status) != .done && Mark(status) != .needsYou,
@@ -369,6 +373,7 @@ final class DeskRow: NSView {
             case .hide:        sel = #selector(hide)
             case .unhide:      sel = #selector(unhide)
             case .askResume:   sel = #selector(toggleAskResume)
+            case .reviewMessages: sel = #selector(toggleReview)
             case .remove:      sel = #selector(remove)
             case .separator:   continue
             }
@@ -412,6 +417,7 @@ final class DeskRow: NSView {
     @objc private func unpin() { onUnpin?() }
     @objc private func unhide() { onUnhide?() }
     @objc private func toggleAskResume() { onToggleAskResume?() }
+    @objc private func toggleReview() { onToggleReview?() }
     @objc private func reveal() { onReveal?() }
     @objc private func makeDefault() { onMakeDefault?() }
 }

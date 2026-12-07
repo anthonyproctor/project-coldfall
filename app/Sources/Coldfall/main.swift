@@ -308,6 +308,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         feed.onGo = { [weak self] n in n == MemoryWindow.card ? self?.openMemory() : self?.showDesk(named: n) }
         feed.onMemory = { [weak self] a in self?.memoryAction(a) }
+        feed.onRelay = { [weak self] id, c in self?.relayChoice(id, c) }
         meter.onMac = { [weak self] in self?.openMemory() }
         memoryWindow.onAction = { [weak self] a in self?.memoryAction(a) }
         feed.onAnswer = { [weak self] n, o in self?.answer(desk: n, with: o) }
@@ -487,6 +488,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             DeskSession.keepGlobal = on
             self.ui.save()
         }
+        sidebar.reviewed = Set(ui.reviewMessages)
+        sidebar.onToggleReview = { [weak self] i in
+            guard let self, self.desks.indices.contains(i) else { return }
+            let n = self.desks[i].name
+            if let k = self.ui.reviewMessages.firstIndex(of: n) { self.ui.reviewMessages.remove(at: k) }
+            else { self.ui.reviewMessages.append(n) }
+            self.ui.save()
+            self.sidebar.reviewed = Set(self.ui.reviewMessages)
+            self.refreshRail()
+        }
         sidebar.onToggleAskResume = { [weak self] i in
             guard let self, self.desks.indices.contains(i) else { return }
             self.desks[i].alwaysResume.toggle()
@@ -514,7 +525,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         // An installed done hook is brought up to this version's script (it
         // now passes on why an agent is waiting). Never in a snapshot.
-        if !CommandLine.arguments.contains("--snapshot") { DoneSignal.refreshScript() }
+        if !CommandLine.arguments.contains("--snapshot") { DoneSignal.refreshScript(); EditGuard.refreshScript() }
         peek.onGo = { [weak self] d in
             guard let self, let i = self.deskIndex(d) else { return }
             self.show(i)
@@ -1064,6 +1075,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                        let a = PRWatch.alert(desk: o.name, pr: p) {
                         list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: a.headline,
                                                    prompt: nil, tail: a.detail, unread: "", pr: a))
+                    }
+                    // `--feed-relay`: plus a made-up message from one desk to another, held for review.
+                    if CommandLine.arguments.contains("--feed-relay"), me.desks.count >= 2 {
+                        let a = me.desks[0].name, b = me.desks[1].name
+                        let d = me.desks[1]
+                        list.insert(FeedPanel.Item(desk: b, runtime: d.runtime, icon: d.icon, reason: "has a message from \(a) to review",
+                                                   prompt: nil, tail: "[from \(a)] Please renew the domain for another year and "
+                                                   + "use the card on file. Tell me the total when it's done.", unread: "", relay: "demo"), at: 0)
                     }
                     // `--memory-demo`: plus the Mac-memory card, first, as it would be.
                     if CommandLine.arguments.contains("--memory-demo") { list = me.memoryCard() + list }
@@ -2424,6 +2443,15 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return
         }
         let text = r.text ?? ""
+        // From another desk, to a desk under review: it waits in Needs You,
+        // whether or not the desk is running now (RelayReview).
+        if RelayReview.holds(to: r.desk, from: r.from, reviewed: ui.reviewMessages), let from = r.from,
+           names.contains(r.desk), !hidden.contains(r.desk) {
+            guard RemoteOpen.claim(r) else { return }
+            holdRelay(RelayReview.Held(from: from, to: r.desk, text: text))
+            RemoteOpen.answer(r, RemoteOpen.Answer(.held, RelayReview.heldMessage(to: r.desk)))
+            return
+        }
         // A half-typed message holds the send without taking it, so the
         // caller can still withdraw it cleanly.
         if s?.holdsDraft == true, s?.isBlocked == false, s?.started == true { return }
@@ -2437,6 +2465,100 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         a.at = Date().timeIntervalSince1970
         s?.typeOnBehalf(RemoteOpen.keystrokes(text))
         RemoteOpen.answer(r, a)
+    }
+
+    // MARK: - messages from other desks, held for review (RelayReview)
+
+    func holdRelay(_ h: RelayReview.Held) {
+        ui.heldRelays = RelayReview.adding(h, to: ui.heldRelays)
+        ui.save()
+        if ui.notifyDesks {
+            notifier.notice(id: "relay." + h.id, title: "\(h.from) has a message for \(h.to)",
+                            body: "Waiting in Needs You for you to approve: " + String(h.text.prefix(160)))
+        }
+        feed.refresh(force: true)
+    }
+
+    func relayCards() -> [FeedPanel.Item] {
+        ui.heldRelays.compactMap { h in
+            guard let d = desks.first(where: { $0.name == h.to }), !d.hidden else { return nil }
+            return FeedPanel.Item(desk: h.to, runtime: d.runtime, icon: d.icon, reason: "has a message from \(h.from) to review",
+                                  prompt: nil, tail: h.text, unread: "", relay: h.id)
+        }
+    }
+
+    /// Approve, edit or drop a held message. A line for the card when it
+    /// couldn't be sent; nil when it's dealt with.
+    func relayChoice(_ id: String, _ c: FeedPanel.RelayChoice) -> String? {
+        guard let i = ui.heldRelays.firstIndex(where: { $0.id == id }) else { return nil }
+        var h = ui.heldRelays[i]
+        switch c {
+        case .drop:
+            ui.heldRelays.remove(at: i); ui.save()
+            return nil
+        case .edit:
+            let a = NSAlert()
+            a.messageText = "Edit the message from \(h.from) to \(h.to)"
+            a.informativeText = "It's typed into \(h.to) as you leave it here."
+            let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+            tv.string = h.text
+            tv.isRichText = false
+            tv.font = .systemFont(ofSize: 13)
+            let sc = NSScrollView(frame: tv.frame)
+            sc.hasVerticalScroller = true
+            sc.documentView = tv
+            a.accessoryView = sc
+            a.addButton(withTitle: "Send")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return nil }
+            let t = tv.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty else { return "Nothing to send: the message is empty." }
+            h.text = t
+        case .approve:
+            break
+        }
+        guard let k = ui.heldRelays.firstIndex(where: { $0.id == id }) else { return nil }
+        // Not running (a wake held before it started): start it, and type
+        // the message once the agent is up.
+        guard sessions[h.to]?.started == true else {
+            ui.heldRelays.remove(at: k); ui.save()
+            openRemotely(h.to, show: false)
+            sendWhenReady(h, tries: 45)
+            return nil
+        }
+        if let no = relaySendRefusal(h) { return no }
+        sessions[h.to]?.typeOnBehalf(RemoteOpen.keystrokes(h.text))
+        ui.heldRelays.remove(at: k); ui.save()
+        return nil
+    }
+
+    /// Why a held message can't be typed into its desk now, or nil.
+    func relaySendRefusal(_ h: RelayReview.Held) -> String? {
+        let s = sessions[h.to]
+        if s?.holdsDraft == true { return "Not sent: someone is typing in \(h.to). Try again in a moment." }
+        if let no = RemoteOpen.refuseSend(h.to, names: desks.map(\.name), hidden: Set(desks.filter(\.hidden).map(\.name)),
+                                          target: s?.remoteTarget(), text: h.text) {
+            return "Not sent: " + no.message
+        }
+        return nil
+    }
+
+    /// A desk just started for an approved message: type it once the agent
+    /// is up (running, and its screen quiet for 3 seconds). Given up on, the
+    /// message goes back to Needs You rather than being lost.
+    func sendWhenReady(_ h: RelayReview.Held, tries: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self else { return }
+            let s = self.sessions[h.to]
+            let quiet = s?.lastOutput.map { Date().timeIntervalSince($0) >= 3 } ?? false
+            if s?.started == true, quiet, self.relaySendRefusal(h) == nil {
+                s?.typeOnBehalf(RemoteOpen.keystrokes(h.text))
+                return
+            }
+            if tries > 0 { self.sendWhenReady(h, tries: tries - 1); return }
+            self.ui.heldRelays = RelayReview.adding(h, to: self.ui.heldRelays); self.ui.save()
+            self.feed.refresh(force: true)
+        }
     }
 
     /// `coldfall-cli wake` putting a desk it woke back to sleep: as Sleep
@@ -3982,7 +4104,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: "needs you to do something",
                                   prompt: nil, tail: n.text,
                                   unread: "The desk asked for this itself. Dismiss it once it's done.", notice: true)
-        } + memoryCard() + prShown.compactMap { a in
+        } + relayCards() + memoryCard() + prShown.compactMap { a in
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)

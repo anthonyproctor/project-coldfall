@@ -247,6 +247,15 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             + "Claude tells only its statusline, so the button above installs a recorder as that "
             + "statusline — any statusline you already have keeps working, the recorder chains to it. "
             + "Any other tool can join by writing ~/.local/share/coldfall/limits/<vendor>.json."))
+        rtLines.append(caps("DESKS IN THE SAME FOLDER"))
+        let guardSwitch = NSButton(checkboxWithTitle: "Warn a desk before it edits a file another desk just changed",
+                                   target: self, action: #selector(toggleEditGuard(_:)))
+        guardSwitch.state = EditGuard.isInstalled ? .on : .off
+        rtLines.append(guardSwitch)
+        rtLines.append(note("For Claude desks. When another desk changed a file in the last half hour, the agent is "
+            + "stopped once with a note naming that desk and asking it to look at what changed first; its next "
+            + "try goes through. Adds a small hook to Claude Code that writes one line per edit to a file on "
+            + "this Mac and sends nothing anywhere. Desks pick it up the next time they start."))
         rtLines.append(caps("KNOWING WHEN A DESK IS DONE"))
         let doneOn = DoneSignal.isInstalled
         let doneBtn = NSButton(title: doneOn ? "Agents report when they're done ✓" : "Let agents say when they're done",
@@ -961,6 +970,17 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             + (on ? "" : "\n\nDesks already running pick it up the next time they start.")
         a.runModal()
         sender.title = DoneSignal.isInstalled ? "Agents report when they're done ✓" : "Let agents say when they're done"
+    }
+
+    @objc private func toggleEditGuard(_ sender: NSButton) {
+        let on = EditGuard.isInstalled
+        let lines = on ? EditGuard.uninstall(desks: desks) : EditGuard.install(desks: desks)
+        let a = NSAlert()
+        a.messageText = on ? "Desks no longer warn about each other's edits" : "Desks now warn before editing another desk's file"
+        a.informativeText = (lines.isEmpty ? "Nothing to change." : lines.joined(separator: "\n\n"))
+            + (on ? "" : "\n\nDesks already running pick it up the next time they start.")
+        a.runModal()
+        sender.state = EditGuard.isInstalled ? .on : .off
     }
 
     @objc private func installLimits() {

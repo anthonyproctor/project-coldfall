@@ -23,7 +23,7 @@ public enum DeskMenu {
     }
 
     public enum Action: String, Equatable {
-        case peek, beside, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, stop, pin, unpin, hide, unhide, remove, separator
+        case peek, beside, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, stop, pin, unpin, hide, unhide, remove, separator
     }
 
     public struct Entry: Equatable {
@@ -52,7 +52,7 @@ public enum DeskMenu {
     public static func items(runtime: String, running: Bool, hidden: Bool,
                              canReveal: Bool, canMakeDefault: Bool,
                              hasInventory: Bool, hasMcp: Bool, askResume: Bool? = nil,
-                             pinned: Bool? = nil, news: Int = 0, canPeek: Bool = false,
+                             reviewMessages: Bool? = nil, pinned: Bool? = nil, news: Int = 0, canPeek: Bool = false,
                              canMarkUnread: Bool = false, canBeside: Bool = false) -> [Entry] {
         var out: [Entry] = []
         // Two agents at once: this desk next to the one on screen.
@@ -108,6 +108,12 @@ public enum DeskMenu {
                              subtitle: "Offers a clean start when a big conversation has sat for an hour. "
                                      + "Off means it always picks up where you left off.",
                              checked: ask))
+        }
+        if let review = reviewMessages {
+            out.append(Entry(.reviewMessages, "Review Messages From Other Desks",
+                             subtitle: "A message another desk sends this one waits in Needs You, to approve, edit or drop. "
+                                     + "Yours go straight in.",
+                             checked: review))
         }
         if running {
             out.append(.separator)

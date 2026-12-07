@@ -81,6 +81,10 @@ public struct UIState: Codable {
     public var memorySleep: Bool = false
     /// Then, end what a stopped desk left running (see Leftovers). Off unless chosen.
     public var memoryLeftovers: Bool = false
+    /// Desks whose messages from other desks wait for review (RelayReview),
+    /// and the messages waiting.
+    public var reviewMessages: [String] = []
+    public var heldRelays: [RelayReview.Held] = []
 
     public init() {}
 
@@ -130,6 +134,8 @@ public struct UIState: Codable {
         simple = try c.decodeIfPresent(Bool.self, forKey: .simple) ?? false
         memorySleep = try c.decodeIfPresent(Bool.self, forKey: .memorySleep) ?? false
         memoryLeftovers = try c.decodeIfPresent(Bool.self, forKey: .memoryLeftovers) ?? false
+        reviewMessages = try c.decodeIfPresent([String].self, forKey: .reviewMessages) ?? []
+        heldRelays = try c.decodeIfPresent([RelayReview.Held].self, forKey: .heldRelays) ?? []
     }
 
     public static var path: String { NSString(string: "~/.config/coldfall/ui.json").expandingTildeInPath }

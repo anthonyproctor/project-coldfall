@@ -86,6 +86,7 @@ case "menu":
                        canReveal: d.agent != nil, canMakeDefault: !d.isDefault,
                        hasInventory: d.runtime != "shell", hasMcp: ["claude", "codex"].contains(d.runtime),
                        askResume: d.runtime == "claude" && d.freshCommand() != nil ? !d.alwaysResume : nil,
+                       reviewMessages: d.runtime == "shell" ? nil : UIState.load().reviewMessages.contains(d.name),
                        pinned: d.hidden ? nil : d.pinned)
         .map { e -> [String: Any] in
             var o: [String: Any] = ["action": e.action.rawValue, "title": e.title]
@@ -207,6 +208,17 @@ case "hooks":
     case "install": DoneSignal.install(desks: desks).forEach { print($0) }
     case "remove":  DoneSignal.uninstall(desks: desks).forEach { print($0) }
     default: out(["installed": DoneSignal.isInstalled, "script": DoneSignal.scriptPath, "log": DoneSignal.logPath])
+    }
+
+case "edit-guard":
+    // `edit-guard [on|off]`: the warning before a desk edits a file another
+    // desk just changed (see EditGuard). No argument says whether it's on.
+    let desks = DeskConfig.load()
+    switch args.count > 1 ? args[1] : "" {
+    case "on":  EditGuard.install(desks: desks).forEach { print($0) }
+    case "off": EditGuard.uninstall(desks: desks).forEach { print($0) }
+    default: out(["on": EditGuard.isInstalled, "script": EditGuard.scriptPath,
+                  "log": NSString(string: "~/.local/share/coldfall/edits.log").expandingTildeInPath])
     }
 
 case "open":
@@ -358,7 +370,8 @@ case "send":
     guard rest.count >= 2 else { print("usage: coldfall-cli send <desk> \"message\""); exit(2) }
     let name = rest[0], text = rest.dropFirst().joined(separator: " ")
     guard RemoteOpen.status() != nil else { print("Project Coldfall isn't running. Open the app on the Mac first."); exit(1) }
-    let req = RemoteOpen.Request(desk: name, action: "send", text: text)
+    let req = RemoteOpen.Request(desk: name, action: "send", text: text,
+                                 from: ProcessInfo.processInfo.environment["CLAUDE_DESK"])
     do { try RemoteOpen.submit(req) } catch { print("Couldn't reach Coldfall: \(error.localizedDescription)"); exit(1) }
     guard let a = RemoteOpen.wait(for: req, timeout: ActivityState.draftHold + 15) else {
         print(RemoteOpen.taken(req)
@@ -367,7 +380,7 @@ case "send":
         exit(1)
     }
     print(a.message)
-    exit(a.outcome == .sent ? 0 : 1)
+    exit(a.outcome == .sent ? 0 : a.outcome == .held ? RelayReview.exitCode : 1)
 
 case "wait":
     // Until a desk finishes, needs you, or --timeout seconds (default 600).
@@ -398,7 +411,10 @@ case "ask":
         let first = waitFor(name, since: Date().timeIntervalSince1970 - 2, timeout: timeout)
         guard first.code == 0 else { exit(first.code) }
     }
-    guard let sent = remote(RemoteOpen.Request(desk: name, action: "send", text: text), timeout: ActivityState.draftHold + 15) else { exit(1) }
+    guard let sent = remote(RemoteOpen.Request(desk: name, action: "send", text: text,
+                                               from: ProcessInfo.processInfo.environment["CLAUDE_DESK"]),
+                            timeout: ActivityState.draftHold + 15) else { exit(1) }
+    if sent.outcome == .held { print(sent.message); exit(RelayReview.exitCode) }
     guard sent.outcome == .sent else { print(sent.message); exit(1) }
     // The screen and the moment the message went in, as the app saw them:
     // nothing before that (a draft's own answer, an earlier turn) counts.
@@ -458,6 +474,16 @@ case "wake":
         record("failed-coldfall-not-running"); exit(1)
     }
     let wasRunning = st.desks.first(where: { $0.name == name })?.running == true
+    // Under review: nothing is started or typed now. The message waits in
+    // Needs You, and approving it there starts the desk if it has to.
+    if RelayReview.holds(to: name, from: from, reviewed: UIState.load().reviewMessages) {
+        guard let a = remote(RemoteOpen.Request(desk: name, action: "send", text: Wake.framed(from: from, text: text), from: from)) else {
+            record("failed-send"); exit(1)
+        }
+        print(a.message)
+        record(a.outcome == .held ? "held" : "failed-send")
+        exit(a.outcome == .held ? RelayReview.exitCode : 1)
+    }
     let start = wasRunning ? "already running" : Wake.startKind(target)
     guard Wake.begin(name, Wake.Active(from: from, started: began, until: began + timeout + 300)) else {
         print("Not woken: another wake of \(name) started just now."); record("refused-busy"); exit(4)
@@ -494,9 +520,10 @@ case "wake":
     var sent: RemoteOpen.Answer?
     let sendBy = Date().addingTimeInterval(wasRunning ? 0 : 45)
     repeat {
-        guard let a = remote(RemoteOpen.Request(desk: name, action: "send", text: Wake.framed(from: from, text: text)),
+        guard let a = remote(RemoteOpen.Request(desk: name, action: "send", text: Wake.framed(from: from, text: text), from: from),
                              timeout: ActivityState.draftHold + 15) else { end(1, "failed-send") }
         if a.outcome == .sent { sent = a; break }
+        if a.outcome == .held { print(a.message); end(RelayReview.exitCode, "held") }
         if (a.outcome == .notRunning || a.outcome == .notAnAgent), Date() < sendBy { Thread.sleep(forTimeInterval: 2); continue }
         print(a.message); end(1, a.outcome == .blocked ? "needs-you" : "failed-send")
     } while true
@@ -601,12 +628,14 @@ default:
       ask <desk> "message"     send, wait for it to finish, and print what it added
       wake <desk> --from <desk> "message"  start a desk that's off, ask it, put it back to sleep
                          (exit 0 done, 2 needs you, 3 still working, 4 not allowed; see wake_from)
+                         send, ask and wake exit 5 when the desk has review on: the message waits in Needs You
       notify --from <desk> "message"  ask for you: in Needs You and on the phone page (--clear, --list)
       holders [end <desk>]  desks kept running outside the app; end one
       checkup [--share]  how this Mac uses AI and a suggested start; --share: counts only, copied to send
       phone-log [--last N] [--reports] [--trouble]  what went wrong on the phone page, and reports sent from it
       memory                                         the Mac's memory as the meter reads it, and the biggest apps
       hooks [install|remove]  the hook that tells Coldfall when a desk is done
+      edit-guard [on|off]  warn a desk before it edits a file another desk just changed
       inventory <desk>   its MCP servers, hooks, skills and plugins, and what changed
       limits             remaining quota per vendor, stale entries dropped
       usage [--days N]   consumption by vendor and by desk (default: this week)
