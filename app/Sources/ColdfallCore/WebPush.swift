@@ -1,7 +1,11 @@
 import Foundation
 // Not a UI framework: the standard's own cryptography, which is what makes
 // this testable against the standard's worked example.
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// Notifications to a phone that has the inbox on its Home Screen.
 ///

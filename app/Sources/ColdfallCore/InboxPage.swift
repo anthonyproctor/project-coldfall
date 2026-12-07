@@ -63,6 +63,7 @@ h2{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
 .row .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:7px}
 .row .sub{color:var(--dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .end{text-align:right;color:var(--faint);font-size:12px;flex:none;line-height:1.35}
+.row .machine{margin-left:7px;padding:0 5px;border:1px solid var(--faint);border-radius:4px;font-size:10.5px;font-weight:500;color:var(--faint);vertical-align:2px}
 .row .more{background:none;border:0;color:var(--faint);font-size:18px;padding:6px 8px;flex:none;line-height:1}
 .pin{font-size:10px;filter:grayscale(1);opacity:.55}
 .av{width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;font:700 13px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#6b6b6b;position:relative}
@@ -490,6 +491,8 @@ function row(d, showGroup) {
   const n = el("div", "name");
   n.append(document.createTextNode(d.name));
   if (d.pinned) n.append(el("span", "pin", "📌"));
+  // Served by the hub: which machine each desk runs on.
+  if (d.machine) n.append(el("span", "machine", d.machine));
   if (k === "asleep") n.append(el("span", "moon", "☾"));
   const note = notices.find(x => x.desk === d.name);
   const what = note ? "Asked for you: " + note.text : (d.detail || labels[k] || k);
@@ -665,7 +668,7 @@ function deskSheet(d) {
   acts.push({label: d.pinned ? "Unpin" : "Pin to top", run: () => api("/api/pin", {desk: d.name, on: d.pinned ? "false" : "true"}).then(r => { say(r.message); refreshList(); }).catch(e => say(e.message))});
   if (d.name === current) acts.push({label: tab === "chat" ? "Show its screen" : "Show the chat", run: () => setTab(tab === "chat" ? "screen" : "chat")});
   if (d.name === current) acts.push({label: "Report a problem…", run: reportSheet});
-  sheet(d.name, [labels[kind(d)], d.group, d.memory].filter(Boolean).join(" · "), acts);
+  sheet(d.name, [labels[kind(d)], d.machine ? "on the " + d.machine : null, d.group, d.memory].filter(Boolean).join(" · "), acts);
 }
 function stopSheet(d) {
   const busy = d.activity === "working";

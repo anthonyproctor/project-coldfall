@@ -123,6 +123,11 @@ a machine (see `RemoteHelper`: the done hook there, its signals.log followed ove
 `--append`, since the Mac's openrsync has no `--append-verify`). Its tests use a stand-in ssh that pins a throwaway HOME.
 Never point a test at a real host's desks.
 
+`coldfall-hub` (Sources/ColdfallHub) serves the phone page from an always-on machine: its own tmux desks (`TmuxDesks`)
+plus the Mac's, forwarded with `Inbox.hubProof`; settings in `~/.config/coldfall/hub.json`. Try it in throwaway homes
+with BOTH `HOME` and `CFFIXED_USER_HOME` set (else it reads the real ~/.config/coldfall), `COLDFALL_INBOX_TEST_PORT` set
+(it then listens on 127.0.0.1 only), a stand-in `tmux` on PATH, and a throwaway Coldfall as the "Mac" on another test port.
+
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
 

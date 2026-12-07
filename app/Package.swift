@@ -35,6 +35,7 @@ let package = Package(
         .executable(name: "Coldfall", targets: ["Coldfall"]),
         .executable(name: "coldfall-cli", targets: ["ColdfallCLI"]),
         .executable(name: "coldfall-holder", targets: ["ColdfallHolder"]),
+        .executable(name: "coldfall-hub", targets: ["ColdfallHub"]),
         .executable(name: "coldfall-test", targets: ["ColdfallTests"]),
     ],
     dependencies: [
@@ -51,11 +52,17 @@ let package = Package(
         // the renderer, which Coldfall never turns on, loads the shader source
         // at runtime anyway. Upstream did the same after its 2.0 API break, so
         // this goes away when Coldfall moves to SwiftTerm 2.
-        .package(url: "https://github.com/anthonyproctor/SwiftTerm", revision: "969ef554bc4f3746bbe7385032abacff27c82a3a")
+        .package(url: "https://github.com/anthonyproctor/SwiftTerm", revision: "969ef554bc4f3746bbe7385032abacff27c82a3a"),
+        // Apple's open-source CryptoKit, for Linux only (the mini PC's
+        // coldfall-hub: the phone page's notifications and Face ID). A Mac
+        // build uses the system's CryptoKit and links none of it. Pinned to
+        // 5.2.0's commit, for the same reason as SwiftTerm.
+        .package(url: "https://github.com/apple/swift-crypto", revision: "b0b1963823fe828065ef49c09c8c9489f43cf7be"),
     ],
     targets: [
         // No platform UI dependency of any kind.
-        .target(name: "ColdfallCore"),
+        .target(name: "ColdfallCore",
+                dependencies: [.product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))]),
         // The macOS front end.
         .executableTarget(name: "Coldfall",
                           dependencies: ["ColdfallCore", "SwiftTerm"] + (hasGhostty ? ["GhosttyKit"] : []),
@@ -70,6 +77,9 @@ let package = Package(
         // Keeps a desk's agent running when the app quits (see Holder). Core
         // only: it runs outside the app and draws nothing.
         .executableTarget(name: "ColdfallHolder", dependencies: ["ColdfallCore"]),
+        // The phone page on an always-on machine (the mini PC): its own desks
+        // in tmux, plus the Mac's while the Mac answers. Core only, for Linux.
+        .executableTarget(name: "ColdfallHub", dependencies: ["ColdfallCore"]),
         // Plain executable, not XCTest. XCTest ships with Xcode, and the whole
         // point of this project building on Command Line Tools alone is that a
         // contributor needs no 15GB download — tests that break that promise

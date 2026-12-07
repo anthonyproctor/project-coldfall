@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// The inbox: every desk on one small web page, for a phone or another
 /// computer, served by Coldfall over Tailscale.
@@ -270,6 +274,25 @@ public enum Inbox {
     /// What the cookie holds: worked out from the secret, not the secret
     /// itself, so a cookie that leaks (or a listener that catches one) isn't
     /// the link. A new link changes it too.
+    /// What needs a fresh Face ID once a phone has a passkey.
+    public static let faceIDRoutes: Set<String> = ["/api/send", "/api/keys", "/api/open", "/api/interrupt", "/api/stop", "/api/upload"]
+
+    /// The always-on machine's hub (coldfall-hub) passes the phone's requests
+    /// for this Mac's desks on, having checked the phone's cookie and Face ID
+    /// itself. It proves that with this: an HMAC of the request under this
+    /// Mac's token, which only something holding the token itself can make
+    /// (the phone holds only the cookie, derived from it), good for the
+    /// minute it was made and the one after.
+    public static func hubProof(token: String, method: String, path: String, at: Date = Date()) -> String {
+        let minute = Int(at.timeIntervalSince1970 / 60)
+        let mac = HMAC<SHA256>.authenticationCode(for: Data("coldfall-hub|\(minute)|\(method)|\(path)".utf8),
+                                                  using: SymmetricKey(data: Data(token.utf8)))
+        return Data(mac).base64EncodedString()
+    }
+    public static func validHubProof(_ proof: String, token: String, method: String, path: String, now: Date = Date()) -> Bool {
+        [now, now.addingTimeInterval(-60)].contains { same(proof, hubProof(token: token, method: method, path: path, at: $0)) }
+    }
+
     public static func cookieValue(_ token: String) -> String {
         let mac = HMAC<SHA256>.authenticationCode(for: Data("coldfall-inbox-cookie".utf8), using: SymmetricKey(data: Data(token.utf8)))
         return Data(mac).base64EncodedString()
@@ -332,6 +355,8 @@ public enum Inbox {
         public var asleep: Bool = false
         /// What it holds in memory now, as the app's rail says it ("820 MB").
         public var memory: String? = nil
+        /// The machine it runs on, when the page shows more than one (the hub).
+        public var machine: String? = nil
         public init(name: String, group: String?, runtime: String, running: Bool, activity: String, lastOutput: Double?,
                     detail: String? = nil, pinned: Bool = false, asleep: Bool = false, memory: String? = nil) {
             self.name = name; self.group = group; self.runtime = runtime; self.running = running
@@ -357,6 +382,7 @@ public enum Inbox {
     public static func json(_ rows: [Row]) -> [[String: Any]] {
         ordered(rows).map { r in
             var o: [String: Any] = ["name": r.name, "runtime": r.runtime, "running": r.running, "activity": r.activity]
+            if let m = r.machine { o["machine"] = m }
             if let g = r.group { o["group"] = g }
             if let l = r.lastOutput { o["lastOutput"] = l }
             if let d = r.detail { o["detail"] = d }
@@ -527,13 +553,15 @@ extension Inbox {
     }
 
     /// Once a phone has a passkey, what acts on a desk needs a fresh Face ID.
-    static func needsFaceID(_ f: [String: String]) -> Response? {
-        guard PhoneKey.required, !PhoneKey.unlocked(f["unlock"]) else { return nil }
+    public static func needsFaceID(_ f: [String: String], trusted: Bool = false) -> Response? {
+        guard !trusted, PhoneKey.required, !PhoneKey.unlocked(f["unlock"]) else { return nil }
         return .json(["needsFaceID": true, "message": "Face ID first."], status: 403)
     }
 
     /// A request that got through the gate, answered.
-    public static func route(_ r: Request, host: InboxHost, allowedHosts: [String] = []) -> Response {
+    /// `trusted`: a request the mini PC's hub passed on with a valid proof
+    /// (see hubProof); it asked for Face ID itself.
+    public static func route(_ r: Request, host: InboxHost, allowedHosts: [String] = [], trusted: Bool = false) -> Response {
         func answer(_ a: RemoteOpen.Answer) -> Response { .json(["outcome": a.outcome.rawValue, "message": a.message]) }
         switch (r.method, r.path) {
         case ("GET", "/"):
@@ -608,19 +636,19 @@ extension Inbox {
             return .json(["message": Notice.clear(desk: name) ? "Dismissed." : "It was already gone."])
         case ("POST", "/api/send"):
             let f = fields(r.body)
-            if let no = needsFaceID(f) { return no }
+            if let no = needsFaceID(f, trusted: trusted) { return no }
             guard let name = f["desk"], let text = f["text"] else { return .json(["message": "Send needs a desk and text."], status: 400) }
             return answer(host.inboxSend(name, text: text))
         case ("POST", "/api/keys"):
             let f = fields(r.body)
-            if let no = needsFaceID(f) { return no }
+            if let no = needsFaceID(f, trusted: trusted) { return no }
             guard let name = f["desk"], let k = f["key"], let bytes = keys[k] else {
                 return .json(["message": "That isn't a key the inbox presses."], status: 400)
             }
             return answer(host.inboxPress(name, keys: bytes))
         case ("POST", "/api/open"):
             let f = fields(r.body)
-            if let no = needsFaceID(f) { return no }
+            if let no = needsFaceID(f, trusted: trusted) { return no }
             guard let name = f["desk"] else { return .json(["message": "Open needs a desk."], status: 400) }
             return answer(host.inboxOpen(name))
         case ("GET", "/api/look"):
@@ -658,7 +686,7 @@ extension Inbox {
         case ("POST", "/api/interrupt"):
             // Esc into a working agent ends its turn: Face ID, like a send.
             let f = fields(r.body)
-            if let no = needsFaceID(f) { return no }
+            if let no = needsFaceID(f, trusted: trusted) { return no }
             guard let name = f["desk"], host.inboxRows().contains(where: { $0.name == name }) else {
                 return .json(["ok": false, "message": "No such desk."], status: 404)
             }
@@ -667,7 +695,7 @@ extension Inbox {
         case ("POST", "/api/stop"):
             // Ends an agent, maybe mid-turn: Face ID, like anything that acts on a desk.
             let f = fields(r.body)
-            if let no = needsFaceID(f) { return no }
+            if let no = needsFaceID(f, trusted: trusted) { return no }
             guard let name = f["desk"], host.inboxRows().contains(where: { $0.name == name }) else {
                 return .json(["ok": false, "message": "No such desk."], status: 404)
             }
@@ -686,7 +714,7 @@ extension Inbox {
             // desk, under a name Coldfall makes, and the path handed back
             // for the message. Face ID, since it writes a file there.
             let f = fields(r.body)
-            if let no = needsFaceID(f) { return no }
+            if let no = needsFaceID(f, trusted: trusted) { return no }
             guard let name = f["desk"], host.inboxRows().contains(where: { $0.name == name }) else {
                 return .json(["ok": false, "message": "No such desk."], status: 404)
             }
@@ -713,7 +741,7 @@ extension Inbox {
             guard PhoneKey.required else {
                 return .json(["ok": false, "message": "Set up Face ID first: on the Mac, Settings, General, Set Up a Phone."], status: 403)
             }
-            if let no = needsFaceID(fields(r.body)) { return no }
+            if let no = needsFaceID(fields(r.body), trusted: trusted) { return no }
             let desks = host.inboxGlassesDesks()
             guard !desks.isEmpty else {
                 return .json(["ok": false, "message": "No desk is marked for glasses. Add glasses = true to a desk in desks.toml."], status: 400)
@@ -817,7 +845,8 @@ extension Inbox {
         case .allowed:
             // Every answer says which page this Coldfall serves, so one left
             // open on a phone through an update knows to reload.
-            var resp = route(r, host: host, allowedHosts: allowedHosts)
+            let trusted = r.headers["x-coldfall-hub"].map { validHubProof($0, token: token, method: r.method, path: r.path) } ?? false
+            var resp = route(r, host: host, allowedHosts: allowedHosts, trusted: trusted)
             resp.headers.append(("X-Coldfall-Page", pageVersion))
             return resp
         }

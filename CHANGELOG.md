@@ -22,6 +22,11 @@ opens this file.
   and phone alerts, and copies the machine's Claude conversations for those desks into
   `~/.local/share/coldfall/remote/` (only what grew, once a minute) so the phone's chat view and the usage
   numbers include them. `coldfall-cli remote status <host>` checks a machine: reachable, hook, tmux, rsync.
+- **`coldfall-hub`, the phone page on an always-on machine** (in progress). It serves the same page from the mini
+  PC: that machine's desks from their tmux sessions, plus the Mac's desks while the Mac answers, passed on to the
+  Mac's own page with a proof only the Mac's key can make, so Face ID asked once counts for both. The list shows
+  every desk with a small tag for its machine. Not yet: notifications from the hub, the chat view for the mini
+  PC's desks, and the Linux build (it needs Swift on the mini PC; swift-crypto is added for Linux only).
 
 ## [0.3.71] - 2026-12-07
 

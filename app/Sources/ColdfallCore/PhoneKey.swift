@@ -14,7 +14,11 @@
 //   with CryptoKit. Passkeys need https (Tailscale's serve) or localhost.
 
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 public enum PhoneKey {
 

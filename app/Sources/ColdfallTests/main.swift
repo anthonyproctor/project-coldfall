@@ -2265,6 +2265,21 @@ do {
             eq("tmux desks: no tmux server, nothing running", none.running(), [])
         }
 
+        // The hub's proof that it checked the phone itself (Inbox.hubProof).
+        do {
+            let tok = String(repeating: "k", count: 40), at = Date(timeIntervalSince1970: 1_796_700_000)
+            let proof = Inbox.hubProof(token: tok, method: "POST", path: "/api/send", at: at)
+            check("hub proof: valid when made", Inbox.validHubProof(proof, token: tok, method: "POST", path: "/api/send", now: at))
+            check("hub proof: still in the next minute", Inbox.validHubProof(proof, token: tok, method: "POST", path: "/api/send", now: at.addingTimeInterval(60)))
+            check("hub proof: not after that", !Inbox.validHubProof(proof, token: tok, method: "POST", path: "/api/send", now: at.addingTimeInterval(130)))
+            check("hub proof: not for another key", !Inbox.validHubProof(proof, token: String(repeating: "j", count: 40), method: "POST", path: "/api/send", now: at))
+            check("hub proof: not for another action", !Inbox.validHubProof(proof, token: tok, method: "POST", path: "/api/stop", now: at))
+            check("hub proof: not the cookie", proof != Inbox.cookieValue(tok))
+            var row = Inbox.Row(name: "market", group: nil, runtime: "claude", running: true, activity: "quiet", lastOutput: nil)
+            row.machine = "mini PC"
+            eq("hub: a row says its machine", Inbox.json([row]).first?["machine"] as? String, "mini PC")
+        }
+
         // Which folders the file tree reloads (TreeChange).
         do {
             let listed: [String: Set<String>] = ["/w": ["docs", "a.md"], "/w/docs": ["plan.md"]]
