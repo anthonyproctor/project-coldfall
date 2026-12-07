@@ -72,7 +72,8 @@ case "desks":
         var o: [String: Any] = ["name": d.name, "runtime": d.runtime, "cwd": d.resolvedCwd]
         if let g = d.group { o["group"] = g }
         if let a = d.agent { o["agent"] = a }
-        o["launch"] = d.launchCommand()
+        o["launch"] = d.startCommand
+        if let h = d.host { o["host"] = h }
         return o
     })
 

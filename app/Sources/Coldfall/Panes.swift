@@ -919,7 +919,7 @@ final class DeskSession {
             }
             return
         }
-        guard d.resumesItself else { startPanes(d.launchCommand()); return }
+        guard d.resumesItself else { startPanes(d.startCommand); return }
         resolving = true
         DispatchQueue.global(qos: .userInitiated).async {
             let cmd = d.resumingLaunchCommand()

@@ -8,6 +8,15 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Desks on another machine.** `host = "<ssh host>"` on a desk in desks.toml runs its agent on that machine
+  (an always-on mini PC at home, say): Coldfall connects with ssh and keeps the agent in tmux there, so closing
+  the desk, quitting Coldfall or closing the laptop only drops the connection, and opening it again from
+  anywhere attaches to the same agent. `command` and `cwd` are then the host's. The row shows the host's name
+  as a small tag where the memory usually goes, and turns it amber with "offline" when the host doesn't answer
+  (checked every 30 seconds). The done signal, the phone's chat view and usage don't reach across yet.
+
 ## [0.3.71] - 2026-12-07
 
 Memory creep fixed; edit warnings and folder owners; review for desk-to-desk messages

@@ -2096,6 +2096,56 @@ do {
            DeskMenu.items(runtime: "shell", running: true, hidden: false, canReveal: true, canMakeDefault: true,
                           hasInventory: false, hasMcp: false).contains { $0.action == .reviewMessages }, false)
 
+        // Desks on another machine (RemoteDesk).
+        do {
+            let toml = """
+            [desk.market]
+            runtime = "claude"
+            agent = "portfolio-copilot"
+            cwd = "~/work space"
+            host = "minipc"
+            [desk.local]
+            runtime = "claude"
+            """
+            let rdToml = NSTemporaryDirectory() + "rd-\(UUID().uuidString).toml"
+            try? toml.write(toFile: rdToml, atomically: true, encoding: .utf8)
+            let ds = DeskConfig.load(path: rdToml)
+            let m = ds.first { $0.name == "market" }!, l = ds.first { $0.name == "local" }!
+            eq("remote desk: host read", m.host, "minipc")
+            check("remote desk: started over ssh", m.startCommand.hasPrefix("ssh -t "))
+            eq("remote desk: never resumes from this Mac's files", m.resumesItself, false)
+            eq("remote desk: never held here", m.keepsRunning(global: true), false)
+            eq("remote desk: no local folder", m.resolvedCwd, FileManager.default.homeDirectoryForCurrentUser.path)
+            eq("remote desk: a local desk is unchanged", l.startCommand, l.launchCommand())
+            DeskConfig.write(ds, to: rdToml)
+            eq("remote desk: written back", DeskConfig.load(path: rdToml).first { $0.name == "market" }?.host, "minipc")
+            try? FileManager.default.removeItem(atPath: rdToml)
+            eq("remote desk: tmux session name", RemoteDesk.session("my desk!"), "cf-my_desk_")
+            // Run it for real, with a stand-in ssh that runs the remote part
+            // here and no tmux on PATH: the quoting must survive three shells.
+            let tmp = NSTemporaryDirectory() + "rd-" + UUID().uuidString
+            try? FileManager.default.createDirectory(atPath: tmp + "/bin", withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(atPath: tmp + "/home/work space", withIntermediateDirectories: true)
+            try? "#!/bin/sh\nfor a; do last=\"$a\"; done\nexec /bin/sh -c \"$last\"\n".write(toFile: tmp + "/bin/ssh", atomically: true, encoding: .utf8)
+            chmod(tmp + "/bin/ssh", 0o755)
+            let cmd = RemoteDesk.command(host: "minipc", desk: "mar'ket", cwd: "~/work space",
+                                         inner: "printf '%s|%s' \"$CLAUDE_DESK\" \"$PWD\"")
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", cmd]
+            p.environment = ["PATH": tmp + "/bin:/usr/bin:/bin", "HOME": tmp + "/home", "SHELL": "/bin/sh"]
+            let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+            try? p.run(); p.waitUntilExit()
+            let got = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            eq("remote desk: the agent runs in its folder on the host, with its desk name", got, "mar'ket|" + tmp + "/home/work space")
+            let cfg = tmp + "/ssh_config"
+            try? "Host other\n  HostName 10.0.0.9\nHost minipc mini\n  HostName beelink.example.ts.net\n  Port 2222\n".write(toFile: cfg, atomically: true, encoding: .utf8)
+            eq("remote desk: an alias's address", RemoteDesk.address("mini", sshConfig: cfg).host, "beelink.example.ts.net")
+            eq("remote desk: and port", RemoteDesk.address("mini", sshConfig: cfg).port, 2222)
+            eq("remote desk: a plain name as is", RemoteDesk.address("box.local", sshConfig: cfg).host, "box.local")
+            try? FileManager.default.removeItem(atPath: tmp)
+        }
+
         // Which folders the file tree reloads (TreeChange).
         do {
             let listed: [String: Set<String>] = ["/w": ["docs", "a.md"], "/w/docs": ["plan.md"]]

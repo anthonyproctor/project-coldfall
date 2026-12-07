@@ -636,6 +636,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 sample[CommandLine.arguments[k + 1]] = DeskStatus(activity: .blocked, lastOutput: now.addingTimeInterval(-300), running: true,
                                                                   detail: "wants to use Bash")
             }
+            // `--remote-demo a,b,c`: those desks on another machine, the last one not answering.
+            if let k = CommandLine.arguments.firstIndex(of: "--remote-demo"), k + 1 < CommandLine.arguments.count {
+                let names = CommandLine.arguments[k + 1].split(separator: ",").map(String.init)
+                for (n, name) in names.enumerated() {
+                    var st = sample[name] ?? DeskStatus()
+                    st.host = "minipc"
+                    if n == names.count - 1 { st.unreachable = true; st.activity = .quiet; st.running = true; st.detail = nil }
+                    sample[name] = st
+                }
+            }
             // `--update-demo <desk>`: that desk on an older agent build.
             if let k = CommandLine.arguments.firstIndex(of: "--update-demo"), k + 1 < CommandLine.arguments.count {
                 let b = AgentBuild.Behind(running: "2.1.332", installed: "2.1.334")
@@ -1273,6 +1283,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         applyInbox()
         watchDeskMemory()
         watchMacMemory()
+        watchHosts()
         watchLiveRail()
         watchDeskConfig()
         watchNewAgents()
@@ -3397,6 +3408,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 self.ui.save()
             }
             for n in self.ui.sleeping where map[n] == nil { map[n] = DeskStatus(asleep: true) }
+            // On another machine: say which, and whether it answered (RemoteDesk).
+            for d in self.desks { if let h = d.host {
+                var st = map[d.name] ?? DeskStatus()
+                st.host = h
+                st.unreachable = self.hostAnswers[h] == false
+                map[d.name] = st
+            } }
             if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests() }
             self.sidebar.tick &+= 1
             // Context and branch move slowly: every five seconds or so.
@@ -4228,6 +4246,43 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     /// Every 15 seconds, off the main thread and never two at once: the
     /// Mac's state, one `ps` table, who holds what, and what desks started.
+    // MARK: - other machines (RemoteDesk)
+
+    /// Whether each host a desk runs on answered the last time it was asked.
+    var hostAnswers: [String: Bool] = [:]
+    var hostBusy = false
+    var hostTimer: Timer?
+
+    /// Ask each host every 30 seconds whether it answers (a connection to its
+    /// ssh port, 4 seconds at most), off the main thread, one round at a time.
+    func watchHosts() {
+        guard !CommandLine.arguments.contains("--snapshot") else { return }
+        checkHosts()
+        hostTimer = Timer.inEveryMode(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.checkHosts() }
+    }
+
+    func checkHosts() {
+        let hosts = Set(desks.compactMap(\.host))
+        guard !hosts.isEmpty, !hostBusy else { return }
+        hostBusy = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var out: [String: Bool] = [:]
+            for h in hosts {
+                let a = RemoteDesk.address(h)
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+                p.arguments = ["-z", "-G", "4", a.host, String(a.port)]
+                p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+                out[h] = (try? p.run()) != nil && { p.waitUntilExit(); return p.terminationStatus == 0 }()
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.hostBusy = false
+                self.hostAnswers = out
+            }
+        }
+    }
+
     func watchMacMemory() {
         guard !CommandLine.arguments.contains("--snapshot") else { return }
         readMacMemory()

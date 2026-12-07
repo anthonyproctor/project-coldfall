@@ -33,7 +33,8 @@ public enum PromptCheck {
     /// can't be known from here: a plain shell, a vendor Coldfall has no
     /// entry for, or a desk whose own command runs on another machine.
     public static func bin(for desk: Desk) -> String? {
-        guard desk.runtime != "shell", let rt = Bridge.known.first(where: { $0.name == desk.runtime }) else { return nil }
+        // On another machine: its version is that machine's business.
+        guard desk.host == nil, desk.runtime != "shell", let rt = Bridge.known.first(where: { $0.name == desk.runtime }) else { return nil }
         if let first = desk.command?.split(whereSeparator: { $0 == " " || $0 == "\t" }).first {
             let word = first.split(separator: "/").last.map(String.init) ?? String(first)
             if ["ssh", "mosh", "et", "tailscale"].contains(word) { return nil }

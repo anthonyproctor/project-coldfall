@@ -33,6 +33,10 @@ struct DeskStatus: Equatable {
     /// the note beside the name, and the tooltip line.
     var update: String?
     var updateTip: String?
+    /// The machine it runs on, when not this Mac ("mini PC"), and whether
+    /// that machine answered the last time it was asked.
+    var host: String?
+    var unreachable = false
 
     /// Equal when it would draw the same. The time of the last output goes
     /// by its label ("2m"): compared exactly, every desk printing anything
@@ -40,6 +44,7 @@ struct DeskStatus: Equatable {
     static func == (a: DeskStatus, b: DeskStatus) -> Bool {
         a.activity == b.activity && a.running == b.running && a.memory == b.memory && a.news == b.news
             && a.detail == b.detail && a.asleep == b.asleep && a.update == b.update
+            && a.host == b.host && a.unreachable == b.unreachable
             && a.lastOutput.map(DeskRow.ago) == b.lastOutput.map(DeskRow.ago)
     }
 }
@@ -239,6 +244,27 @@ final class DeskRow: NSView {
         time.font = .systemFont(ofSize: 11)
         mem.stringValue = status.running ? (status.memory ?? "") : ""
         mem.textColor = ui.dimText.withAlphaComponent(0.8)
+        // Another machine: its name as a small tag where the memory goes
+        // (Coldfall can't read a remote desk's memory), amber when it didn't answer.
+        mem.wantsLayer = true
+        if let h = status.host {
+            let ink = status.unreachable ? NSColor.systemOrange : ui.dimText
+            mem.stringValue = " \(h) "
+            mem.font = .systemFont(ofSize: 10, weight: .medium)
+            mem.textColor = ink
+            mem.layer?.borderWidth = 1
+            mem.layer?.cornerRadius = 4
+            mem.layer?.borderColor = ink.withAlphaComponent(0.55).cgColor
+        } else {
+            mem.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+            mem.layer?.borderWidth = 0
+        }
+        if status.unreachable {
+            info.stringValue = "offline"
+            info.textColor = .systemOrange
+            name.textColor = ui.text.withAlphaComponent(0.62)
+            time.stringValue = ""
+        }
         switch budget {
         case .over: time.textColor = .systemRed
         case .near: time.textColor = .systemOrange
@@ -264,6 +290,11 @@ final class DeskRow: NSView {
         var tips: [String] = [deskName + ": " + detail + (showsPin ? " · pinned" : "")]
         if let b = DeskBudget.label(budget) { tips.append("\(deskName): \(b)") }
         if let u = status.updateTip { tips.append(u) }
+        if let h = status.host {
+            tips.append(status.unreachable
+                ? "Runs on the \(h), which didn't answer: home internet or power may be down. Its agent is still there; this desk reconnects when the \(h) does."
+                : "Runs on the \(h), reached over Tailscale. Closing it here leaves the agent running there.")
+        }
         if status.news > 0 {
             tips.append("\(status.news) new on this desk: servers, hooks, skills or plugins added since you last looked. "
                         + "Right-click, See What's New, to see them and clear this.")

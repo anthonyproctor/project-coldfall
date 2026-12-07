@@ -20,6 +20,8 @@ public struct Desk {
     public var model: String?
     public var cwd: String?
     public var command: String?     // escape hatch: run this verbatim instead
+    /// Another machine it runs on, by ssh host (see RemoteDesk); nil for this Mac.
+    public var host: String?
     /// MCP servers from the folder's .mcp.json switched off for this desk
     /// (see McpTrim). Empty means all of them, as before.
     public var mcpOff: [String] = []
@@ -74,6 +76,8 @@ public struct Desk {
     public var wakePerHour: Int?
     /// Whether this desk is held, given the global setting.
     public func keepsRunning(global: Bool) -> Bool {
+        // tmux on its host keeps a remote desk going.
+        guard host == nil else { return false }
         guard runtime != "shell" || command != nil else { return keepRunning ?? false }
         return keepRunning ?? global
     }
@@ -91,7 +95,14 @@ public struct Desk {
     /// Whether Coldfall launches this desk itself, and so decides whether it
     /// resumes. A desk with its own command leaves that to the command.
     public var resumesItself: Bool {
-        (command ?? "").isEmpty && ["claude", "codex", "antigravity"].contains(runtime)
+        host == nil && (command ?? "").isEmpty && ["claude", "codex", "antigravity"].contains(runtime)
+    }
+
+    /// The command to start it without looking for a conversation to resume:
+    /// on its host when it has one.
+    public var startCommand: String {
+        guard let h = host else { return launchCommand() }
+        return RemoteDesk.command(host: h, desk: name, cwd: cwd, inner: launchCommand())
     }
 
     /// This desk renamed from `old`. A built-in Claude desk keeps its
@@ -175,8 +186,11 @@ public struct Desk {
         }
     }
 
+    /// The desk's folder on this Mac. A remote desk's `cwd` is on its host,
+    /// so here it has none and gets the home folder.
     public var resolvedCwd: String {
-        (cwd.map { NSString(string: $0).expandingTildeInPath }) ?? FileManager.default.homeDirectoryForCurrentUser.path
+        if host != nil { return FileManager.default.homeDirectoryForCurrentUser.path }
+        return (cwd.map { NSString(string: $0).expandingTildeInPath }) ?? FileManager.default.homeDirectoryForCurrentUser.path
     }
 }
 
@@ -447,6 +461,7 @@ public enum DeskConfig {
             case "session": current?.session = UUID(uuidString: val) != nil ? val.lowercased() : nil
             case "cwd":     current?.cwd = val
             case "command": current?.command = val
+            case "host":    current?.host = val.isEmpty ? nil : val
             case "group":   current?.group = val
             case "default": current?.isDefault = (val == "true")
             default: break
@@ -583,6 +598,7 @@ public enum DeskConfig {
             // dropped on the first save when it also had one.
             if let a = d.agent { out += "agent = \"\(TomlText.escape(a))\"\n" }
             if let w = d.cwd { out += "cwd = \"\(TomlText.escape(w))\"\n" }
+            if let h = d.host { out += "host = \"\(TomlText.escape(h))\"\n" }
             if let m = d.model { out += "model = \"\(TomlText.escape(m))\"\n" }
             if let a = d.account { out += "account = \"\(TomlText.escape(a))\"\n" }
             if let c = d.conversation { out += "conversation = \"\(TomlText.escape(c))\"\n" }

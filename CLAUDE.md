@@ -53,6 +53,7 @@ swift build -c release
 ./.build/release/Coldfall --snapshot /tmp/shot.png --changes          # the Changes window with a made-up diff, to shot-changes.png
 ./.build/release/Coldfall --snapshot /tmp/shot.png --asleep docs       # that desk put to sleep (the moon on its row)
 ./.build/release/Coldfall --snapshot /tmp/shot.png --update-demo docs  # that desk on an older agent build ("out of date")
+./.build/release/Coldfall --snapshot /tmp/shot.png --remote-demo api,docs   # those desks on another machine, the last offline
 ./.build/release/Coldfall --snapshot /tmp/shot.png --by-priority      # the Desks section by priority instead of by group
 ./.build/release/Coldfall --snapshot /tmp/shot.png --all-desks        # the Desks section as every desk by name
 ./.build/release/Coldfall --snapshot /tmp/shot.png --settings Agents --settings-at "ssh hosts" --tailnet status.json   # a tab scrolled to a heading, with made-up Tailscale machines
@@ -114,6 +115,10 @@ drop. `--terminal out.txt --feed --feed-relay` snapshots that card. `coldfall-cl
 warns a desk before it edits a file another desk just changed, or one in a folder another desk owns (`owners.toml`
 beside `desks.toml`; see `EditGuard`; its tests run the script in a temp folder with `PATH=/usr/bin:/bin`, as a hook may get).
 Try neither against real desks.
+
+A desk with `host = "<ssh host>"` runs on that machine through ssh and tmux (see `RemoteDesk` in the core; its tests run
+the generated command through a stand-in `ssh` that runs the remote part locally). `--remote-demo a,b` snapshots the rail
+with those desks on another machine, the last one offline. Never point a test at a real host's desks.
 
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
