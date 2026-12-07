@@ -2240,6 +2240,31 @@ do {
             check("socket server: stopped", curl("/w").0 != 0)
         }
 
+        // The mini PC's desks in tmux (TmuxDesks), against a stand-in that records each call.
+        do {
+            var calls: [[String]] = []
+            let t = TmuxDesks(run: { args in
+                calls.append(args)
+                switch args.first {
+                case "list-sessions": return (0, "cf-market\nwork\ncf-deals\n")
+                case "capture-pane": return (0, "line 1\n> \n\n\n")
+                default: return (0, "")
+                }
+            })
+            eq("tmux desks: only Coldfall's sessions, by desk name", t.running(), ["deals", "market"])
+            eq("tmux desks: the screen, without tmux's padding", t.screen("market", lines: 100), "line 1\n> \n")
+            eq("tmux desks: read with lines before it, exact session", calls.last, ["capture-pane", "-p", "-J", "-t", "=cf-market:", "-S", "-100"])
+            check("tmux desks: send", t.send("market", text: "Enter the total"))
+            eq("tmux desks: typed literally", calls[calls.count - 2], ["send-keys", "-t", "=cf-market:", "-l", "--", "Enter the total"])
+            eq("tmux desks: then Enter", calls.last, ["send-keys", "-t", "=cf-market:", "Enter"])
+            t.press("market", keys: [0x31, 0x1b])
+            eq("tmux desks: keys as bytes", calls.last, ["send-keys", "-t", "=cf-market:", "-H", "31", "1b"])
+            t.stop("deals")
+            eq("tmux desks: stop ends exactly that session", calls.last, ["kill-session", "-t", "=cf-deals"])
+            let none = TmuxDesks(run: { _ in (1, "") })
+            eq("tmux desks: no tmux server, nothing running", none.running(), [])
+        }
+
         // Which folders the file tree reloads (TreeChange).
         do {
             let listed: [String: Set<String>] = ["/w": ["docs", "a.md"], "/w/docs": ["plan.md"]]
