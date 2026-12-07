@@ -2203,6 +2203,43 @@ do {
             try? FileManager.default.removeItem(atPath: tmp)
         }
 
+        // The phone page's portable listener (SocketServer), for real on 127.0.0.1.
+        do {
+            let srv = SocketServer(address: "127.0.0.1", port: 0) { r in Inbox.Response.text("hello \(r.path)", status: 200) }
+            srv.timeout = 1
+            check("socket server: starts", srv.start())
+            func curl(_ path: String) -> (Int32, String) {
+                let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+                p.arguments = ["-s", "--max-time", "4", "http://127.0.0.1:\(srv.port)\(path)"]
+                let o = Pipe(); p.standardOutput = o; p.standardError = FileHandle.nullDevice
+                try? p.run(); p.waitUntilExit()
+                return (p.terminationStatus, String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+            }
+            eq("socket server: answers through the core's handler", curl("/x").1, "hello /x")
+            // A client that connects and says nothing is dropped after the timeout.
+            func connectIdle() -> Int32 {
+                let s = socket(AF_INET, SOCK_STREAM, 0)
+                var a = sockaddr_in(); a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); a.sin_family = sa_family_t(AF_INET)
+                a.sin_port = srv.port.bigEndian; inet_pton(AF_INET, "127.0.0.1", &a.sin_addr)
+                _ = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+                return s
+            }
+            let idle = connectIdle()
+            let t0 = Date(); var b = [UInt8](repeating: 0, count: 16)
+            let n = recv(idle, &b, 16, 0); close(idle)
+            check("socket server: an idle connection is closed after the timeout", n <= 0 && Date().timeIntervalSince(t0) < 3)
+            // Past the limit, a new connection is closed at once.
+            srv.maxOpen = 1
+            let hold = connectIdle()
+            Thread.sleep(forTimeInterval: 0.2)
+            check("socket server: past the limit, refused", curl("/y").1 != "hello /y")
+            close(hold)
+            Thread.sleep(forTimeInterval: 1.3)
+            eq("socket server: and fine again after", curl("/z").1, "hello /z")
+            srv.stop()
+            check("socket server: stopped", curl("/w").0 != 0)
+        }
+
         // Which folders the file tree reloads (TreeChange).
         do {
             let listed: [String: Set<String>] = ["/w": ["docs", "a.md"], "/w/docs": ["plan.md"]]
