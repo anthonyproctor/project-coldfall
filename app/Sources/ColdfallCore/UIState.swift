@@ -81,6 +81,17 @@ public struct UIState: Codable {
     public var memorySleep: Bool = false
     /// The explorer lists dotfiles (.venv, .gitignore): cmd-shift-period.
     public var showHiddenFiles: Bool = false
+    /// Every desk that has ever started here. nil in a file from before it
+    /// was kept: `startedSoFar` then works it out from what else was saved.
+    public var startedDesks: [String]?
+    /// The desks known to have started: the list, or for an older file,
+    /// whatever was running, in the tabs, on screen or given an agent.
+    public var startedSoFar: Set<String> {
+        if let s = startedDesks { return Set(s) }
+        var s = Set(runningDesks).union(tabLayout.order).union(deskAgents.keys)
+        if let l = lastDesk { s.insert(l) }
+        return s
+    }
     /// Then, end what a stopped desk left running (see Leftovers). Off unless chosen.
     public var memoryLeftovers: Bool = false
     /// Desks whose messages from other desks wait for review (RelayReview),
@@ -136,6 +147,7 @@ public struct UIState: Codable {
         simple = try c.decodeIfPresent(Bool.self, forKey: .simple) ?? false
         memorySleep = try c.decodeIfPresent(Bool.self, forKey: .memorySleep) ?? false
         showHiddenFiles = try c.decodeIfPresent(Bool.self, forKey: .showHiddenFiles) ?? false
+        startedDesks = try c.decodeIfPresent([String].self, forKey: .startedDesks)
         memoryLeftovers = try c.decodeIfPresent(Bool.self, forKey: .memoryLeftovers) ?? false
         reviewMessages = try c.decodeIfPresent([String].self, forKey: .reviewMessages) ?? []
         heldRelays = try c.decodeIfPresent([RelayReview.Held].self, forKey: .heldRelays) ?? []

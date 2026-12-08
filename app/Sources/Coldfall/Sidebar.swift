@@ -27,6 +27,8 @@ final class SidebarView: NSView {
     var simple = false { didSet { if simple != oldValue, let d = lastDesks { build(desks: d) } } }
     var onNewDesk: (() -> Void)?
     var byPriority: Bool { mode == .priority }
+    /// Desks that have ever started (UIState.startedSoFar), for the New section.
+    var startedDesks: Set<String> = []
     /// The button beside "Desks": on to the next way of listing them.
     var onNextMode: (() -> Void)?
     /// A group was clicked while the list was not by group: list by group.
@@ -363,9 +365,30 @@ final class SidebarView: NSView {
                 }
                 y += 6
             }
-            let stopped = desks.filter { !$0.hidden && !$0.pinned && status[$0.name]?.running != true }.count
-            if stopped > 0 || drawnPriority.isEmpty {
-                let t = SectionTitle(drawnPriority.isEmpty && stopped == 0 ? "No desks" : "\(stopped) not running, under All desks")
+            // Desks never started: otherwise a desk just added is nowhere here.
+            let running = Set(status.filter { $0.value.running }.keys)
+            let fresh = DeskOrder.unstarted(desks, started: startedDesks, running: running)
+            if !fresh.isEmpty {
+                let t = SectionTitle("New  \(fresh.count)")
+                t.frame = NSRect(x: 16, y: y, width: w - 32, height: 15)
+                t.translatesAutoresizingMaskIntoConstraints = true
+                t.autoresizingMask = [.width]
+                t.font = .systemFont(ofSize: 11, weight: .medium)
+                addSubview(t)
+                y += 19
+                for n in fresh {
+                    guard let i = index[n] else { continue }
+                    let r = row(i, desks[i], indent: 4, y: y, width: w)
+                    r.onHide = { [weak self] in self?.onHideDesk?(i) }
+                    zoneRows.insert(i)
+                    shownOrder.append(n)
+                    y += DeskRow.height + 2
+                }
+                y += 6
+            }
+            let stopped = desks.filter { !$0.hidden && !$0.pinned && status[$0.name]?.running != true && !fresh.contains($0.name) }.count
+            if stopped > 0 || (drawnPriority.isEmpty && fresh.isEmpty) {
+                let t = SectionTitle(drawnPriority.isEmpty && fresh.isEmpty && stopped == 0 ? "No desks" : "\(stopped) not running, under All desks")
                 t.frame = NSRect(x: 16, y: y, width: w - 32, height: 15)
                 t.translatesAutoresizingMaskIntoConstraints = true
                 t.autoresizingMask = [.width]

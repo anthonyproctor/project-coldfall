@@ -370,6 +370,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
 
         sidebar.collapsed = Set(ui.collapsed)
+        sidebar.startedDesks = ui.startedSoFar
         sidebar.liveOn = ui.liveRail
         sidebar.onToggleLive = { [weak self] in self?.toggleLiveRail() }
         sidebar.onSelectGroup = { [weak self] g in self?.goToGroup(g) }
@@ -2180,8 +2181,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func noteRunning() {
         guard !CommandLine.arguments.contains("--snapshot") else { return }
         let now = desks.map(\.name).filter { n in sessions[n].map { $0.started || $0.resolving } ?? false }
-        guard now != ui.runningDesks else { return }
+        let started = ui.startedSoFar.union(now)
+        guard now != ui.runningDesks || ui.startedDesks.map(Set.init) != started else { return }
         ui.runningDesks = now
+        ui.startedDesks = started.sorted()
+        sidebar.startedDesks = started
         ui.save()
     }
 

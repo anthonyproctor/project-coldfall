@@ -36,6 +36,14 @@ public extension DeskOrder {
         }
     }
 
+    /// Desks never started, for the priority list's New section: that list
+    /// shows only running desks, so one just added to desks.toml was nowhere
+    /// until it ran. Hidden, pinned (already on top) and running ones are left out.
+    static func unstarted(_ desks: [Desk], started: Set<String>, running: Set<String>) -> [String] {
+        desks.filter { !$0.hidden && !$0.pinned && !started.contains($0.name) && !running.contains($0.name) }
+             .map(\.name)
+    }
+
     /// The desk after (or before) `current` in the list as it is shown,
     /// wrapping. From a desk that isn't in the list, the first (or last).
     static func step(_ shown: [String], from current: String?, by delta: Int) -> String? {

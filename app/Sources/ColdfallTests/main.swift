@@ -2322,6 +2322,17 @@ do {
             check("tree: dotfiles with Show Hidden Files", TreeChange.shows(".venv", hidden: true) && TreeChange.shows(".gitignore", hidden: true))
             check("tree: never .DS_Store", !TreeChange.shows(".DS_Store", hidden: true))
             check("tree: .git listed but not opened", !TreeChange.opens(folder: ".git") && TreeChange.opens(folder: ".venv"))
+            do {
+                var ds = [Desk(name: "old", command: "x"), Desk(name: "ground", command: "x"), Desk(name: "live", command: "x"), Desk(name: "gone", command: "x")]
+                ds[3].hidden = true
+                eq("new desks: only never started, not running, not hidden",
+                   DeskOrder.unstarted(ds, started: ["old"], running: ["live"]), ["ground"])
+                var u = UIState()
+                u.runningDesks = ["a"]; u.tabLayout.order = ["b"]; u.lastDesk = "c"
+                eq("new desks: an older file counts what it saved as started", u.startedSoFar, ["a", "b", "c"])
+                u.startedDesks = ["a"]
+                eq("new desks: once kept, the list itself", u.startedSoFar, ["a"])
+            }
         }
 
         // What the reader shows of a file (ReaderText).
