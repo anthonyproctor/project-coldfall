@@ -100,6 +100,29 @@ public enum RemoteHelper {
         return log
     }
 
+    // MARK: - the hub (coldfall-hub, the phone page there)
+
+    /// Give `host`'s hub this Mac's phone page (address and key) in its
+    /// hub.json, written owner-only, restart it, and return the link to open
+    /// on the phone. Lines for the person; the link last, when there is one.
+    public static func hubSetup(host: String, machine: String, macURL: String, macToken: String, push: Bool,
+                                run: Run = RemoteHelper.run) -> [String] {
+        let cfg: [String: Any] = ["machine": machine, "push": push, "mac": ["url": macURL, "token": macToken, "label": "Mac"]]
+        guard let data = try? JSONSerialization.data(withJSONObject: cfg, options: [.prettyPrinted, .sortedKeys]) else { return ["Couldn't write the hub's settings."] }
+        let put = run(batch + [host, #"umask 077; d="$HOME/.config/coldfall"; mkdir -p "$d" && cat > "$d/hub.json.cf-new" && mv "$d/hub.json.cf-new" "$d/hub.json""#], data)
+        guard put.status == 0 else { return ["Couldn't reach \(host) over ssh without a password, or couldn't write its hub.json."] }
+        var log = ["Gave \(host)'s hub this Mac's phone page (\(macURL))\(push ? ", with notifications on" : "")."]
+        _ = run(batch + [host, "systemctl --user restart coldfall-hub 2>/dev/null || true"], nil)
+        let got = run(batch + [host, #"sleep 2; t=$(cat "$HOME/.config/coldfall/inbox-token" 2>/dev/null); ip=$(tailscale ip -4 2>/dev/null | head -n 1); printf '%s %s' "$ip" "$t""#], nil)
+        let parts = String(decoding: got.out, as: UTF8.self).split(separator: " ").map(String.init)
+        guard got.status == 0, parts.count == 2, parts[1].count >= 32 else {
+            return log + ["The hub isn't running there yet: run scripts/hub-install.sh on \(host), then this again."]
+        }
+        log.append("On the phone, open this once (it signs the phone in), then Add to Home Screen:")
+        log.append("http://\(parts[0]):\(Inbox.defaultPort)/?t=\(parts[1])")
+        return log
+    }
+
     // MARK: - the transcript mirror
 
     /// Where a host's mirrored Claude projects live on this Mac.

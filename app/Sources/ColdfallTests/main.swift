@@ -2157,7 +2157,7 @@ do {
             let home = tmp + "/home"
             try? FileManager.default.createDirectory(atPath: home + "/.claude", withIntermediateDirectories: true)
             let fake = tmp + "/ssh"
-            try? "#!/bin/sh\nfor a; do last=\"$a\"; done\nHOME='\(home)' exec /bin/sh -c \"$last\"\n".write(toFile: fake, atomically: true, encoding: .utf8)
+            try? "#!/bin/sh\nfor a; do last=\"$a\"; done\nHOME='\(home)' PATH=/usr/bin:/bin exec /bin/sh -c \"$last\"\n".write(toFile: fake, atomically: true, encoding: .utf8)
             chmod(fake, 0o755)
             let realSSH = RemoteHelper.ssh
             RemoteHelper.ssh = fake
@@ -2176,6 +2176,18 @@ do {
             try? "{not json".write(toFile: home + "/.claude/settings.json", atomically: true, encoding: .utf8)
             check("remote helper: unreadable settings left alone", RemoteHelper.setup(host: "minipc").last?.hasPrefix("Left") == true)
             eq("remote helper: unreadable settings untouched", try? String(contentsOfFile: home + "/.claude/settings.json", encoding: .utf8), "{not json")
+            // Pointing the host's hub at this Mac: hub.json written owner-only, and the phone link back.
+            try? FileManager.default.createDirectory(atPath: home + "/bin", withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(atPath: home + "/.config/coldfall", withIntermediateDirectories: true)
+            try? String(repeating: "h", count: 40).write(toFile: home + "/.config/coldfall/inbox-token", atomically: true, encoding: .utf8)
+            let hub = RemoteHelper.hubSetup(host: "minipc", machine: "mini PC", macURL: "http://100.64.0.5:47100",
+                                            macToken: String(repeating: "m", count: 40), push: true)
+            let hj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: home + "/.config/coldfall/hub.json")))) as? [String: Any]
+            eq("remote helper: the hub gets the Mac's address", (hj?["mac"] as? [String: Any])?["url"] as? String, "http://100.64.0.5:47100")
+            eq("remote helper: and notifications", hj?["push"] as? Bool, true)
+            eq("remote helper: hub.json is owner-only",
+               (try? FileManager.default.attributesOfItem(atPath: home + "/.config/coldfall/hub.json"))?[.posixPermissions] as? Int, 0o600)
+            check("remote helper: without tailscale there, no link", hub.last?.contains("isn't running there yet") == true)
             // Following the host's signals: a line the hook writes arrives here.
             let p = Process()
             p.executableURL = URL(fileURLWithPath: fake)

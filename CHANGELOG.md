@@ -27,8 +27,10 @@ opens this file.
   Mac's own page with a proof only the Mac's key can make, so Face ID asked once counts for both. The list shows
   every desk with a small tag for its machine. With `"push": true` in its hub.json it notifies phones subscribed
   to it when any desk, either machine's, starts needing you or finishes; the chat view works for the mini PC's
-  desks from their transcripts there. Not yet: the Linux build itself (it needs Swift on the mini PC; swift-crypto
-  is added for Linux only) and a setup command.
+  desks from their transcripts there. Setup: `scripts/hub-install.sh` on the mini PC builds it and keeps it
+  running as a user service; `coldfall-cli remote hub <host> [--push]` on the Mac gives it the Mac's address and
+  key and prints the link to open once on the phone. Not yet tried on Linux itself (that needs Swift on the mini
+  PC; swift-crypto is added for Linux only).
 
 ## [0.3.71] - 2026-12-07
 

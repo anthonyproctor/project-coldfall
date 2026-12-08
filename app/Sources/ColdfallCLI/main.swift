@@ -215,13 +215,22 @@ case "remote":
     // `remote setup <host>`: install the done hook on a machine remote desks
     // run on, over ssh (see RemoteHelper). `remote status <host>`: whether
     // it answers, its signals log, and what's mirrored here.
-    guard args.count > 2 else { print("usage: coldfall-cli remote setup|status <host>"); exit(2) }
+    guard args.count > 2 else { print("usage: coldfall-cli remote setup|status|hub <host>"); exit(2) }
     let host = args[2]
     switch args[1] {
     case "setup":
         let lines = RemoteHelper.setup(host: host)
         lines.forEach { print($0) }
         exit(lines.last?.hasPrefix("Couldn't") == true || lines.last?.hasPrefix("Left") == true ? 1 : 0)
+    case "hub":
+        // `remote hub <host> [--push]`: point that machine's coldfall-hub at this Mac.
+        guard let ip = Inbox.tailscaleAddresses().first, let tok = Inbox.token() else {
+            print("This Mac has no Tailscale address, or no phone-page key, so the hub couldn't reach it."); exit(1)
+        }
+        let lines = RemoteHelper.hubSetup(host: host, machine: args.count > 3 && !args[3].hasPrefix("--") ? args[3] : "mini PC",
+                                          macURL: "http://\(ip):\(Inbox.defaultPort)", macToken: tok, push: args.contains("--push"))
+        lines.forEach { print($0) }
+        print("The Mac's phone page must be on (Settings, General) for its desks to show there.")
     case "status":
         let a = RemoteDesk.address(host)
         let r = RemoteHelper.run(RemoteHelper.batch + [host, #"f="$HOME/.local/share/coldfall/signals.log"; h="$HOME/.config/coldfall/done-hook.sh"; printf 'home=%s\nhook=%s\nsignals=%s\ntmux=%s\nrsync=%s\n' "$HOME" "$([ -x "$h" ] && echo yes || echo no)" "$([ -f "$f" ] && wc -l < "$f" | tr -d ' ' || echo none)" "$(command -v tmux >/dev/null && echo yes || echo no)" "$(command -v rsync >/dev/null && echo yes || echo no)""#], nil)
@@ -663,6 +672,7 @@ default:
       hooks [install|remove]  the hook that tells Coldfall when a desk is done
       edit-guard [on|off]  warn a desk before it edits a file another desk just changed
       remote setup|status <host>  set up a machine desks run on (host = "..."), or check it
+      remote hub <host> [name] [--push]  point that machine's coldfall-hub (the phone page there) at this Mac
       inventory <desk>   its MCP servers, hooks, skills and plugins, and what changed
       limits             remaining quota per vendor, stale entries dropped
       usage [--days N]   consumption by vendor and by desk (default: this week)
