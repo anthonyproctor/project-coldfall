@@ -89,7 +89,9 @@ case "menu":
                        askResume: d.runtime == "claude" && d.freshCommand() != nil ? !d.alwaysResume : nil,
                        reviewMessages: d.runtime == "shell" ? nil : UIState.load().reviewMessages.contains(d.name),
                        pinned: d.hidden ? nil : d.pinned,
-                       inWindow: d.hidden ? nil : UIState.load().deskWindows[d.name] != nil)
+                       inWindow: d.hidden ? nil : UIState.load().deskWindows[d.name] != nil,
+                       canPostTask: d.runtime != "shell" && d.host == nil,
+                       sourcingTask: Sourcing.load().taken.contains { $0.desk == d.name })
         .map { e -> [String: Any] in
             var o: [String: Any] = ["action": e.action.rawValue, "title": e.title]
             if let s = e.subtitle { o["subtitle"] = s }

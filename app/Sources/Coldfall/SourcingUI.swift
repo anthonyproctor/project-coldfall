@@ -157,14 +157,20 @@ extension Controller {
         typeWhenReady(desk: k.desk, Sourcing.prompt(t, branch: k.branch), tries: 30)
     }
 
-    /// Type into a desk once its agent has started and gone quiet, without
-    /// pressing Return: the person reads it and sends it.
+    /// Type into a desk once its agent is running and has gone quiet,
+    /// without pressing Return: the person reads it and sends it. Never into
+    /// a bare shell (an agent that didn't start): then it goes on the
+    /// clipboard, with a notice saying so.
     func typeWhenReady(desk: String, _ text: String, tries: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, let s = self.sessions[desk] else { return }
             let quiet = s.lastOutput.map { Date().timeIntervalSince($0) >= 3 } ?? false
-            if s.started, quiet { s.typeOnBehalf(Array(text.utf8)); return }
-            if tries > 0 { self.typeWhenReady(desk: desk, text, tries: tries - 1) }
+            if s.started, quiet, s.agentAlive() { s.typeOnBehalf(Array(text.utf8)); return }
+            if tries > 0 { self.typeWhenReady(desk: desk, text, tries: tries - 1); return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            self.notifier.notice(id: "sourcing.typed." + desk, title: "\(desk): the task is on the clipboard",
+                                 body: "Its agent didn't start in time to type it in. Paste it once it's running.")
         }
     }
 
