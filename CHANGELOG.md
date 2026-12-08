@@ -8,6 +8,25 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Edit files in the reader.** **Edit** on a reader tab turns it into a small code editor: what you paste goes in
+  exactly as copied, Return keeps the line's indentation (one step more after a `:` or an open bracket), Tab inserts
+  four spaces (or a tab, in a file indented with tabs), and lines don't wrap, so Python's indentation reads true.
+  The colours follow as you type. **⌘S** saves; **Done** goes back to reading. While you edit, the file isn't
+  refreshed under you, and if a desk changes it meanwhile, saving asks: Compare (the default), Keep Mine or Take
+  Theirs. Nothing is overwritten silently, and closing a tab or quitting with changes not saved asks first.
+  Files that aren't plain UTF-8 text, are over 1 MB or have very long lines aren't edited here.
+- **New File** (⌥⌘N, or the new-file button beside Explorer): a name like `orbit.py`, or `src/orbit.py`, in the
+  folder of the desk on screen, opened in the editor.
+- **Open in Editor** on a reader tab: the file in VS Code, Cursor, Zed, Sublime Text, BBEdit, Xcode or TextEdit,
+  whichever is installed first; never the file's default app, which for a `.py` file runs it.
+
+### Changed
+
+- Comments show in green italics and strings in orange, as VS Code shows them; Python's triple-quoted strings are
+  coloured too.
+
 ## [0.3.74] - 2026-12-08
 
 Claude sourcing: your own Claude on someone's project, over GitHub, with the owner's review

@@ -6025,6 +6025,39 @@ do {
     eq("sourcing: an older or empty file reads as nothing", try? JSONDecoder().decode(Sourcing.Config.self, from: Data("{}".utf8)), Sourcing.Config())
 }
 
+// MARK: - editing in the reader (ReaderEdit)
+do {
+    eq("edit: ordinary code can be edited", ReaderEdit.refusal(Data("print('hi')\n".utf8)), nil)
+    check("edit: binary can't", ReaderEdit.refusal(Data([0x41, 0, 0x42])) != nil)
+    check("edit: not UTF-8 can't (saving would change it)", ReaderEdit.refusal(Data([0x63, 0x61, 0x66, 0xE9])) != nil)
+    check("edit: too big can't", ReaderEdit.refusal(Data(repeating: 0x61, count: ReaderEdit.maxBytes + 1)) != nil)
+    check("edit: a minified line can't", ReaderEdit.refusal(Data(String(repeating: "x", count: ReaderEdit.maxLine + 1).utf8)) != nil)
+    eq("edit: a long file of short lines can", ReaderEdit.refusal(Data(String(repeating: "abc\n", count: 50_000).utf8)), nil)
+    let base = Data("a = 1\n".utf8)
+    eq("save: unchanged on disk, written", ReaderEdit.save(base: base, disk: base, mine: "a = 2\n"), .write(Data("a = 2\n".utf8)))
+    eq("save: a desk changed it meanwhile, asked", ReaderEdit.save(base: base, disk: Data("a = 3\n".utf8), mine: "a = 2\n"), .changedOnDisk)
+    eq("save: the disk already says the same, nothing to do", ReaderEdit.save(base: base, disk: Data("a = 2\n".utf8), mine: "a = 2\n"), .unchanged)
+    eq("save: deleted meanwhile, asked", ReaderEdit.save(base: base, disk: nil, mine: "a = 2\n"), .gone)
+    check("save: CRLF kept as typed", ReaderEdit.save(base: Data("a\r\n".utf8), disk: Data("a\r\n".utf8), mine: "b\r\n") == .write(Data("b\r\n".utf8)))
+    check("edit: dirty only when different", ReaderEdit.dirty(base: base, mine: "a = 2\n") && !ReaderEdit.dirty(base: base, mine: "a = 1\n"))
+    eq("open in editor: the first one installed", ReaderEdit.editor(installed: { $0 == "dev.zed.Zed" || $0 == "com.apple.TextEdit" })?.name, "Zed")
+    eq("open in editor: TextEdit at worst", ReaderEdit.editor(installed: { $0 == "com.apple.TextEdit" })?.name, "TextEdit")
+    check("open in editor: never Python Launcher", !ReaderEdit.editors.contains { $0.id.lowercased().contains("python") })
+    eq("indent: four spaces by default", ReaderEdit.indentUnit("x = 1\n"), "    ")
+    eq("indent: tabs in a file of tabs", ReaderEdit.indentUnit("def f():\n\treturn 1\n"), "\t")
+    eq("newline: keeps the indentation", ReaderEdit.newlineIndent(after: "    x = 1", unit: "    "), "    ")
+    eq("newline: one more after a colon", ReaderEdit.newlineIndent(after: "def orbit(r):", unit: "    "), "    ")
+    eq("newline: and after a nested one", ReaderEdit.newlineIndent(after: "    for p in planets:  # each one", unit: "    "), "        ")
+    eq("newline: a comment line ending in a colon isn't a block", ReaderEdit.newlineIndent(after: "    # note:", unit: "    "), "    ")
+    eq("newline: an open bracket", ReaderEdit.newlineIndent(after: "xs = [", unit: "    "), "    ")
+    eq("new file: a name in the folder", ReaderEdit.newFile("orbit.py", in: "/srv/demo", exists: { _ in false }).path, "/srv/demo/orbit.py")
+    eq("new file: a path inside it", ReaderEdit.newFile("src/orbit.py", in: "/srv/demo", exists: { _ in false }).path, "/srv/demo/src/orbit.py")
+    eq("new file: never over a file", ReaderEdit.newFile("orbit.py", in: "/srv/demo", exists: { _ in true }).path, nil)
+    eq("new file: never outside", ReaderEdit.newFile("../x.py", in: "/srv/demo", exists: { _ in false }).path, nil)
+    eq("new file: never absolute", ReaderEdit.newFile("/etc/x", in: "/srv/demo", exists: { _ in false }).path, nil)
+    eq("new file: needs a name", ReaderEdit.newFile("  ", in: "/srv/demo", exists: { _ in false }).path, nil)
+}
+
 // MARK: - the suite must not touch a real home directory
 //
 // Checked LAST, after every other test has run. A test that writes to the

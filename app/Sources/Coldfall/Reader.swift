@@ -2,7 +2,8 @@ import AppKit
 import ColdfallCore
 import PDFKit
 
-/// Read-only viewer with tabs.
+/// A viewer with tabs, and a small editor for changes by hand (Edit; see
+/// ReaderEdit in the core). Open in Editor hands a file to a real one.
 ///
 /// Two ways a file lands here. You click it in the tree, or an agent writes it
 /// and the workspace watcher opens it for you — which is the behaviour worth
@@ -28,7 +29,20 @@ final class ReaderView: NSView {
         var view: NSView
         var transient: Bool
         var watcher: DispatchSourceFileSystemObject?
+        /// Being edited: what the file held when editing started, and the editor.
+        var edit: Editing?
     }
+    final class Editing {
+        var base: Data
+        let tv: NSTextView
+        /// A desk (or anything) changed the file on disk since editing started.
+        var diskChanged = false
+        init(base: Data, tv: NSTextView) { self.base = base; self.tv = tv }
+        var dirty: Bool { ReaderEdit.dirty(base: base, mine: tv.string) }
+    }
+    /// Edit, Save, Done, Open in Editor: beside the pop-out button.
+    private let editBtn = NSButton(), saveBtn = NSButton(), doneBtn = NSButton(), openBtn = NSButton()
+    private let tools = NSStackView()
     private var tabs: [Tab] = []
     private var activeIndex: Int? = nil
     private let maxTransient = 4
@@ -64,7 +78,33 @@ final class ReaderView: NSView {
         popBtn.translatesAutoresizingMaskIntoConstraints = false
         updatePopButton()
 
-        addSubview(tabScroll); addSubview(popBtn); addSubview(titleBar); addSubview(container)
+        let specs: [(NSButton, String, String, String, Selector)] = [
+            (editBtn, "Edit", "pencil", "Edit this file here. ⌘S saves; Done goes back to reading.", #selector(editPressed)),
+            (saveBtn, "Save", "square.and.arrow.down", "Save (⌘S)", #selector(savePressed)),
+            (doneBtn, "Done", "checkmark", "Back to reading. Asks first if there are changes not saved.", #selector(donePressed)),
+            (openBtn, "Open in Editor", "chevron.left.forwardslash.chevron.right", "Open this file in your code editor", #selector(openInEditor)),
+        ]
+        for (b, title, sym, tip, sel) in specs {
+            b.title = title
+            b.image = NSImage(systemSymbolName: sym, accessibilityDescription: title)
+            b.imagePosition = b === openBtn ? .imageOnly : .imageLeading
+            b.bezelStyle = .inline
+            b.isBordered = false
+            b.font = .systemFont(ofSize: 11.5)
+            b.contentTintColor = Theme.ui.dimText
+            b.toolTip = tip
+            b.target = self
+            b.action = sel
+        }
+        saveBtn.keyEquivalent = "s"
+        saveBtn.keyEquivalentModifierMask = [.command]
+        tools.setViews([editBtn, saveBtn, doneBtn, openBtn], in: .leading)
+        tools.orientation = .horizontal
+        tools.spacing = 6
+        tools.translatesAutoresizingMaskIntoConstraints = false
+        tools.setHuggingPriority(.required, for: .horizontal)
+
+        addSubview(tabScroll); addSubview(tools); addSubview(popBtn); addSubview(titleBar); addSubview(container)
         NSLayoutConstraint.activate([
             popBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             popBtn.centerYAnchor.constraint(equalTo: tabScroll.centerYAnchor),
@@ -72,7 +112,9 @@ final class ReaderView: NSView {
             popBtn.heightAnchor.constraint(equalToConstant: 20),
             tabScroll.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             tabScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            tabScroll.trailingAnchor.constraint(equalTo: popBtn.leadingAnchor, constant: -4),
+            tools.trailingAnchor.constraint(equalTo: popBtn.leadingAnchor, constant: -4),
+            tools.centerYAnchor.constraint(equalTo: tabScroll.centerYAnchor),
+            tabScroll.trailingAnchor.constraint(equalTo: tools.leadingAnchor, constant: -4),
             tabScroll.heightAnchor.constraint(equalToConstant: 30),
             titleBar.topAnchor.constraint(equalTo: tabScroll.bottomAnchor, constant: 2),
             titleBar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
@@ -83,6 +125,7 @@ final class ReaderView: NSView {
             container.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         showPlaceholder()
+        updateTools()
     }
     required init?(coder: NSCoder) { fatalError() }
     convenience init() { self.init(frame: .zero) }
@@ -137,7 +180,7 @@ final class ReaderView: NSView {
 
         if transient {
             // Keep the flood bounded: recycle the oldest transient tab.
-            let transients = tabs.enumerated().filter { $0.element.transient }
+            let transients = tabs.enumerated().filter { $0.element.transient && $0.element.edit == nil }
             if transients.count >= maxTransient, let oldest = transients.first {
                 close(at: oldest.offset, rebuild: false)
             }
@@ -161,15 +204,18 @@ final class ReaderView: NSView {
             v.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             v.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
-        titleBar.stringValue = (tabs[i].url.path as NSString).abbreviatingWithTildeInPath
+        updateTitle()
         rebuildTabs()
+        updateTools()
+        if let e = tabs[i].edit { window?.makeFirstResponder(e.tv) }
     }
 
     private func close(at i: Int, rebuild: Bool = true) {
         guard tabs.indices.contains(i) else { return }
+        if let e = tabs[i].edit, e.dirty, !askToSave(i) { return }
         tabs[i].watcher?.cancel()
         tabs.remove(at: i)
-        if tabs.isEmpty { activeIndex = nil; showPlaceholder(); if rebuild { rebuildTabs() }; return }
+        if tabs.isEmpty { activeIndex = nil; showPlaceholder(); if rebuild { rebuildTabs() }; updateTools(); return }
         select(min(i, tabs.count - 1))
     }
 
@@ -206,7 +252,8 @@ final class ReaderView: NSView {
         box.layer?.borderWidth = active ? 1 : 0
         box.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.55).cgColor
 
-        let label = NSButton(title: t.url.lastPathComponent, target: self, action: #selector(tabClicked(_:)))
+        // A dot before the name while it has changes not saved.
+        let label = NSButton(title: (t.edit?.dirty == true ? "● " : "") + t.url.lastPathComponent, target: self, action: #selector(tabClicked(_:)))
         label.tag = i
         label.bezelStyle = .inline
         label.isBordered = false
@@ -359,6 +406,16 @@ final class ReaderView: NSView {
 
     private func refresh(_ url: URL) {
         guard let i = tabs.firstIndex(where: { $0.url == url }) else { return }
+        // Being edited: never rebuilt under you. A change on disk is noted
+        // (not our own save, which leaves it matching), and saving will ask.
+        if let e = tabs[i].edit {
+            tabs[i].watcher?.cancel()
+            tabs[i].watcher = watch(url)
+            let disk = try? Data(contentsOf: url)
+            e.diskChanged = disk != e.base
+            if activeIndex == i { updateTitle() }
+            return
+        }
         // A rendered page reloads itself in place, keeping the reader's
         // scroll position — rebuilding the view would flicker and jump to top.
         if let md = tabs[i].view as? MarkdownView,
@@ -380,6 +437,300 @@ final class ReaderView: NSView {
             if let o = offset, let sv = tabs[i].view as? NSScrollView {
                 sv.contentView.scroll(to: o); sv.reflectScrolledClipView(sv.contentView)
             }
+        }
+    }
+
+    // MARK: - editing (see ReaderEdit)
+
+    private var active: Tab? { activeIndex.flatMap { tabs.indices.contains($0) ? tabs[$0] : nil } }
+
+    private func updateTitle() {
+        guard let t = active else { titleBar.stringValue = ""; return }
+        let path = (t.url.path as NSString).abbreviatingWithTildeInPath
+        guard let e = t.edit else { titleBar.stringValue = path; titleBar.textColor = .secondaryLabelColor; return }
+        titleBar.stringValue = "Editing " + path + (e.diskChanged ? "  ·  changed on disk since you started" : "")
+        titleBar.textColor = e.diskChanged ? .systemOrange : .secondaryLabelColor
+    }
+
+    private func updateTools() {
+        let t = active
+        let media = t.map { ["pdf", "png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp", "svg"].contains($0.url.pathExtension.lowercased()) } ?? true
+        let editing = t?.edit != nil
+        editBtn.isHidden = t == nil || media || editing
+        saveBtn.isHidden = !editing
+        doneBtn.isHidden = !editing
+        openBtn.isHidden = t == nil
+        saveBtn.isEnabled = t?.edit?.dirty ?? false
+        saveBtn.contentTintColor = saveBtn.isEnabled ? .controlAccentColor : Theme.ui.dimText
+    }
+
+    /// Any tab with changes not saved.
+    var hasUnsavedEdits: Bool { tabs.contains { $0.edit?.dirty == true } }
+
+    /// Before quitting: each tab with changes not saved, asked about.
+    /// False if one was cancelled.
+    func settleEdits() -> Bool {
+        for i in tabs.indices where tabs[i].edit?.dirty == true {
+            select(i)
+            if !askToSave(i) { return false }
+        }
+        return true
+    }
+
+    /// `--reader-edit` (with --snapshot): the open tab in its editor, with a change.
+    func editForPicture() {
+        editPressed()
+        if let i = activeIndex, let e = tabs[i].edit { e.tv.insertText("# edited here\n", replacementRange: NSRange(location: 0, length: 0)); rebuildTabs(); updateTools() }
+    }
+
+    /// A new file, made empty a moment ago: open it to write in.
+    func openForEditing(_ url: URL) {
+        open(url)
+        if let i = activeIndex, tabs[i].url == url, tabs[i].edit == nil { editPressed() }
+    }
+
+    @objc private func editPressed() {
+        guard let i = activeIndex else { return }
+        let url = tabs[i].url
+        guard let data = try? Data(contentsOf: url) else { NSSound.beep(); return }
+        if let why = ReaderEdit.refusal(data) {
+            let a = NSAlert()
+            a.messageText = "Can't edit \(url.lastPathComponent) here"
+            a.informativeText = why + " Open it in your code editor instead."
+            a.addButton(withTitle: "Open in Editor"); a.addButton(withTitle: "Cancel")
+            if a.runModal() == .alertFirstButtonReturn { openInEditor() }
+            return
+        }
+        let text = String(decoding: data, as: UTF8.self)
+        let tv = NSTextView()
+        tv.isEditable = true
+        tv.isRichText = false
+        tv.allowsUndo = true
+        tv.usesFindBar = true
+        tv.isIncrementalSearchingEnabled = true
+        // Code, not prose: nothing rewrites what you type.
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticTextReplacementEnabled = false
+        tv.isAutomaticSpellingCorrectionEnabled = false
+        tv.isContinuousSpellCheckingEnabled = false
+        tv.isAutomaticLinkDetectionEnabled = false
+        tv.smartInsertDeleteEnabled = false
+        tv.drawsBackground = false
+        let f = Theme.current().font.withSize(13)
+        tv.font = f
+        tv.textColor = Theme.ui.text
+        tv.insertionPointColor = .controlAccentColor
+        tv.textContainerInset = NSSize(width: 18, height: 14)
+        let para = NSMutableParagraphStyle(); para.lineSpacing = 3
+        tv.defaultParagraphStyle = para
+        tv.typingAttributes = [.font: f, .foregroundColor: Theme.ui.text, .paragraphStyle: para]
+        tv.string = text
+        if let hl = Highlight.attributed(text, ext: url.pathExtension.lowercased(), font: f) {
+            tv.textStorage?.setAttributedString(hl)
+        }
+        // No wrapping while editing: a wrapped line starts at the left edge
+        // and reads as wrong indentation, which matters in Python.
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = true
+        tv.autoresizingMask = [.width]
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.delegate = self
+        let scroll = NSScrollView()
+        scroll.documentView = tv
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        // Where you were reading is where you start editing.
+        let offset = (tabs[i].view as? NSScrollView)?.contentView.bounds.origin
+        tabs[i].view = scroll
+        tabs[i].transient = false
+        tabs[i].edit = Editing(base: data, tv: tv)
+        select(i)
+        if let o = offset { scroll.contentView.scroll(to: o); scroll.reflectScrolledClipView(scroll.contentView) }
+        tv.setSelectedRange(NSRange(location: 0, length: 0))
+    }
+
+    @objc private func savePressed() {
+        guard let i = activeIndex, tabs[i].edit != nil else { return }
+        _ = save(i)
+    }
+
+    /// Save tab `i`. False if it wasn't saved (cancelled or failed).
+    private func save(_ i: Int) -> Bool {
+        guard let e = tabs[i].edit else { return true }
+        let url = tabs[i].url
+        let disk = try? Data(contentsOf: url)
+        switch ReaderEdit.save(base: e.base, disk: disk, mine: e.tv.string) {
+        case .unchanged:
+            e.base = disk ?? e.base; e.diskChanged = false
+        case .write(let bytes):
+            guard write(bytes, to: url) else { return false }
+            e.base = bytes; e.diskChanged = false
+        case .gone, .changedOnDisk:
+            let gone = disk == nil
+            let a = NSAlert()
+            a.messageText = gone ? "\(url.lastPathComponent) was deleted while you edited it"
+                                 : "\(url.lastPathComponent) changed on disk while you edited it"
+            a.informativeText = gone ? "Save puts your version back."
+                : "A desk (or something else) wrote to it since you started. Keep Mine replaces their change with yours; "
+                + "Take Theirs drops your changes and shows the file as it is now."
+            // Compare first, so Return looks before anything is replaced.
+            if gone { a.addButton(withTitle: "Save") }
+            else { a.addButton(withTitle: "Compare…"); a.addButton(withTitle: "Keep Mine"); a.addButton(withTitle: "Take Theirs") }
+            a.addButton(withTitle: "Cancel")
+            let r = a.runModal()
+            let keepMine = gone ? r == .alertFirstButtonReturn : r == .alertSecondButtonReturn
+            if !gone, r == .alertFirstButtonReturn, let disk {
+                compare(theirs: disk, mine: e.tv.string, name: url.lastPathComponent)
+                return save(i)
+            } else if keepMine {
+                let bytes = Data(e.tv.string.utf8)
+                guard write(bytes, to: url) else { return false }
+                e.base = bytes; e.diskChanged = false
+            } else if !gone, r == .alertThirdButtonReturn, let disk {
+                e.base = disk; e.diskChanged = false
+                e.tv.string = String(decoding: disk, as: UTF8.self)
+                if let hl = Highlight.attributed(e.tv.string, ext: url.pathExtension.lowercased(), font: e.tv.font ?? .systemFont(ofSize: 13)) {
+                    e.tv.textStorage?.setAttributedString(hl)
+                }
+            } else {
+                return false
+            }
+        }
+        updateTitle(); rebuildTabs(); updateTools()
+        return true
+    }
+
+    private func write(_ bytes: Data, to url: URL) -> Bool {
+        do { try bytes.write(to: url, options: .atomic); return true } catch {
+            let a = NSAlert(); a.messageText = "Couldn't save \(url.lastPathComponent)"
+            a.informativeText = error.localizedDescription; a.runModal()
+            return false
+        }
+    }
+
+    /// What changed between their version on disk and yours, as diff shows it.
+    private func compare(theirs: Data, mine: String, name: String) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("coldfall-compare-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("on disk"), b = dir.appendingPathComponent("yours")
+        try? theirs.write(to: a); try? Data(mine.utf8).write(to: b)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/diff")
+        p.arguments = ["-u", "--label", "\(name) on disk", "--label", "\(name) yours", a.path, b.path]
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        try? p.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile().prefix(200_000), as: UTF8.self)
+        p.waitUntilExit()
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 640, height: 380))
+        tv.isEditable = false
+        tv.font = Theme.current().font.withSize(11.5)
+        tv.string = text.isEmpty ? "No difference." : text
+        let sv = NSScrollView(frame: tv.frame)
+        sv.documentView = tv; sv.hasVerticalScroller = true; sv.hasHorizontalScroller = true
+        let al = NSAlert()
+        al.messageText = "\(name): on disk (−) and yours (+)"
+        al.accessoryView = sv
+        // Return closes it: the text can be selected but never takes the keys first.
+        al.window.initialFirstResponder = al.buttons.first
+        al.runModal()
+    }
+
+    @objc private func donePressed() {
+        guard let i = activeIndex else { return }
+        if tabs[i].edit?.dirty == true, !askToSave(i) { return }
+        endEditing(i)
+    }
+
+    /// Back to reading: the view rebuilt from the file as it is now.
+    private func endEditing(_ i: Int) {
+        guard tabs.indices.contains(i), tabs[i].edit != nil else { return }
+        tabs[i].edit = nil
+        if let v = buildView(for: tabs[i].url) { tabs[i].view = v }
+        if activeIndex == i { select(i) } else { rebuildTabs() }
+    }
+
+    /// Changes not saved in tab `i`: Save, Don't Save or Cancel. True to go on.
+    private func askToSave(_ i: Int) -> Bool {
+        let a = NSAlert()
+        a.messageText = "Save your changes to \(tabs[i].url.lastPathComponent)?"
+        a.informativeText = "If you don't, they're lost."
+        a.addButton(withTitle: "Save"); a.addButton(withTitle: "Don't Save"); a.addButton(withTitle: "Cancel")
+        switch a.runModal() {
+        case .alertFirstButtonReturn: return save(i)
+        case .alertSecondButtonReturn:
+            if let e = tabs[i].edit { e.tv.string = String(decoding: e.base, as: UTF8.self) }
+            return true
+        default: return false
+        }
+    }
+
+    /// Open in Editor: VS Code, Cursor, Zed and the like, never the file's
+    /// default app (for a .py file, Python Launcher, which runs it).
+    @objc private func openInEditor() {
+        guard let t = active else { return }
+        let ws = NSWorkspace.shared
+        guard let ed = ReaderEdit.editor(installed: { ws.urlForApplication(withBundleIdentifier: $0) != nil }),
+              let app = ws.urlForApplication(withBundleIdentifier: ed.id) else { NSSound.beep(); return }
+        if t.edit?.dirty == true, let i = activeIndex {
+            let a = NSAlert()
+            a.messageText = "Save your changes first?"
+            a.informativeText = "\(ed.name) opens the file as it is on disk."
+            a.addButton(withTitle: "Save and Open"); a.addButton(withTitle: "Open Without Saving"); a.addButton(withTitle: "Cancel")
+            let r = a.runModal()
+            if r == .alertThirdButtonReturn { return }
+            if r == .alertFirstButtonReturn, !save(i) { return }
+        }
+        ws.open([t.url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+extension ReaderView: NSTextViewDelegate {
+    /// Typing: the dot on the tab and the Save button follow whether there
+    /// are changes, checked a moment after the last key rather than on every one.
+    func textDidChange(_ n: Notification) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(editsChanged), object: nil)
+        perform(#selector(editsChanged), with: nil, afterDelay: 0.25)
+    }
+    @objc fileprivate func editsChanged() {
+        rebuildTabs(); updateTools()
+        // The colours follow what's typed: attributes only, never the text,
+        // so undo and the cursor are untouched.
+        guard let i = activeIndex, let e = tabs[i].edit, let storage = e.tv.textStorage,
+              storage.length < 300_000, let f = e.tv.font,
+              let hl = Highlight.attributed(e.tv.string, ext: tabs[i].url.pathExtension.lowercased(), font: f),
+              hl.length == storage.length else { return }
+        storage.beginEditing()
+        hl.enumerateAttributes(in: NSRange(location: 0, length: hl.length)) { attrs, r, _ in
+            storage.setAttributes(attrs, range: r)
+        }
+        storage.endEditing()
+        e.tv.typingAttributes = [.font: f, .foregroundColor: Theme.ui.text]
+    }
+
+    /// Return keeps the line's indentation (one step more after a `:` or an
+    /// open bracket); Tab inserts the file's own indent, four spaces unless it
+    /// uses tabs. What's pasted goes in exactly as copied.
+    func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
+        guard let i = activeIndex, tabs[i].edit?.tv === tv else { return false }
+        let ns = tv.string as NSString
+        let at = tv.selectedRange()
+        switch sel {
+        case #selector(NSResponder.insertNewline(_:)):
+            let lineStart = ns.lineRange(for: NSRange(location: at.location, length: 0)).location
+            let before = ns.substring(with: NSRange(location: lineStart, length: at.location - lineStart))
+            tv.insertText("\n" + ReaderEdit.newlineIndent(after: before, unit: ReaderEdit.indentUnit(tv.string)), replacementRange: at)
+            return true
+        case #selector(NSResponder.insertTab(_:)):
+            tv.insertText(ReaderEdit.indentUnit(tv.string), replacementRange: at)
+            return true
+        default:
+            return false
         }
     }
 }

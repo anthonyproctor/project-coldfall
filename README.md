@@ -92,7 +92,7 @@ An agent can say it has finished or needs you, through Coldfall's done hook (Cla
 
 **It says why it stopped.** Each start and exit of the app is one line in `~/.local/share/coldfall/exit.log`: a quit and what you answered, the last window closing, or a signal and which process sent it. An app that is told to stop leaves no crash report, so "it just disappeared" used to have no answer.
 
-**A folder tree and a reader, with tabs.** Agents write, you read. Files an agent touches **open themselves** — you cannot pre-open a file when you do not know which one it will edit. Those tabs are transient and render italic, like a preview tab, and recycle past four so a busy desk cannot bury you; clicking one pins it. Each tab watches its file and refreshes in place. PDFs, images and text, with shallow syntax highlighting. Read-only is what keeps the reader small — and why a PDF opens here at all.
+**A folder tree and a reader, with tabs.** Agents write, you read. Files an agent touches **open themselves** — you cannot pre-open a file when you do not know which one it will edit. Those tabs are transient and render italic, like a preview tab, and recycle past four so a busy desk cannot bury you; clicking one pins it. Each tab watches its file and refreshes in place. PDFs, images and text, with shallow syntax highlighting. The reader stays small: **Edit** on a tab is a plain code editor for changes by hand (⌘S saves, and a file a desk changed meanwhile is never overwritten without asking), and **Open in Editor** hands anything bigger to your code editor.
 
 **A meter that spans vendors.** The strip along the bottom shows how much of each vendor's plan you have left, side by side:
 

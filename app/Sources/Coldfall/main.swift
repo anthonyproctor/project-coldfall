@@ -251,6 +251,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
 
         tree.onOpen = { [weak self] url in self?.openReader(url) }
+        tree.onNewFile = { [weak self] in self?.newFileInDesk() }
         strip.onSearch = { [weak self] in self?.openPalette() }
         strip.onToggleRail = { [weak self] in self?.toggleRail() }
         strip.onToggleReader = { [weak self] in self?.toggleReader() }
@@ -635,6 +636,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             // `--open <file>`: that file in the reader.
             if let k = CommandLine.arguments.firstIndex(of: "--open"), k + 1 < CommandLine.arguments.count {
                 openReader(URL(fileURLWithPath: CommandLine.arguments[k + 1]))
+                // `--reader-edit`: that file in the reader's editor, with a change not saved.
+                if CommandLine.arguments.contains("--reader-edit") { reader.editForPicture() }
             }
             // `--palette <query>` also renders the quick-open box with that
             // query typed in, to <out>-palette.png.
@@ -1601,6 +1604,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         winItem.target = self
         winItem.toolTip = "The desk on screen in a window of its own, for another screen. From that window, back to the main one."
         deskMenu.addItem(winItem)
+        let newFileItem = NSMenuItem(title: "New File…", action: #selector(newFileInDesk), keyEquivalent: "n")
+        newFileItem.keyEquivalentModifierMask = [.command, .option]
+        newFileItem.target = self
+        newFileItem.toolTip = "A new file in the folder of the desk on screen, open in the reader to write in."
+        deskMenu.addItem(newFileItem)
         let followItem = NSMenuItem(title: "Follow a Project for Claude Sourcing…", action: #selector(followForSourcing), keyEquivalent: "")
         followItem.target = self
         followItem.toolTip = "Tasks a project posts come to Needs You, to take on with your own Claude."
@@ -3106,6 +3114,39 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     }
 
     @objc func refreshTree() { tree.refresh() }
+
+    /// New File: named in the folder of the desk on screen (or a path inside
+    /// it), made empty, and opened in the reader's editor.
+    @objc func newFileInDesk() {
+        let name = visible?.desk.name ?? waitingName
+        guard let d = desks.first(where: { $0.name == name }), d.host == nil else { NSSound.beep(); return }
+        let folder = d.resolvedCwd
+        let a = NSAlert()
+        a.messageText = "New file in \((folder as NSString).abbreviatingWithTildeInPath)"
+        a.informativeText = "A name, like orbit.py, or a path inside the folder, like src/orbit.py."
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        f.placeholderString = "orbit.py"
+        a.accessoryView = f
+        a.window.initialFirstResponder = f
+        a.addButton(withTitle: "Create"); a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let r = ReaderEdit.newFile(f.stringValue, in: folder)
+        guard let path = r.path else {
+            let e = NSAlert(); e.messageText = "Couldn't make that file"; e.informativeText = r.problem ?? ""; e.runModal()
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try Data().write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        } catch {
+            let e = NSAlert(); e.messageText = "Couldn't make that file"; e.informativeText = error.localizedDescription; e.runModal()
+            return
+        }
+        tree.refresh()
+        // Shown wherever the reader is (its pane or its own window), then edited.
+        openReader(URL(fileURLWithPath: path))
+        reader.openForEditing(URL(fileURLWithPath: path))
+    }
     @objc func toggleHiddenFiles(_ item: NSMenuItem?) {
         ui.showHiddenFiles.toggle(); ui.save()
         FileNode.showHidden = ui.showHiddenFiles
@@ -5085,6 +5126,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func applicationWillTerminate(_ n: Notification) { quittingNow = true; remote.stop() }
 
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
+        // A file edited in the reader and not saved: asked about first.
+        if reader.hasUnsavedEdits, !SelfUpdate.relaunching {
+            if !reader.settleEdits() { ExitLog.note("quit cancelled: changes not saved in the reader"); return .terminateCancel }
+        }
         let held = desks.map(\.name).filter { n in
             guard let s = sessions[n], s.started, s.isHeld else { return false }
             return Holder.isHeld(desk: n)

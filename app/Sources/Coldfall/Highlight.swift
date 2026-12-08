@@ -66,10 +66,22 @@ enum Highlight {
                   NSColor.systemPurple)
         }
         paint("\\b\\d[\\d_]*(\\.\\d+)?\\b", NSColor.systemTeal)
-        paint("\"[^\"\\n]*\"|'[^'\\n]*'", NSColor.systemGreen)
-        if let c = lineComment(e) {
-            paint(NSRegularExpression.escapedPattern(for: c) + ".*$",
-                  NSColor.secondaryLabelColor, options: [.anchorsMatchLines])
+        // Strings orange and comments green in italics, as VS Code shows
+        // them: a comment has to stand out from code for someone writing
+        // many of them while learning (grey read as faded, not as a comment).
+        paint("\"[^\"\\n]*\"|'[^'\\n]*'", NSColor.systemOrange)
+        if e == "py" {
+            // Python's triple-quoted strings span lines; docstrings are mostly prose.
+            paint("\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''", NSColor.systemOrange)
+        }
+        if let c = lineComment(e),
+           let re = try? NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: c) + ".*$",
+                                             options: [.anchorsMatchLines]) {
+            let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+            re.enumerateMatches(in: text, range: all) { m, _, _ in
+                guard let r = m?.range else { return }
+                out.addAttributes([.foregroundColor: NSColor.systemGreen, .font: italic], range: r)
+            }
         }
         return out
     }

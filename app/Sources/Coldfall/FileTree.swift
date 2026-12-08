@@ -54,6 +54,9 @@ final class FileNode {
 
 final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onOpen: ((URL) -> Void)?
+    /// The + beside Explorer: a new file in this folder.
+    var onNewFile: (() -> Void)?
+    private let newBtn = NSButton()
     /// Last move, so cmd-z can put it back. One level is enough: the undo that
     /// matters is the one immediately after the drag you did not mean.
     private var lastMove: (from: URL, to: URL)?
@@ -86,6 +89,16 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
         // folder changes whenever you switch desks.
         let title = SectionTitle("Explorer")
         addSubview(title)
+        newBtn.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: "New File")
+        newBtn.imagePosition = .imageOnly
+        newBtn.isBordered = false
+        newBtn.bezelStyle = .inline
+        newBtn.contentTintColor = Theme.ui.dimText
+        newBtn.toolTip = "New File in this folder (⌥⌘N)"
+        newBtn.target = self
+        newBtn.action = #selector(newFilePressed)
+        newBtn.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(newBtn)
         rootLabel.translatesAutoresizingMaskIntoConstraints = false
         rootLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         rootLabel.textColor = Theme.ui.text
@@ -104,6 +117,8 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
         NSLayoutConstraint.activate([
             title.topAnchor.constraint(equalTo: topAnchor, constant: 10),
             title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            newBtn.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            newBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             rootLabel.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 6),
             rootLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             rootLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
@@ -117,6 +132,8 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     /// NSResponder.init() is inherited and does NOT route through init(frame:),
     /// so a bare FileTreeView() would skip all setup and render an empty pane.
     convenience init() { self.init(frame: .zero) }
+
+    @objc private func newFilePressed() { onNewFile?() }
 
     func setRoot(_ path: String) {
         root = FileNode(url: URL(fileURLWithPath: path))

@@ -138,6 +138,10 @@ every post asks first. Settings live in `sourcing.json` beside desks.toml. `--te
 snapshots the cards. Its tests take and send back against local bare repositories through a stand-in `gh`: never point a
 test at a real repository on GitHub, and never post, comment or merge from a test.
 
+The reader edits text files (see `ReaderEdit` in the core: what can be edited, what saving does when the file changed on
+disk, Return and Tab indentation, New File names, which editor Open in Editor picks, never a file's default app).
+`--open <file> --reader-edit` snapshots a file in the editor with a change not saved.
+
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
 
