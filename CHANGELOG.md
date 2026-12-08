@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.73] - 2026-12-08
+
+Cmd-click file and folder names, desks in their own windows, hidden files, new desks in the priority list
+
 ### Added
 
 - **A desk in its own window.** Right-click a desk or its tab, **Open in New Window** (or ⌘⇧O), and it moves
@@ -1685,7 +1689,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.72...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.73...HEAD
+[0.3.73]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.72...v0.3.73
 [0.3.72]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.71...v0.3.72
 [0.3.71]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.70...v0.3.71
 [0.3.70]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.69...v0.3.70
