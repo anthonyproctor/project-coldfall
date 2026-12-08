@@ -711,8 +711,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             }
             // `--meter-demo`: the usage meter with made-up numbers.
             if CommandLine.arguments.contains("--meter-demo") {
-                meter.showDemo(summary: "claude wk 72%→sat 11 am · 5h 18%     codex wk 12%→mon 8 pm     copilot 1.4M",
-                               hint: "claude 72% used, codex only 12% — send the next one to codex.")
+                meter.showDemo(summary: "claude wk 72%→sat 11 am · 5h 18%     codex wk 12%→mon 8 pm · 5h 2% (3h ago)     docs Opus·medium  ctx 14%  $12.40",
+                               hint: "claude: at this pace you run out Fri 7 pm, 14h before the week resets.")
             }
             // `--toggle-tree`: flip Tree on Top once after launch, the way cmd-T
             // does, without saving the setting.

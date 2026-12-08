@@ -38,6 +38,10 @@ Memory creep fixed; edit warnings and folder owners; review for desk-to-desk mes
 
 ### Fixed
 
+- The window can be made narrower again. The usage line at the bottom, the pace warning and the Mac's
+  memory refused to shorten, so a long week held the window at about 1600 points wide; they now end in
+  "…" (hover for the whole line).
+
 - **Coldfall's slow memory growth.** Every time a desk changed a file, the file tree under the desk list was
   reloaded whole, and each reload leaves AppKit's little disclosure buttons behind (one per folder row). A
   Coldfall running for a day held about 4,000 of them, with their gesture recognizers and observers. The tree

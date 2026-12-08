@@ -41,6 +41,7 @@ final class MeterBar: NSView {
     func setMac(_ line: String?, level: MacMemory.Level) {
         mac.isHidden = line == nil
         mac.stringValue = line ?? ""
+        mac.toolTip = (line.map { $0 + "\n\n" } ?? "") + "The Mac's memory. Click to see who is using it."
         mac.textColor = MemoryWindow.colour(level) ?? Theme.ui.dimText
         mac.font = .monospacedSystemFont(ofSize: 11, weight: level == .fine ? .regular : .semibold)
     }
@@ -81,7 +82,16 @@ final class MeterBar: NSView {
         mac.isHidden = true
         mac.toolTip = "The Mac's memory. Click to see who is using it."
         mac.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(macClicked)))
-        mac.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // Every line here gives way to the window: below 500, a window drag
+        // wins and the text ends in "…" (the whole of it is in the tooltip).
+        // They were at the default 750 and required, so a long week pinned
+        // the window at about 1600 points wide. The hint goes first, then the
+        // usage, then the Mac's memory.
+        for (f, p) in [(hint, 250), (summary, 260), (mac, 270)] as [(NSTextField, Float)] {
+            f.lineBreakMode = .byTruncatingTail
+            f.cell?.truncatesLastVisibleLine = true
+            f.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(p), for: .horizontal)
+        }
         let stack = NSStackView(views: [chips, summary, NSView(), hint, mac])
         stack.orientation = .horizontal
         stack.spacing = 14
@@ -132,6 +142,7 @@ final class MeterBar: NSView {
         demo = (s, h)
         summary.stringValue = s
         hint.stringValue = h
+        summary.toolTip = s; hint.toolTip = h
         hint.textColor = .labelColor
     }
 
@@ -182,6 +193,7 @@ final class MeterBar: NSView {
 
         if segs.isEmpty { segs = ["no usage recorded this week"] }
         summary.stringValue = segs.joined(separator: "     ")
+        summary.toolTip = segs.joined(separator: "\n")
 
         // The router: only speak when there is a real gap to act on.
         if let call = Self.routerCall(limits) {
@@ -199,6 +211,7 @@ final class MeterBar: NSView {
         } else {
             hint.stringValue = ""
         }
+        hint.toolTip = hint.stringValue.isEmpty ? nil : hint.stringValue
     }
 
     /// With real quota on both sides the router stops guessing from token share
