@@ -50,6 +50,13 @@ public struct TmuxDesks {
         return out
     }
 
+    /// The folder the desk's agent runs in (where its conversation is kept).
+    public func folder(_ desk: String) -> String? {
+        let r = run(["display-message", "-p", "-t", Self.pane(desk), "#{pane_current_path}"])
+        let f = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return r.status == 0 && f.hasPrefix("/") ? f : nil
+    }
+
     /// Type `text` into the desk and press Enter, as the phone's send does.
     @discardableResult
     public func send(_ desk: String, text: String) -> Bool {

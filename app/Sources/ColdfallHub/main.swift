@@ -29,6 +29,8 @@ struct Config {
     var bind: [String] = []
     var names: [String] = []
     var port = Int(Inbox.defaultPort)
+    /// Notifications to phones that subscribed here (off unless set).
+    var push = false
 
     static func load(_ path: String) -> Config {
         var c = Config()
@@ -44,6 +46,7 @@ struct Config {
         c.bind = j["bind"] as? [String] ?? []
         c.names = j["names"] as? [String] ?? []
         if let p = j["port"] as? Int { c.port = p }
+        c.push = j["push"] as? Bool ?? false
         return c
     }
 }
@@ -56,7 +59,8 @@ final class HubHost: InboxHost {
     private var lastSignal: [String: DoneSignal.Signal] = [:]
     private var screens: [String: (hash: Int, changed: Date)] = [:]
 
-    init(machine: String) { self.machine = machine }
+    let push: Bool
+    init(machine: String, push: Bool) { self.machine = machine; self.push = push }
 
     /// "blocked", "ready", "working" or "quiet", from the agent's own signal
     /// (the done hook, see RemoteHelper.setup) and whether its screen moved.
@@ -112,8 +116,12 @@ final class HubHost: InboxHost {
     }
 
     func inboxIcon(_ size: Int) -> Data? { nil }
-    func inboxPushOn() -> Bool { false }
-    func inboxPushTest(_ endpoint: String) -> String { "Notifications from the \(machine) aren't on yet." }
+    func inboxPushOn() -> Bool { push }
+    func inboxPushTest(_ endpoint: String) -> String {
+        guard push else { return "Notifications from the \(machine) are off: set \"push\": true in hub.json." }
+        DispatchQueue.main.async { pusher.send(.test, desk: nil, waiting: 0, only: endpoint) }
+        return "Sent a test notification."
+    }
     func inboxStop(_ name: String) -> (ok: Bool, message: String) {
         tmux.stop(name) ? (true, "Stopped \(name).") : (false, "\(name) isn't running.")
     }
@@ -121,7 +129,23 @@ final class HubHost: InboxHost {
     func inboxPhotoFolder(_ name: String) -> (folder: String?, message: String) {
         (nil, "Photos to desks on the \(machine) aren't supported yet.")
     }
-    func inboxChat(_ name: String, before: Int?) -> Inbox.ChatAnswer { .none("Showing \(name)'s screen.") }
+    /// The desk's conversation: the newest Claude transcript titled with its
+    /// name, in the folder its agent runs in (asked of tmux, kept a minute).
+    private let chat = Chat.Tail()
+    private var chatPaths: [String: (path: String?, at: Date)] = [:]
+    func inboxChat(_ name: String, before: Int?) -> Inbox.ChatAnswer {
+        if chatPaths[name].map({ Date().timeIntervalSince($0.at) > 60 }) ?? true {
+            let root = NSString(string: "~/.claude/projects").expandingTildeInPath
+            let path = tmux.folder(name).flatMap { cwd in
+                Resume.claudeSession(named: name, cwd: cwd, root: root)
+                    .map { (Resume.claudeProjectDir(for: cwd, root: root) as NSString).appendingPathComponent($0 + ".jsonl") }
+            }
+            chatPaths[name] = (path, Date())
+        }
+        guard let path = chatPaths[name]?.path else { return .none("\(name) has no conversation to show; here is its screen.") }
+        let v = before.map { chat.earlier(path, vendor: "claude", before: $0) } ?? chat.read(path, vendor: "claude")
+        return v.map { .chat($0) } ?? .none("\(name)'s conversation couldn't be read.")
+    }
     func inboxInterrupt(_ name: String) -> (ok: Bool, message: String) {
         tmux.press(name, keys: [27]) ? (true, "Asked \(name) to stop.") : (false, "\(name) isn't running.")
     }
@@ -173,7 +197,8 @@ final class MacLink {
 let configPath = (Limits.configDir as NSString).appendingPathComponent("hub.json")
 let config = Config.load(CommandLine.arguments.firstIndex(of: "--config").map { CommandLine.arguments[$0 + 1] } ?? configPath)
 guard let token = Inbox.token() else { print("coldfall-hub: couldn't make the page's key"); exit(1) }
-let host = HubHost(machine: config.machine)
+let host = HubHost(machine: config.machine, push: config.push)
+let pusher = PhonePush()
 let mac = config.macURL.flatMap { u in config.macToken.map { MacLink(base: u, token: $0, label: config.macLabel) } }
 
 /// This machine's Tailscale addresses, from `tailscale ip -4`.
@@ -231,4 +256,26 @@ for ip in bind + ["127.0.0.1"] {
 }
 guard !servers.isEmpty else { exit(1) }
 if let mac { print("coldfall-hub: adding the \(mac.label)'s desks from \(mac.base.absoluteString)") }
+
+// Notifications: every few seconds, every desk's activity (this machine's
+// and the Mac's); a desk that starts needing you, or finishes, tells the
+// phones that subscribed here. One round at a time.
+var alerts = HubAlerts()
+if config.push {
+    print("coldfall-hub: notifications on")
+    let tick = DispatchQueue(label: "coldfall.hub.alerts")
+    func round() {
+        gateLock.lock()
+        var now: [String: String] = [:]
+        for r in host.inboxRows() { now[r.name] = r.activity }
+        gateLock.unlock()
+        for d in mac?.list()?.desks ?? [] { if let n = d["name"] as? String, let a = d["activity"] as? String { now[n] = a } }
+        let waiting = now.values.filter { $0 == "blocked" }.count
+        for c in alerts.changes(now) {
+            DispatchQueue.main.async { pusher.send(c.kind, desk: c.desk, waiting: max(waiting, 1)) }
+        }
+        tick.asyncAfter(deadline: .now() + 4, execute: round)
+    }
+    tick.async(execute: round)
+}
 dispatchMain()

@@ -1,9 +1,10 @@
 import Foundation
-import ColdfallCore
 
 /// Delivers notifications to phones (see WebPush in the core, which decides
 /// what is sent and where it may go). The only thing here is the post itself.
-final class PhonePush {
+/// In the core so the mini PC's coldfall-hub sends the same way.
+public final class PhonePush {
+    public init() {}
     private let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 15
@@ -23,10 +24,10 @@ final class PhonePush {
 
     /// COLDFALL_PUSH_DEBUG=1 prints how each send went: the kind, whose
     /// service, and its answer. Never a desk or an address.
-    static let debug = ProcessInfo.processInfo.environment["COLDFALL_PUSH_DEBUG"] == "1"
+    public static let debug = ProcessInfo.processInfo.environment["COLDFALL_PUSH_DEBUG"] == "1"
 
     /// To every device that asked, or to one. Called on the main thread.
-    func send(_ kind: WebPush.Kind, desk: String?, waiting: Int, only endpoint: String? = nil) {
+    public func send(_ kind: WebPush.Kind, desk: String?, waiting: Int, only endpoint: String? = nil) {
         let devices = WebPush.devices().filter { endpoint == nil || $0.endpoint == endpoint }
         guard !devices.isEmpty, let key = WebPush.signingKey() else { return }
         for d in devices {

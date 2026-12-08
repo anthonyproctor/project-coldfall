@@ -2261,6 +2261,8 @@ do {
             eq("tmux desks: keys as bytes", calls.last, ["send-keys", "-t", "=cf-market:", "-H", "31", "1b"])
             t.stop("deals")
             eq("tmux desks: stop ends exactly that session", calls.last, ["kill-session", "-t", "=cf-deals"])
+            let at = TmuxDesks(run: { args in args.first == "display-message" ? (0, "/home/me/ws\n") : (1, "") })
+            eq("tmux desks: the agent's folder", at.folder("market"), "/home/me/ws")
             let none = TmuxDesks(run: { _ in (1, "") })
             eq("tmux desks: no tmux server, nothing running", none.running(), [])
         }
@@ -2278,6 +2280,17 @@ do {
             var row = Inbox.Row(name: "market", group: nil, runtime: "claude", running: true, activity: "quiet", lastOutput: nil)
             row.machine = "mini PC"
             eq("hub: a row says its machine", Inbox.json([row]).first?["machine"] as? String, "mini PC")
+        }
+
+        // When the hub notifies the phone (HubAlerts).
+        do {
+            var a = HubAlerts()
+            eq("hub alerts: the first look says nothing", a.changes(["market": "blocked", "deals": "working"]).count, 0)
+            eq("hub alerts: still blocked, nothing new", a.changes(["market": "blocked", "deals": "working"]).count, 0)
+            let c = a.changes(["market": "working", "deals": "ready"])
+            eq("hub alerts: working to done", c.map { "\($0.desk) \($0.kind.rawValue)" }, ["deals done"])
+            eq("hub alerts: starts needing you", a.changes(["market": "blocked", "deals": "ready"]).map { "\($0.desk) \($0.kind.rawValue)" }, ["market needs"])
+            eq("hub alerts: quiet to ready isn't done", a.changes(["market": "quiet", "deals": "quiet"]).count + a.changes(["market": "ready", "deals": "quiet"]).count, 0)
         }
 
         // Which folders the file tree reloads (TreeChange).

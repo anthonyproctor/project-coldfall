@@ -25,8 +25,10 @@ opens this file.
 - **`coldfall-hub`, the phone page on an always-on machine** (in progress). It serves the same page from the mini
   PC: that machine's desks from their tmux sessions, plus the Mac's desks while the Mac answers, passed on to the
   Mac's own page with a proof only the Mac's key can make, so Face ID asked once counts for both. The list shows
-  every desk with a small tag for its machine. Not yet: notifications from the hub, the chat view for the mini
-  PC's desks, and the Linux build (it needs Swift on the mini PC; swift-crypto is added for Linux only).
+  every desk with a small tag for its machine. With `"push": true` in its hub.json it notifies phones subscribed
+  to it when any desk, either machine's, starts needing you or finishes; the chat view works for the mini PC's
+  desks from their transcripts there. Not yet: the Linux build itself (it needs Swift on the mini PC; swift-crypto
+  is added for Linux only) and a setup command.
 
 ## [0.3.71] - 2026-12-07
 
