@@ -8,10 +8,6 @@ opens this file.
 
 ## [Unreleased]
 
-## [0.3.73] - 2026-12-08
-
-Cmd-click file and folder names, desks in their own windows, hidden files, new desks in the priority list
-
 ### Added
 
 - **Claude sourcing.** Like crowdsourcing, with each person's own Claude doing the work, and the owner deciding what
@@ -25,6 +21,13 @@ Cmd-click file and folder names, desks in their own windows, hidden files, new d
   showing to other followers. Following a project offers to watch it on GitHub too (`--watch` from the CLI), so new
   tasks reach you by GitHub's email and phone app while Coldfall is closed. Nobody needs an always-on machine: the
   tasks and proposals wait on GitHub, and Coldfall catches up when it next runs.
+
+## [0.3.73] - 2026-12-08
+
+Cmd-click file and folder names, desks in their own windows, hidden files, new desks in the priority list
+
+### Added
+
 - **A desk in its own window.** Right-click a desk or its tab, **Open in New Window** (or ⌘⇧O), and it moves
   to a window of its own, on your other screen if you have one, to watch beside another desk. It keeps running
   and reporting as before; its tab shows a small window mark and brings that window forward. Close the window
