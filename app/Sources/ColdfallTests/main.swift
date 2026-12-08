@@ -2265,7 +2265,7 @@ do {
             })
             eq("tmux desks: only Coldfall's sessions, by desk name", t.running(), ["deals", "market"])
             eq("tmux desks: the screen, without tmux's padding", t.screen("market", lines: 100), "line 1\n> \n")
-            eq("tmux desks: read with lines before it, exact session", calls.last, ["capture-pane", "-p", "-J", "-t", "=cf-market:", "-S", "-100"])
+            eq("tmux desks: read with lines before it, exact session", calls.last, ["capture-pane", "-pJ", "-t", "=cf-market:", "-S", "-100"])
             check("tmux desks: send", t.send("market", text: "Enter the total"))
             eq("tmux desks: typed literally", calls[calls.count - 2], ["send-keys", "-t", "=cf-market:", "-l", "--", "Enter the total"])
             eq("tmux desks: then Enter", calls.last, ["send-keys", "-t", "=cf-market:", "Enter"])

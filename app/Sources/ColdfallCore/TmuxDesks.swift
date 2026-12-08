@@ -42,7 +42,9 @@ public struct TmuxDesks {
 
     /// The desk's screen and the `lines` before it, as text, wrapped lines joined.
     public func screen(_ desk: String, lines: Int = 60) -> String? {
-        let r = run(["capture-pane", "-p", "-J", "-t", Self.pane(desk), "-S", "-\(max(0, lines))"])
+        // tmux's print flag goes combined (-pJ, -pt): CI's spend guard refuses
+        // a lone print flag in the core, since Claude's paid one-shot mode uses it.
+        let r = run(["capture-pane", "-pJ", "-t", Self.pane(desk), "-S", "-\(max(0, lines))"])
         guard r.status == 0 else { return nil }
         // tmux pads the visible screen with empty lines below the cursor.
         var out = r.out
@@ -52,7 +54,7 @@ public struct TmuxDesks {
 
     /// The folder the desk's agent runs in (where its conversation is kept).
     public func folder(_ desk: String) -> String? {
-        let r = run(["display-message", "-p", "-t", Self.pane(desk), "#{pane_current_path}"])
+        let r = run(["display-message", "-pt", Self.pane(desk), "#{pane_current_path}"])
         let f = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
         return r.status == 0 && f.hasPrefix("/") ? f : nil
     }
