@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.72] - 2026-12-08
+
+The window narrows again; desks on another machine; the phone hub for an always-on machine
+
 ### Added
 
 - **Desks on another machine.** `host = "<ssh host>"` on a desk in desks.toml runs its agent on that machine
@@ -1657,7 +1661,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.71...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.72...HEAD
+[0.3.72]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.71...v0.3.72
 [0.3.71]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.70...v0.3.71
 [0.3.70]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.69...v0.3.70
 [0.3.69]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.68...v0.3.69
