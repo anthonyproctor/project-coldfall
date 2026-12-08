@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.74] - 2026-12-08
+
+Claude sourcing: your own Claude on someone's project, over GitHub, with the owner's review
+
 ### Added
 
 - **Claude sourcing.** Like crowdsourcing, with each person's own Claude doing the work, and the owner deciding what
@@ -1703,7 +1707,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.73...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.74...HEAD
+[0.3.74]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.73...v0.3.74
 [0.3.73]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.72...v0.3.73
 [0.3.72]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.71...v0.3.72
 [0.3.71]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.70...v0.3.71
