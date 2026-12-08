@@ -103,6 +103,27 @@ final class ReaderView: NSView {
     /// Clicked in the tree: a permanent tab.
     func open(_ url: URL) { openTab(url, transient: false) }
 
+    /// ⌘-clicked in a desk's terminal: a permanent tab, at that line if one was given.
+    func open(_ url: URL, line: Int?) {
+        open(url)
+        guard let line, let i = activeIndex, tabs[i].url == url,
+              let tv = (tabs[i].view as? NSScrollView)?.documentView as? NSTextView else { return }
+        let text = tv.string as NSString
+        var start = 0, n = 1
+        while n < line {
+            let r = text.range(of: "\n", range: NSRange(location: start, length: text.length - start))
+            guard r.location != NSNotFound else { break }
+            start = r.location + 1; n += 1
+        }
+        let range = text.lineRange(for: NSRange(location: min(start, text.length), length: 0))
+        // After layout, or it scrolls a text view that has no size yet.
+        DispatchQueue.main.async {
+            tv.scrollRangeToVisible(range)
+            tv.setSelectedRange(range)
+            tv.showFindIndicator(for: range)
+        }
+    }
+
     /// Written by an agent: a transient tab, recycled once there are too many.
     func openFromAgent(_ url: URL) { openTab(url, transient: true) }
 

@@ -22,6 +22,9 @@ protocol PaneTerminal: AnyObject {
     var onNotice: ((String) -> Void)? { get set }
     /// The program set the terminal's title.
     var onTitle: ((String) -> Void)? { get set }
+    /// ⌘-click: the clicked screen line and column. True if it was taken
+    /// (a file name opened); false leaves the click to the terminal.
+    var onCommandClick: ((String, Int) -> Bool)? { get set }
     /// The program ended.
     var onExit: (() -> Void)? { get set }
     /// SwiftTerm reports exits and titles through its own delegate.
@@ -65,6 +68,7 @@ final class ClassicTerminal: PaneTerminal {
     var onInput: (([UInt8]) -> Void)? { get { term.onInput } set { term.onInput = newValue } }
     var onStatus: ((ProgramStatus.Report) -> Void)? { get { term.onStatus } set { term.onStatus = newValue } }
     var onNotice: ((String) -> Void)? { get { term.onNotice } set { term.onNotice = newValue } }
+    var onCommandClick: ((String, Int) -> Bool)? { get { term.onCommandClick } set { term.onCommandClick = newValue } }
     // SwiftTerm's delegate carries these two.
     var onTitle: ((String) -> Void)?
     var onExit: (() -> Void)?

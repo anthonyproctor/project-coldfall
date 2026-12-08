@@ -280,13 +280,21 @@ final class GhosttyTermView: NSView, NSTextInputClient {
     func viewportRows() -> [String] {
         read(GHOSTTY_POINT_VIEWPORT).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     }
+    /// One row of what is on screen, as shown: a long line wrapped onto
+    /// several rows is only this row's part, so a column counts within it.
+    func viewportRow(_ row: Int, columns: Int) -> String {
+        read(GHOSTTY_POINT_VIEWPORT,
+             from: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: 0, y: UInt32(row)),
+             to: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(max(0, columns - 1)), y: UInt32(row)))
+    }
     private func read(_ tag: ghostty_point_tag_e) -> String {
+        read(tag, from: ghostty_point_s(tag: tag, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
+             to: ghostty_point_s(tag: tag, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0))
+    }
+    private func read(_ tag: ghostty_point_tag_e, from a: ghostty_point_s, to b: ghostty_point_s) -> String {
         guard let s = surface else { return "" }
         var t = ghostty_text_s()
-        let sel = ghostty_selection_s(
-            top_left: ghostty_point_s(tag: tag, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
-            bottom_right: ghostty_point_s(tag: tag, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0),
-            rectangle: false)
+        let sel = ghostty_selection_s(top_left: a, bottom_right: b, rectangle: false)
         guard ghostty_surface_read_text(s, sel, &t), let p = t.text else { return "" }
         defer { ghostty_surface_free_text(s, &t) }
         return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(t.text_len)), as: UTF8.self)
@@ -521,8 +529,37 @@ final class GhosttyTermView: NSView, NSTextInputClient {
         ghostty_surface_mouse_pos(s, p.x, p.y, Self.mods(e.modifierFlags))
         _ = ghostty_surface_mouse_button(s, state, b, Self.mods(e.modifierFlags))
     }
-    override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, e) }
-    override func mouseUp(with e: NSEvent) { button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, e) }
+    /// ⌘-click on a line (see PaneTerminal.onCommandClick).
+    var onCommandClick: ((String, Int) -> Bool)?
+    private var tookClick = false
+    /// The screen cell under a click, from the surface's own cell size; the
+    /// padding left over is shared between the two sides.
+    private func cell(_ e: NSEvent) -> (row: Int, col: Int)? {
+        guard let s = surface else { return nil }
+        let z = ghostty_surface_size(s)
+        let scale = Double(window?.backingScaleFactor ?? 2)
+        guard z.columns > 0, z.rows > 0, z.cell_width_px > 0, z.cell_height_px > 0 else { return nil }
+        let p = point(e)
+        let padX = (Double(z.width_px) - Double(z.columns) * Double(z.cell_width_px)) / 2
+        let padY = (Double(z.height_px) - Double(z.rows) * Double(z.cell_height_px)) / 2
+        let col = Int((p.x * scale - padX) / Double(z.cell_width_px))
+        let row = Int((p.y * scale - padY) / Double(z.cell_height_px))
+        guard row >= 0, row < Int(z.rows), col >= 0, col < Int(z.columns) else { return nil }
+        return (row, col)
+    }
+    override func mouseDown(with e: NSEvent) {
+        window?.makeFirstResponder(self)
+        tookClick = false
+        if e.modifierFlags.contains(.command), let take = onCommandClick, let c = cell(e) {
+            let cols = surface.map { Int(ghostty_surface_size($0).columns) } ?? 0
+            if take(viewportRow(c.row, columns: cols), c.col) { tookClick = true; return }
+        }
+        button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, e)
+    }
+    override func mouseUp(with e: NSEvent) {
+        if tookClick { tookClick = false; return }
+        button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, e)
+    }
     override func rightMouseDown(with e: NSEvent) { button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, e) }
     override func rightMouseUp(with e: NSEvent) { button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, e) }
     override func otherMouseDown(with e: NSEvent) { button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_MIDDLE, e) }
@@ -577,6 +614,7 @@ final class GhosttyPaneTerminal: PaneTerminal {
     var onNotice: ((String) -> Void)?
     var onTitle: ((String) -> Void)?
     var onExit: (() -> Void)?
+    var onCommandClick: ((String, Int) -> Bool)? { get { gview.onCommandClick } set { gview.onCommandClick = newValue } }
     /// SwiftTerm's delegate has no meaning here; exits come through onExit.
     weak var exitDelegate: LocalProcessTerminalViewDelegate?
 

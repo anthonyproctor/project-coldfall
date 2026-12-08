@@ -14,6 +14,15 @@ The window narrows again; desks on another machine; the phone hub for an always-
 
 ### Added
 
+- **⌘-click a file name in a desk's terminal** to open it in the reader, as VS Code's terminal does:
+  `main.py` from `ls`, `src/app.py:42` from a traceback or compiler (it opens at line 42), `~/notes/todo.md`.
+  Names are looked up in the shell's own folder (after a `cd`), then the desk's. Only files that exist
+  count; anything else is left to the terminal. Works in both terminal engines.
+- **Show Hidden Files** (⌘⇧., Finder's key; Desk menu): the explorer lists `.venv`, `.gitignore`,
+  `.python-version` and the like, a little dimmer. `.git` is listed but doesn't open, and `.DS_Store` never shows.
+- **New desks show in the priority list.** That list shows running desks only, so a desk just added to
+  desks.toml was nowhere until it ran. A desk that has never started now sits under **New** until it does.
+
 - **Desks on another machine.** `host = "<ssh host>"` on a desk in desks.toml runs its agent on that machine
   (an always-on mini PC at home, say): Coldfall connects with ssh and keeps the agent in tmux there, so closing
   the desk, quitting Coldfall or closing the laptop only drops the connection, and opening it again from

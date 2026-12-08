@@ -2333,6 +2333,27 @@ do {
                 u.startedDesks = ["a"]
                 eq("new desks: once kept, the list itself", u.startedSoFar, ["a"])
             }
+            do {
+                // ⌘-click file names (FileLink).
+                let ls = "README.md  main.py  src  tests"
+                eq("link: the name under the click", FileLink.token(in: ls, at: 13), "main.py")
+                eq("link: a space is nothing", FileLink.token(in: ls, at: 10), nil)
+                eq("link: quotes and a full stop come off", FileLink.token(in: #"see "src/app.py"."#, at: 8), "src/app.py")
+                eq("link: a traceback's line", FileLink.token(in: "  at src/app.py:42:7", at: 6), "src/app.py:42:7")
+                eq("link: file and line", FileLink.split("src/app.py:42:7").line, 42)
+                eq("link: file alone", FileLink.split("src/app.py:42:7").path, "src/app.py")
+                eq("link: no number, no line", FileLink.split("notes.md").line, nil)
+                let files: Set<String> = ["/srv/demo/main.py", "/srv/demo/src/app.py", "/home/x/notes/todo.md"]
+                let has: (String) -> Bool = { files.contains($0) }
+                eq("link: found in the desk's folder", FileLink.resolve("main.py", in: ["/srv/demo"], home: "/home/x", isFile: has),
+                   FileLink.Target(path: "/srv/demo/main.py", line: nil))
+                eq("link: the shell's folder first, then the desk's", FileLink.resolve("app.py:9", in: ["/srv/demo/src", "/srv/demo"], home: "/home/x", isFile: has),
+                   FileLink.Target(path: "/srv/demo/src/app.py", line: 9))
+                eq("link: git's b/ prefix", FileLink.resolve("b/src/app.py", in: ["/srv/demo"], home: "/home/x", isFile: has)?.path, "/srv/demo/src/app.py")
+                eq("link: home", FileLink.resolve("~/notes/todo.md", in: [], home: "/home/x", isFile: has)?.path, "/home/x/notes/todo.md")
+                eq("link: a folder or a missing name is not a link", FileLink.resolve("src", in: ["/srv/demo"], home: "/home/x", isFile: has), nil)
+                eq("link: dot-dot stays tidy", FileLink.resolve("../main.py", in: ["/srv/demo/src"], home: "/home/x", isFile: has)?.path, "/srv/demo/main.py")
+            }
         }
 
         // What the reader shows of a file (ReaderText).

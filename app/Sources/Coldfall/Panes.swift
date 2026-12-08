@@ -34,6 +34,38 @@ final class DeskTerminalView: LocalProcessTerminalView {
     var onStatus: ((ProgramStatus.Report) -> Void)?
     /// A plain terminal notification (OSC 9, 99, 777), as its message.
     var onNotice: ((String) -> Void)?
+    /// ⌘-click on a line (see PaneTerminal.onCommandClick).
+    var onCommandClick: ((String, Int) -> Bool)?
+    /// A ⌘-click that opened a file: its mouse-up is ours too.
+    private var tookClick = false
+
+    /// The screen cell under a point: row from the top of what is shown, and column.
+    private func cell(at p: NSPoint) -> (row: Int, col: Int)? {
+        let t = getTerminal()
+        guard t.rows > 0, t.cols > 0 else { return nil }
+        let h = getOptimalFrameSize().height / CGFloat(t.rows)
+        let w = ("M" as NSString).size(withAttributes: [.font: font]).width
+        guard h > 0, w > 0 else { return nil }
+        let row = Int((bounds.height - p.y) / h), col = Int(p.x / w)
+        guard row >= 0, row < t.rows, col >= 0, col < t.cols else { return nil }
+        return (row, col)
+    }
+
+    override func mouseDown(with e: NSEvent) {
+        tookClick = false
+        if e.modifierFlags.contains(.command), let take = onCommandClick,
+           let c = cell(at: convert(e.locationInWindow, from: nil)),
+           let line = getTerminal().getLine(row: c.row)?.translateToString(trimRight: true),
+           take(line, c.col) {
+            tookClick = true
+            return
+        }
+        super.mouseDown(with: e)
+    }
+    override func mouseUp(with e: NSEvent) {
+        if tookClick { tookClick = false; return }
+        super.mouseUp(with: e)
+    }
 
     /// How far back a desk's screen goes. SwiftTerm keeps 500 lines unless
     /// told otherwise, which is a few screens of an agent's answer: too little
@@ -1061,7 +1093,19 @@ final class DeskSession {
         p.terminal.onOutput = { [weak self] in self?.noteOutput() }
         p.terminal.onInput = { [weak self, weak t = p.terminal] b in self?.noteInput(b, from: t) }
         p.terminal.onExit = { [weak t = p.terminal] in if let v = t?.view { DeskSession.onPaneExit?(v) } }
+        // ⌘-click a file name the desk printed: it opens in the reader. Names
+        // are looked up in the shell's own folder (after a cd), then the desk's.
+        p.terminal.onCommandClick = { [weak self, weak t = p.terminal] line, col in
+            guard let self, self.desk.host == nil,
+                  let token = FileLink.token(in: line, at: col) else { return false }
+            let dirs = [t?.shellPid.flatMap(FileLink.cwd(of:)), self.desk.resolvedCwd].compactMap { $0 }
+            guard let target = FileLink.resolve(token, in: dirs, home: NSHomeDirectory()) else { return false }
+            DeskSession.onOpenFile?(target)
+            return true
+        }
     }
+    /// A file ⌘-clicked in a desk's terminal, for the reader.
+    static var onOpenFile: ((FileLink.Target) -> Void)?
 
     private func rebuild() {
         for v in container.arrangedSubviews { container.removeArrangedSubview(v); v.removeFromSuperview() }

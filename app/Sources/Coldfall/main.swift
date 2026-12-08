@@ -270,6 +270,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         sidebar.onBesideDesk = { [weak self] i in self?.openBeside(i) }
         DeskSession.onPaneExit = { [weak self] v in self?.paneExited(v) }
+        DeskSession.onOpenFile = { [weak self] t in self?.openReader(URL(fileURLWithPath: t.path), line: t.line) }
         tabs.onPromptHelper = { [weak self] in self?.openPromptHelper() }
         tabs.onSelect = { [weak self] n in
             guard let self, let i = self.deskIndex(n) else { return }
@@ -4730,8 +4731,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         DispatchQueue.main.async { self.dockReader(show: false) }
     }
 
-    func openReader(_ url: URL) {
-        reader.open(url)
+    func openReader(_ url: URL, line: Int? = nil) {
+        reader.open(url, line: line)
         if reader.poppedOut {
             ensureReaderWindow()
             readerWindow?.makeKeyAndOrderFront(nil)
