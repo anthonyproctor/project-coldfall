@@ -21,6 +21,11 @@ final class SidebarView: NSView {
     var onWindowDesk: ((Int) -> Void)?
     /// Desks in windows of their own.
     var windowed: Set<String> = []
+    /// Claude sourcing: post a task from a desk, send a taken one back.
+    var onPostTaskDesk: ((Int) -> Void)?
+    var onSendTaskDesk: ((Int) -> Void)?
+    /// Desks working on a task taken for Claude sourcing.
+    var sourcingDesks: Set<String> = []
     /// Desks put off in the waiting queue, and when (see NeedsYou.queue).
     var deferred: [String: Date] = [:]
     /// The Desks section by priority: every running desk, across groups,
@@ -539,6 +544,8 @@ final class SidebarView: NSView {
                     r.onBeside = { [weak self] in self?.onBesideDesk?(i) }
                     r.onWindow = { [weak self] in self?.onWindowDesk?(i) }
                     r.inWindow = windowed.contains(d.name)
+                    if sourcingDesks.contains(d.name) { r.onSendTask = { [weak self] in self?.onSendTaskDesk?(i) } }
+                    else if d.runtime != "shell", d.host == nil { r.onPostTask = { [weak self] in self?.onPostTaskDesk?(i) } }
                 }
                 if !d.hidden {
                     if d.pinned { r.onUnpin = { [weak self] in self?.onPinDesk?(i, false) } }

@@ -89,7 +89,9 @@ case "menu":
                        askResume: d.runtime == "claude" && d.freshCommand() != nil ? !d.alwaysResume : nil,
                        reviewMessages: d.runtime == "shell" ? nil : UIState.load().reviewMessages.contains(d.name),
                        pinned: d.hidden ? nil : d.pinned,
-                       inWindow: d.hidden ? nil : UIState.load().deskWindows[d.name] != nil)
+                       inWindow: d.hidden ? nil : UIState.load().deskWindows[d.name] != nil,
+                       canPostTask: d.runtime != "shell" && d.host == nil,
+                       sourcingTask: Sourcing.load().taken.contains { $0.desk == d.name })
         .map { e -> [String: Any] in
             var o: [String: Any] = ["action": e.action.rawValue, "title": e.title]
             if let s = e.subtitle { o["subtitle"] = s }
@@ -244,6 +246,45 @@ case "remote":
         out(o)
     default:
         print("usage: coldfall-cli remote setup|status <host>"); exit(2)
+    }
+
+case "source":
+    // Claude sourcing (see Sourcing): `source` lists what this Mac follows,
+    // owns and took; `source follow|unfollow owner/repo`; `source tasks`
+    // asks GitHub for the open tasks of the projects followed.
+    var c = Sourcing.load()
+    let sub = args.count > 1 ? args[1] : "list"
+    switch sub {
+    case "follow", "unfollow":
+        guard args.count > 2, Sourcing.validRepo(args[2]) else { print("usage: coldfall-cli source \(sub) owner/repo" + (sub == "follow" ? " [--watch]" : "")); exit(2) }
+        let r = args[2]
+        c.follow.removeAll { $0.lowercased() == r.lowercased() }
+        if sub == "follow" { c.follow.append(r) }
+        guard Sourcing.save(c) else { print("Couldn't write \(Sourcing.configPath)."); exit(1) }
+        print(sub == "follow" ? "Following \(r): its open tasks come to Needs You." : "No longer following \(r).")
+        // `--watch`: also watch it on GitHub, for its email and phone notices while Coldfall is closed.
+        if sub == "follow", args.contains("--watch") {
+            guard let gh = DeskConfig.which("gh") else { print("Watching needs GitHub's gh."); exit(1) }
+            let w = Sourcing.run(gh, Sourcing.watch(r), timeout: 30)
+            print(w.ok ? "Watching \(r) on GitHub too." : "Couldn't watch \(r) on GitHub: \(w.err.split(separator: "\n").first ?? "")")
+        }
+    case "tasks":
+        guard let gh = DeskConfig.which("gh") else { print("Needs GitHub's gh, signed in."); exit(1) }
+        guard !c.follow.isEmpty else { print("Not following any project. coldfall-cli source follow owner/repo"); exit(0) }
+        for r in c.follow where Sourcing.validRepo(r) {
+            let out = Sourcing.run(gh, Sourcing.listTasks(r), timeout: 30)
+            guard out.ok else { print("\(r): couldn't ask (\(out.err.split(separator: "\n").first ?? ""))"); continue }
+            let ts = Sourcing.tasks(json: out.out, repo: r)
+            print("\(r): \(ts.isEmpty ? "no open tasks" : "\(ts.count) open")")
+            for t in ts { print("  #\(t.number)  \(t.title)" + (t.assignees.isEmpty ? "" : "  (taken: \(t.assignees.joined(separator: ", ")))")) }
+        }
+    case "list":
+        print("Following: " + (c.follow.isEmpty ? "none" : c.follow.joined(separator: ", ")))
+        print("Your projects: " + (c.projects.isEmpty ? "none" : c.projects.sorted { $0.key < $1.key }.map { "\($0.key) (desk \($0.value))" }.joined(separator: ", ")))
+        print("Taken here: " + (c.taken.isEmpty ? "none" : ""))
+        for t in c.taken { print("  \(t.repo)#\(t.number)  \(t.title)  desk \(t.desk)" + (t.sent.map { "  sent: \($0)" } ?? "")) }
+    default:
+        print("usage: coldfall-cli source [list|follow owner/repo [--watch]|unfollow owner/repo|tasks]"); exit(2)
     }
 
 case "edit-guard":

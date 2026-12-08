@@ -30,6 +30,13 @@ final class FeedPanel: NSObject {
         struct Fix: Equatable { let title: String; let action: MemoryWindow.Action }
         /// A message from another desk waiting for review (RelayReview): its id.
         var relay: String? = nil
+        /// A Claude sourcing task or proposal (Sourcing): its key and buttons.
+        var sourcing: SourcingCard? = nil
+        struct SourcingCard: Equatable {
+            let key: String
+            /// Button titles, the first the main one.
+            let buttons: [String]
+        }
     }
     enum RelayChoice { case approve, edit, drop }
 
@@ -54,6 +61,9 @@ final class FeedPanel: NSObject {
     /// A held message's buttons: its id and the choice. Returns a line to
     /// show on the card when it couldn't be done.
     var onRelay: ((String, RelayChoice) -> String?)?
+    /// A Claude sourcing card's button: its key and the button's place.
+    /// Returns a line to show on the card, or nil when it's done.
+    var onSourcing: ((String, Int) -> String?)?
     /// Send this to the desk (the failing checks). Returns a line to show.
     var onSend: ((String, String) -> String)?
     /// What's waiting in the Family Connector, if it runs and let Coldfall in.
@@ -182,6 +192,10 @@ final class FeedPanel: NSObject {
             card.onRelay = { [weak self, weak card] c in
                 guard let id = it.relay else { return }
                 if let note = self?.onRelay?(id, c) { card?.say(note) } else { self?.refresh(force: true) }
+            }
+            card.onSourcing = { [weak self, weak card] n in
+                guard let k = it.sourcing?.key else { return }
+                if let note = self?.onSourcing?(k, n) { card?.say(note) } else { self?.refresh(force: true) }
             }
             card.onSend = { [weak self, weak card] text in
                 if let note = self?.onSend?(it.desk, text) { card?.say(note) }
@@ -340,6 +354,7 @@ private final class FeedCard: NSView {
     var onSend: ((String) -> Void)?
     var onMemory: ((MemoryWindow.Action) -> Void)?
     var onRelay: ((FeedPanel.RelayChoice) -> Void)?
+    var onSourcing: ((Int) -> Void)?
     private var fixes: [FeedPanel.Item.Fix] = []
     private let note = NSTextField(labelWithString: "")
     private var options: [Prompt.Option] = []
@@ -369,6 +384,8 @@ private final class FeedCard: NSView {
         go.isBordered = false
         go.font = .systemFont(ofSize: 11.5)
         go.contentTintColor = ui.dimText
+        // A task or proposal is about a repository, not a desk here.
+        go.isHidden = it.sourcing != nil
         var tail: [NSView] = [go]
         if it.notice || it.pr != nil || it.memory != nil, it.relay == nil {
             let dismiss = NSButton(title: "Dismiss", target: self, action: #selector(dismissIt))
@@ -388,7 +405,7 @@ private final class FeedCard: NSView {
         let about = it.prompt.map { $0.context.joined(separator: "\n") } ?? it.tail
         let body = NSTextField(wrappingLabelWithString: about)
         // A notice is the agent's sentence to you, not a screen: ordinary type.
-        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil || it.sourcing != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = ui.text.withAlphaComponent(0.85)
         body.maximumNumberOfLines = it.prompt == nil ? 10 : Prompt.maxContext
         body.isSelectable = true
@@ -411,6 +428,17 @@ private final class FeedCard: NSView {
                 b.toolTip = o.label
                 row.addArrangedSubview(b)
             }
+            col.addArrangedSubview(row)
+        } else if let sc = it.sourcing {
+            let row = NSStackView(views: sc.buttons.enumerated().map { n, title in
+                let b = NSButton(title: title, target: self, action: #selector(sourcingPick(_:)))
+                b.bezelStyle = .rounded
+                b.tag = n
+                if n == 0 { b.bezelColor = .controlAccentColor }
+                return b
+            })
+            row.orientation = .horizontal
+            row.spacing = 8
             col.addArrangedSubview(row)
         } else if it.relay != nil {
             let approve = NSButton(title: "Approve and Send", target: self, action: #selector(relayApprove))
@@ -491,6 +519,7 @@ private final class FeedCard: NSView {
     @objc private func dismissIt() { onDismiss?() }
     @objc private func fix(_ b: NSButton) { if fixes.indices.contains(b.tag) { onMemory?(fixes[b.tag].action) } }
     @objc private func relayApprove() { onRelay?(.approve) }
+    @objc private func sourcingPick(_ b: NSButton) { onSourcing?(b.tag) }
     @objc private func relayEdit() { onRelay?(.edit) }
     @objc private func relayDrop() { onRelay?(.drop) }
     @objc private func sendFix() { if let m = pr?.pr.fixChecksMessage { onSend?(m) } }

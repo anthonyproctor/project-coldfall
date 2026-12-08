@@ -307,6 +307,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         meter.onClick = { [weak self] in self?.openMeter() }
         meter.onNeedsYou = { [weak self] in self?.openFeed() }
         feed.items = { [weak self] in self?.feedItems() ?? [] }
+        feed.onSourcing = { [weak self] k, n in self?.sourcingChoice(k, n) }
+        sidebar.sourcingDesks = Set(Sourcing.load().taken.map(\.desk))
+        sidebar.onPostTaskDesk = { [weak self] i in
+            guard let self, self.desks.indices.contains(i) else { return }
+            self.postTask(desk: self.desks[i].name)
+        }
+        sidebar.onSendTaskDesk = { [weak self] i in
+            guard let self, self.desks.indices.contains(i) else { return }
+            self.sendBackTask(desk: self.desks[i].name)
+        }
         tabs.onChanges = { [weak self] in self?.openChanges() }
         // Review comments go the road every send goes: refused while the
         // desk is asking something or you are mid-message there.
@@ -1105,6 +1115,17 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                                    prompt: nil, tail: "[from \(a)] Please renew the domain for another year and "
                                                    + "use the card on file. Tell me the total when it's done.", unread: "", relay: "demo"), at: 0)
                     }
+                    // `--feed-sourcing`: plus a made-up Claude sourcing task and proposal.
+                    if CommandLine.arguments.contains("--feed-sourcing") {
+                        let o = me.desks.first(where: { $0.runtime != "shell" })
+                        list.insert(FeedPanel.Item(desk: "demo/parser", runtime: "claude", icon: nil, reason: "has a task for your Claude: #7",
+                                                   prompt: nil, tail: "Add tests for the parser\n\nparser.py has none. Cover dates, empty lines and the two header styles.",
+                                                   unread: "", sourcing: .init(key: "demo/parser#7", buttons: ["Take It…", "Open Task", "Not for Me"])), at: 0)
+                        list.insert(FeedPanel.Item(desk: o?.name ?? "docs", runtime: o?.runtime ?? "claude", icon: o?.icon,
+                                                   reason: "has a proposal from a-friend for task #3", prompt: nil,
+                                                   tail: "README: a section on setup\n\nPull request #12 in demo/site. It lands only if you merge it.",
+                                                   unread: "", sourcing: .init(key: "demo/site!12", buttons: ["Open Proposal", "Merge…", "Not Now"])), at: 1)
+                    }
                     // `--memory-demo`: plus the Mac-memory card, first, as it would be.
                     if CommandLine.arguments.contains("--memory-demo") { list = me.memoryCard() + list }
                     // `--connector`: plus what the Connector at CONNECTOR_SOCKET has
@@ -1580,6 +1601,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         winItem.target = self
         winItem.toolTip = "The desk on screen in a window of its own, for another screen. From that window, back to the main one."
         deskMenu.addItem(winItem)
+        let followItem = NSMenuItem(title: "Follow a Project for Claude Sourcing…", action: #selector(followForSourcing), keyEquivalent: "")
+        followItem.target = self
+        followItem.toolTip = "Tasks a project posts come to Needs You, to take on with your own Claude."
+        deskMenu.addItem(followItem)
         let shellItem = NSMenuItem(title: "New Shell Desk", action: #selector(newShellDesk), keyEquivalent: "n")
         shellItem.target = self
         deskMenu.addItem(shellItem)
@@ -3471,7 +3496,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 st.unreachable = self.hostAnswers[h] == false
                 map[d.name] = st
             } }
-            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests() }
+            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing() }
             self.sidebar.tick &+= 1
             // Context and branch move slowly: every five seconds or so.
             if self.sidebar.tick % 14 == 0 { self.visible?.refreshHeaders() }
@@ -4183,7 +4208,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: "needs you to do something",
                                   prompt: nil, tail: n.text,
                                   unread: "The desk asked for this itself. Dismiss it once it's done.", notice: true)
-        } + relayCards() + memoryCard() + prShown.compactMap { a in
+        } + relayCards() + memoryCard() + sourcingCards() + prShown.compactMap { a in
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
@@ -4194,6 +4219,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     /// The last answer for each folder asked about, as alerts.
     var prAlerts: [PRWatch.Alert] = []
+    /// Claude sourcing (SourcingUI.swift): what GitHub said last, and the pass.
+    var sourcingTasks: [Sourcing.Task] = []
+    var sourcingProposals: [Sourcing.Proposal] = []
+    var sourcingBusy = false
+    var sourcingLast = Date.distantPast
+    var sourcingMe: String?
     /// The state each desk's banner was last posted for, so one state is one banner.
     var prBannered: [String: String] = [:]
     var prBusy = false

@@ -23,7 +23,7 @@ public enum DeskMenu {
     }
 
     public enum Action: String, Equatable {
-        case peek, beside, window, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, stop, pin, unpin, hide, unhide, remove, separator
+        case peek, beside, window, sourcePost, sourceSend, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, stop, pin, unpin, hide, unhide, remove, separator
     }
 
     public struct Entry: Equatable {
@@ -54,7 +54,7 @@ public enum DeskMenu {
                              hasInventory: Bool, hasMcp: Bool, askResume: Bool? = nil,
                              reviewMessages: Bool? = nil, pinned: Bool? = nil, news: Int = 0, canPeek: Bool = false,
                              canMarkUnread: Bool = false, canBeside: Bool = false,
-                             inWindow: Bool? = nil) -> [Entry] {
+                             inWindow: Bool? = nil, canPostTask: Bool = false, sourcingTask: Bool = false) -> [Entry] {
         var out: [Entry] = []
         // A desk in a window of its own, for another screen. nil: not offered.
         if let w = inWindow, !hidden {
@@ -93,6 +93,19 @@ public enum DeskMenu {
             out.append(Entry(.inventory, "See What's New on This Desk (\(news))…",
                              subtitle: "Opens What This Desk Has. Looking clears the \u{201C}\(news) new\u{201D} on the desk.",
                              symbol: "sparkles"))
+            out.append(.separator)
+        }
+        // Claude sourcing (see Sourcing): a desk working on someone's task
+        // sends it back; a desk on a project of yours posts tasks.
+        if sourcingTask {
+            out.append(Entry(.sourceSend, "Send Back as Proposal…",
+                             subtitle: "Pushes this task's branch and opens a pull request for the owner to review.",
+                             symbol: "paperplane"))
+            out.append(.separator)
+        } else if canPostTask, !hidden {
+            out.append(Entry(.sourcePost, "Post a Task for Claude Sourcing…",
+                             subtitle: "An issue anyone following the project can take on with their own Claude. Their work comes back for you to review.",
+                             symbol: "person.2.badge.plus"))
             out.append(.separator)
         }
         if canReveal {

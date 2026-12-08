@@ -14,6 +14,17 @@ Cmd-click file and folder names, desks in their own windows, hidden files, new d
 
 ### Added
 
+- **Claude sourcing.** Like crowdsourcing, with each person's own Claude doing the work, and the owner deciding what
+  lands. Right-click a desk on a GitHub project, **Post a Task for Claude Sourcing…**: it goes up as an issue labelled
+  `claude-sourcing`. Anyone who follows the project (**Desks ▸ Follow a Project for Claude Sourcing…**, or
+  `coldfall-cli source follow owner/repo`) sees its open tasks in Needs You. **Take It** says so on the issue, copies the
+  project to `~/Code/claude-sourcing` (forking it first where they can't push), and opens a Claude desk there with the
+  task typed in, for them to send. **Send Back as Proposal** pushes the branch and opens a pull request marked
+  Claude-sourced; the owner's Needs You shows it, to open, merge or leave. Each person uses their own `gh` and their own
+  plan, and every post asks first. A task someone has claimed (assigned, or their "Taking this one on" comment) stops
+  showing to other followers. Following a project offers to watch it on GitHub too (`--watch` from the CLI), so new
+  tasks reach you by GitHub's email and phone app while Coldfall is closed. Nobody needs an always-on machine: the
+  tasks and proposals wait on GitHub, and Coldfall catches up when it next runs.
 - **A desk in its own window.** Right-click a desk or its tab, **Open in New Window** (or ⌘⇧O), and it moves
   to a window of its own, on your other screen if you have one, to watch beside another desk. It keeps running
   and reporting as before; its tab shows a small window mark and brings that window forward. Close the window

@@ -5919,6 +5919,112 @@ do {
     check("all beside: never more than the grid holds", DeskGrid.allBesideMost <= DeskGrid.most)
 }
 
+// MARK: - Claude sourcing (Sourcing): tasks and proposals over GitHub
+do {
+    let issues = #"[{"number":7,"title":"Add tests for the parser","body":"parser.py has none","url":"https://github.com/o/proj/issues/7","author":{"login":"owner"},"assignees":[]},{"number":8,"title":"Theirs","body":"","url":"https://github.com/o/proj/issues/8","author":{"login":"owner"},"assignees":[{"login":"someone"}]},{"number":9,"title":"Mine","body":"","url":"https://github.com/o/proj/issues/9","author":{"login":"friend"},"assignees":[]}]"#
+    let ts = Sourcing.tasks(json: issues, repo: "o/proj")
+    eq("sourcing: tasks read", ts.map(\.number), [7, 8, 9])
+    eq("sourcing: open for a contributor: not taken by others, not their own", Sourcing.open(ts, me: "friend", dismissed: [], taken: []).map(\.number), [7])
+    eq("sourcing: set aside stays aside", Sourcing.open(ts, me: "friend", dismissed: ["o/proj#7"], taken: []).map(\.number), [])
+    eq("sourcing: taken here, no card", Sourcing.open(ts, me: "friend", dismissed: [], taken: [Sourcing.Taken(repo: "o/proj", number: 7, title: "", folder: "/x", branch: "b", desk: "d", remote: "origin")]).map(\.number), [])
+    eq("sourcing: garbage reads as nothing", Sourcing.tasks(json: "nope", repo: "o/p"), [])
+    let claimed = #"[{"number":11,"title":"Claimed","body":"","url":"u","author":{"login":"owner"},"assignees":[],"comments":[{"author":{"login":"other"},"body":"Taking this one on with Claude. The work will come back as a pull request for review."}]},{"number":12,"title":"Just talk","body":"","url":"u","author":{"login":"owner"},"assignees":[],"comments":[{"author":{"login":"other"},"body":"Nice idea"}]},{"number":13,"title":"Mine already","body":"","url":"u","author":{"login":"owner"},"assignees":[],"comments":[{"author":{"login":"friend"},"body":"Taking this one on with Claude. More"}]}]"#
+    let cts = Sourcing.tasks(json: claimed, repo: "o/proj")
+    eq("sourcing: a claim comment marks it taken", cts.first?.claimedBy, ["other"])
+    eq("sourcing: claimed by someone else, no card; a comment, or your own claim, still one", Sourcing.open(cts, me: "friend", dismissed: [], taken: []).map(\.number), [12, 13])
+    check("sourcing: the claim says what marks it", Sourcing.claim(cts[0]).last?.hasPrefix(Sourcing.claimText) == true)
+    eq("sourcing: watching is the subscription, set on", Sourcing.watch("o/proj"), ["api", "--method", "PUT", "repos/o/proj/subscription", "-F", "subscribed=true", "-F", "ignored=false"])
+    check("sourcing: listing asks for comments", Sourcing.listTasks("o/p").contains("number,title,body,url,author,assignees,comments"))
+
+    let prs = #"[{"number":3,"title":"Parser tests","body":"Claude-sourced: closes #7\n\nAdded 12 tests","url":"https://github.com/o/proj/pull/3","author":{"login":"friend"},"isDraft":false},{"number":4,"title":"Ordinary","body":"fixes #2","url":"https://github.com/o/proj/pull/4","author":{"login":"x"},"isDraft":false},{"number":5,"title":"Draft","body":"Claude-sourced: closes #9","url":"u","author":{"login":"y"},"isDraft":true}]"#
+    let ps = Sourcing.proposals(json: prs, repo: "o/proj")
+    eq("sourcing: only Claude-sourced pull requests", ps.map(\.number), [3, 5])
+    eq("sourcing: the task it answers", ps.first?.task, 7)
+    eq("sourcing: drafts wait", Sourcing.waiting(ps, dismissed: []).map(\.number), [3])
+    eq("sourcing: closes, any spelling", Sourcing.closes("Fixes: #12 and more"), 12)
+
+    eq("sourcing: repo from ssh", Sourcing.repo(fromRemote: "git@github.com:o/proj.git"), "o/proj")
+    eq("sourcing: repo from https", Sourcing.repo(fromRemote: "https://github.com/o/proj\n"), "o/proj")
+    eq("sourcing: not GitHub", Sourcing.repo(fromRemote: "git@gitlab.com:o/proj.git"), nil)
+    check("sourcing: repo names checked", Sourcing.validRepo("o/proj-1.x") && !Sourcing.validRepo("o/../x") && !Sourcing.validRepo("o") && !Sourcing.validRepo("o/p q"))
+
+    let t = ts[0]
+    eq("sourcing: branch", Sourcing.branch(t), "claude-sourcing/7-add-tests-for-the-parser")
+    eq("sourcing: desk name", Sourcing.deskName(t, taken: ["proj-7"]), "proj-7-2")
+    eq("sourcing: a folder per task", Sourcing.folder(t, root: "/srv/demo/src"), "/srv/demo/src/o-proj-7")
+    check("sourcing: the prompt asks to commit, not push", Sourcing.prompt(t, branch: "b").contains("commit") && Sourcing.prompt(t, branch: "b").contains("Don't push"))
+    check("sourcing: the prompt is one line (typed, not sent)", !Sourcing.prompt(Sourcing.Task(repo: "o/p", number: 1, title: "t", body: "a\nb", url: "u", author: "o"), branch: "b").contains("\n"))
+    let tk = Sourcing.Taken(repo: "o/proj", number: 7, title: "Add tests", folder: "/x", branch: "claude-sourcing/7-add-tests", desk: "proj-7", remote: "fork")
+    eq("sourcing: a fork's branch is named with its owner", Sourcing.openProposal(tk, me: "friend", note: "").drop(while: { $0 != "--head" }).dropFirst().first, "friend:claude-sourcing/7-add-tests")
+    check("sourcing: a proposal says it's Claude-sourced and closes the task", Sourcing.proposalBody(tk, note: "").hasPrefix("Claude-sourced: closes #7"))
+    check("sourcing: posting labels the task", Sourcing.post("o/proj", title: "T", body: "B").contains("claude-sourcing"))
+    check("sourcing: listing proposals searches for the marker", Sourcing.listProposals("o/proj").contains("\"Claude-sourced\" in:body"))
+    eq("sourcing: set-asides pruned to what's open", Sourcing.prune(["o/p#1", "o/p#2"], live: ["o/p#2"]), ["o/p#2"])
+
+    // Take and send back, end to end, with a stand-in gh and real git on
+    // local repositories: nothing reaches GitHub.
+    let root = testSandbox + "/sourcing"
+    let fm = FileManager.default
+    try? fm.createDirectory(atPath: root, withIntermediateDirectories: true)
+    let git = "/usr/bin/git"
+    setenv("GIT_CONFIG_GLOBAL", root + "/gitconfig", 1)
+    setenv("GIT_CONFIG_NOSYSTEM", "1", 1)
+    try? "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n".write(toFile: root + "/gitconfig", atomically: true, encoding: .utf8)
+    func sh(_ args: [String], _ cwd: String) { _ = Sourcing.run(git, args, cwd: cwd) }
+    let seed = root + "/seed", upstream = root + "/upstream.git", fork = root + "/fork.git"
+    try? fm.createDirectory(atPath: seed, withIntermediateDirectories: true)
+    sh(["init", "-q"], seed)
+    try? "print('hi')\n".write(toFile: seed + "/parser.py", atomically: true, encoding: .utf8)
+    sh(["add", "-A"], seed); sh(["commit", "-qm", "start"], seed)
+    sh(["clone", "-q", "--bare", seed, upstream], root)
+    sh(["clone", "-q", "--bare", seed, fork], root)
+    let log = root + "/gh.log"
+    let stand = root + "/gh"
+    try? """
+    #!/bin/sh
+    echo "$@" >> '\(log)'
+    case "$1 $2" in
+      "repo clone") exec /usr/bin/git clone -q '\(upstream)' "$4" ;;
+      "repo view") echo READ ;;
+      "repo fork") exec /usr/bin/git remote add fork '\(fork)' ;;
+      "issue comment") exit 0 ;;
+      "pr create") echo "https://github.com/o/proj/pull/3" ;;
+      "api user") echo friend ;;
+      *) exit 1 ;;
+    esac
+    """.write(toFile: stand, atomically: true, encoding: .utf8)
+    chmod(stand, 0o755)
+    let runner: Sourcing.Runner = { e, a, c in Sourcing.run(e, a, cwd: c) }
+    let took = Sourcing.take(t, root: root + "/work", desks: [], gh: stand, git: git, runner: runner)
+    eq("sourcing: take works", took.problem, nil)
+    if let tk = took.taken {
+        eq("sourcing: no push rights, so a fork", tk.remote, "fork")
+        eq("sourcing: on the task's branch", Sourcing.run(git, ["branch", "--show-current"], cwd: tk.folder).out.trimmingCharacters(in: .whitespacesAndNewlines), tk.branch)
+        check("sourcing: the issue was told", ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains("issue comment 7"))
+        eq("sourcing: nothing to send at first", Sourcing.sendBack(tk, note: "", me: "friend", gh: stand, git: git, runner: runner).problem,
+           "There's nothing to send yet: no commits and no changes on \(tk.branch).")
+        try? "def test(): pass\n".write(toFile: tk.folder + "/test_parser.py", atomically: true, encoding: .utf8)
+        eq("sourcing: what's waiting", Sourcing.pending(tk, git: git, runner: runner).uncommitted, true)
+        let sent = Sourcing.sendBack(tk, note: "Added a test", me: "friend", gh: stand, git: git, runner: runner)
+        eq("sourcing: sent back", sent.problem, nil)
+        eq("sourcing: the proposal's address", sent.url, "https://github.com/o/proj/pull/3")
+        check("sourcing: the branch reached the fork", Sourcing.run(git, ["branch", "--list", tk.branch], cwd: fork).out.contains(tk.branch))
+        check("sourcing: the pull request names the fork's branch", ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").contains("--head friend:\(tk.branch)"))
+        eq("sourcing: a second take of the same task refuses", Sourcing.take(t, root: root + "/work", desks: [], gh: stand, git: git, runner: runner).taken, nil)
+    }
+    unsetenv("GIT_CONFIG_GLOBAL"); unsetenv("GIT_CONFIG_NOSYSTEM")
+
+    // What this Mac keeps, in the test's own config folder.
+    check("sourcing: config is in the test folder", Sourcing.configPath.hasPrefix(testSandbox))
+    var cfg = Sourcing.Config(); cfg.follow = ["o/proj"]; cfg.projects = ["me/site": "docs"]
+    if Sourcing.configPath.hasPrefix(testSandbox) {
+        check("sourcing: config saved", Sourcing.save(cfg))
+        eq("sourcing: config read back", Sourcing.load(), cfg)
+        check("sourcing: something to ask about", Sourcing.load().active)
+    }
+    eq("sourcing: an older or empty file reads as nothing", try? JSONDecoder().decode(Sourcing.Config.self, from: Data("{}".utf8)), Sourcing.Config())
+}
+
 // MARK: - the suite must not touch a real home directory
 //
 // Checked LAST, after every other test has run. A test that writes to the

@@ -85,6 +85,9 @@ final class DeskRow: NSView {
     /// Open in New Window or Back to Main Window; `inWindow` says which.
     var onWindow: (() -> Void)?
     var inWindow = false
+    /// Claude sourcing: post a task (a desk on a project), or send one back.
+    var onPostTask: (() -> Void)?
+    var onSendTask: (() -> Void)?
     /// Give the desk a colour (a palette name), or nil to take it away.
     var onColor: ((String?) -> Void)?
     private var colorName: String?
@@ -365,7 +368,8 @@ final class DeskRow: NSView {
                                      news: status.news, canPeek: onPeek != nil && !selected,
                                      canMarkUnread: onMarkUnread != nil && Mark(status) != .done && Mark(status) != .needsYou,
                                      canBeside: onBeside != nil && !selected && !inWindow,
-                                     inWindow: onWindow != nil ? inWindow : nil)
+                                     inWindow: onWindow != nil ? inWindow : nil,
+                                     canPostTask: onPostTask != nil, sourcingTask: onSendTask != nil)
         for e in entries {
             guard e.action != .separator else { m.addItem(NSMenuItem.separator()); continue }
             if e.action == .color {
@@ -397,6 +401,8 @@ final class DeskRow: NSView {
             case .markUnread:  sel = #selector(markUnread)
             case .beside:      sel = #selector(openBeside)
             case .window:      sel = #selector(toggleWindow)
+            case .sourcePost:  sel = #selector(postTask)
+            case .sourceSend:  sel = #selector(sendTask)
             case .color:       continue
             case .reveal:      sel = #selector(reveal)
             case .makeDefault: sel = #selector(makeDefault)
@@ -444,6 +450,8 @@ final class DeskRow: NSView {
     @objc private func markUnread() { onMarkUnread?() }
     @objc private func openBeside() { onBeside?() }
     @objc private func toggleWindow() { onWindow?() }
+    @objc private func postTask() { onPostTask?() }
+    @objc private func sendTask() { onSendTask?() }
     @objc private func pickColor(_ item: NSMenuItem) { onColor?(item.representedObject as? String) }
     @objc private func rename() { onRename?() }
     @objc private func stop() { onStop?() }
