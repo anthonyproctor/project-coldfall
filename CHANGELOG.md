@@ -8,10 +8,6 @@ opens this file.
 
 ## [Unreleased]
 
-## [0.3.72] - 2026-12-08
-
-The window narrows again; desks on another machine; the phone hub for an always-on machine
-
 ### Added
 
 - **A desk in its own window.** Right-click a desk or its tab, **Open in New Window** (or ⌘⇧O), and it moves
@@ -19,7 +15,6 @@ The window narrows again; desks on another machine; the phone hub for an always-
   and reporting as before; its tab shows a small window mark and brings that window forward. Close the window
   (or ⌘⇧O in it, or Back to Main Window) and it returns to the main window. Coldfall remembers which desks were
   in their own windows, and where, and puts them back.
-
 - **⌘-click a file name in a desk's terminal** to open it in the reader, as VS Code's terminal does:
   `main.py` from `ls`, `src/app.py:42` from a traceback or compiler (it opens at line 42), `~/notes/todo.md`.
   Names are looked up in the shell's own folder (after a `cd`), then the desk's. Only files that exist
@@ -29,6 +24,17 @@ The window narrows again; desks on another machine; the phone hub for an always-
   `.python-version` and the like, a little dimmer. `.git` is listed but doesn't open, and `.DS_Store` never shows.
 - **New desks show in the priority list.** That list shows running desks only, so a desk just added to
   desks.toml was nowhere until it ran. A desk that has never started now sits under **New** until it does.
+
+### Fixed
+
+- A shell desk with no command of its own (New Shell Desk, ⌘N) started with "command not found: -l": desks
+  weren't given `SHELL`. They are now, and the shell falls back to zsh without it.
+
+## [0.3.72] - 2026-12-08
+
+The window narrows again; desks on another machine; the phone hub for an always-on machine
+
+### Added
 
 - **Desks on another machine.** `host = "<ssh host>"` on a desk in desks.toml runs its agent on that machine
   (an always-on mini PC at home, say): Coldfall connects with ssh and keeps the agent in tmux there, so closing
@@ -52,18 +58,17 @@ The window narrows again; desks on another machine; the phone hub for an always-
   key and prints the link to open once on the phone. Not yet tried on Linux itself (that needs Swift on the mini
   PC; swift-crypto is added for Linux only).
 
+### Fixed
+
+- The window can be made narrower again. The usage line at the bottom, the pace warning and the Mac's
+  memory refused to shorten, so a long week held the window at about 1600 points wide; they now end in
+  "…" (hover for the whole line).
+
 ## [0.3.71] - 2026-12-07
 
 Memory creep fixed; edit warnings and folder owners; review for desk-to-desk messages
 
 ### Fixed
-
-- A shell desk with no command of its own (New Shell Desk, ⌘N) started with "command not found: -l": desks
-  weren't given `SHELL`. They are now, and the shell falls back to zsh without it.
-
-- The window can be made narrower again. The usage line at the bottom, the pace warning and the Mac's
-  memory refused to shorten, so a long week held the window at about 1600 points wide; they now end in
-  "…" (hover for the whole line).
 
 - **Coldfall's slow memory growth.** Every time a desk changed a file, the file tree under the desk list was
   reloaded whole, and each reload leaves AppKit's little disclosure buttons behind (one per folder row). A
