@@ -14,6 +14,12 @@ The window narrows again; desks on another machine; the phone hub for an always-
 
 ### Added
 
+- **A desk in its own window.** Right-click a desk or its tab, **Open in New Window** (or ⌘⇧O), and it moves
+  to a window of its own, on your other screen if you have one, to watch beside another desk. It keeps running
+  and reporting as before; its tab shows a small window mark and brings that window forward. Close the window
+  (or ⌘⇧O in it, or Back to Main Window) and it returns to the main window. Coldfall remembers which desks were
+  in their own windows, and where, and puts them back.
+
 - **⌘-click a file name in a desk's terminal** to open it in the reader, as VS Code's terminal does:
   `main.py` from `ls`, `src/app.py:42` from a traceback or compiler (it opens at line 42), `~/notes/todo.md`.
   Names are looked up in the shell's own folder (after a `cd`), then the desk's. Only files that exist

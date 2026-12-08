@@ -84,6 +84,9 @@ public struct UIState: Codable {
     /// Every desk that has ever started here. nil in a file from before it
     /// was kept: `startedSoFar` then works it out from what else was saved.
     public var startedDesks: [String]?
+    /// Desks in windows of their own (Open in New Window): name -> the
+    /// window's frame, x y width height, so each comes back where it was.
+    public var deskWindows: [String: [Double]] = [:]
     /// The desks known to have started: the list, or for an older file,
     /// whatever was running, in the tabs, on screen or given an agent.
     public var startedSoFar: Set<String> {
@@ -148,6 +151,7 @@ public struct UIState: Codable {
         memorySleep = try c.decodeIfPresent(Bool.self, forKey: .memorySleep) ?? false
         showHiddenFiles = try c.decodeIfPresent(Bool.self, forKey: .showHiddenFiles) ?? false
         startedDesks = try c.decodeIfPresent([String].self, forKey: .startedDesks)
+        deskWindows = try c.decodeIfPresent([String: [Double]].self, forKey: .deskWindows) ?? [:]
         memoryLeftovers = try c.decodeIfPresent(Bool.self, forKey: .memoryLeftovers) ?? false
         reviewMessages = try c.decodeIfPresent([String].self, forKey: .reviewMessages) ?? []
         heldRelays = try c.decodeIfPresent([RelayReview.Held].self, forKey: .heldRelays) ?? []

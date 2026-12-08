@@ -23,7 +23,7 @@ public enum DeskMenu {
     }
 
     public enum Action: String, Equatable {
-        case peek, beside, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, stop, pin, unpin, hide, unhide, remove, separator
+        case peek, beside, window, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, stop, pin, unpin, hide, unhide, remove, separator
     }
 
     public struct Entry: Equatable {
@@ -53,8 +53,19 @@ public enum DeskMenu {
                              canReveal: Bool, canMakeDefault: Bool,
                              hasInventory: Bool, hasMcp: Bool, askResume: Bool? = nil,
                              reviewMessages: Bool? = nil, pinned: Bool? = nil, news: Int = 0, canPeek: Bool = false,
-                             canMarkUnread: Bool = false, canBeside: Bool = false) -> [Entry] {
+                             canMarkUnread: Bool = false, canBeside: Bool = false,
+                             inWindow: Bool? = nil) -> [Entry] {
         var out: [Entry] = []
+        // A desk in a window of its own, for another screen. nil: not offered.
+        if let w = inWindow, !hidden {
+            out.append(w
+                ? Entry(.window, "Back to Main Window",
+                        subtitle: "Closes its own window and shows it here again. It keeps running.",
+                        symbol: "macwindow")
+                : Entry(.window, "Open in New Window",
+                        subtitle: "Its own window, to put on another screen. Close that window to bring it back.",
+                        symbol: "macwindow.badge.plus"))
+        }
         // Two agents at once: this desk next to the one on screen.
         if canBeside, !hidden {
             out.append(Entry(.beside, "Open Beside",

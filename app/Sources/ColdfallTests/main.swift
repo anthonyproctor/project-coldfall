@@ -2363,6 +2363,28 @@ do {
                 eq("link: and kept apart from a desk of that name", DeskConfig.newShellDesk(in: [gc], cwd: "/srv/x", named: "ground-control").name, "ground-control-2")
                 eq("link: dot-dot stays tidy", FileLink.resolve("../main.py", in: ["/srv/demo/src"], home: "/home/x", kind: has)?.path, "/srv/demo/main.py")
             }
+            do {
+                // Desks in windows of their own.
+                let laptop = [0.0, 0, 1512, 945], external = [1512.0, 0, 1920, 1080]
+                let main = [10.0, 40, 1400, 880]
+                let f = DeskWindowPlace.frame(saved: nil, screens: [laptop, external], mainWindow: main)
+                check("window: opens on the other screen", f[0] >= 1512 && f[0] + f[2] <= 1512 + 1920)
+                let one = DeskWindowPlace.frame(saved: nil, screens: [laptop], mainWindow: main)
+                check("window: with one screen, on it", one[0] >= 0 && one[0] + one[2] <= 1512 && one[3] <= 945)
+                let saved = [1600.0, 100, 900, 700]
+                eq("window: comes back where it was", DeskWindowPlace.frame(saved: saved, screens: [laptop, external], mainWindow: main), saved)
+                check("window: not on a screen that is gone", DeskWindowPlace.frame(saved: saved, screens: [laptop], mainWindow: main) != saved)
+                check("window: not a sliver", DeskWindowPlace.frame(saved: [1600, 100, 50, 50], screens: [laptop, external], mainWindow: main)[2] > 400)
+                let off = DeskMenu.items(runtime: "shell", running: true, hidden: false, canReveal: false, canMakeDefault: false,
+                                         hasInventory: false, hasMcp: false, inWindow: false)
+                eq("window: offered in the menu", off.first?.title, "Open in New Window")
+                let on = DeskMenu.items(runtime: "shell", running: true, hidden: false, canReveal: false, canMakeDefault: false,
+                                        hasInventory: false, hasMcp: false, inWindow: true)
+                eq("window: and back", on.first?.title, "Back to Main Window")
+                var u = UIState(); u.deskWindows = ["gc": saved]
+                let back = try? JSONDecoder().decode(UIState.self, from: JSONEncoder().encode(u))
+                eq("window: remembered across restarts", back?.deskWindows["gc"], saved)
+            }
         }
 
         // What the reader shows of a file (ReaderText).

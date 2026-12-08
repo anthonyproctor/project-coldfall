@@ -17,6 +17,10 @@ final class SidebarView: NSView {
     var onMarkUnreadDesk: ((Int) -> Void)?
     var onColorDesk: ((Int, String?) -> Void)?
     var onBesideDesk: ((Int) -> Void)?
+    /// Open in New Window, or back to the main one.
+    var onWindowDesk: ((Int) -> Void)?
+    /// Desks in windows of their own.
+    var windowed: Set<String> = []
     /// Desks put off in the waiting queue, and when (see NeedsYou.queue).
     var deferred: [String: Date] = [:]
     /// The Desks section by priority: every running desk, across groups,
@@ -533,6 +537,8 @@ final class SidebarView: NSView {
                 if !d.hidden {
                     r.onColor = { [weak self] c in self?.onColorDesk?(i, c) }
                     r.onBeside = { [weak self] in self?.onBesideDesk?(i) }
+                    r.onWindow = { [weak self] in self?.onWindowDesk?(i) }
+                    r.inWindow = windowed.contains(d.name)
                 }
                 if !d.hidden {
                     if d.pinned { r.onUnpin = { [weak self] in self?.onPinDesk?(i, false) } }

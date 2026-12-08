@@ -25,6 +25,8 @@ final class TabBar: NSView {
         /// The tab group it is in (an index), and its colour, if any.
         var group: Int? = nil
         var groupColor: String? = nil
+        /// In a window of its own: clicking the tab brings that window forward.
+        var inWindow = false
     }
     /// A tab group's label.
     struct Label: Equatable {
@@ -486,6 +488,16 @@ private final class TabView: NSView {
         mark.mark = Mark(t.status)
         var tip = t.name
         if !t.status.running { tip += " · not running" }
+        if t.inWindow { tip += " · in its own window" }
+        if t.inWindow, let img = NSImage(systemSymbolName: "macwindow", accessibilityDescription: "in its own window") {
+            let a = NSTextAttachment(); a.image = img
+            a.bounds = NSRect(x: 0, y: -2, width: 13, height: 11)
+            let s = NSMutableAttributedString(string: t.name + " ")
+            s.append(NSAttributedString(attachment: a))
+            label.attributedStringValue = s
+        } else if label.stringValue != t.name || label.attributedStringValue.containsAttachments {
+            label.stringValue = t.name
+        }
         toolTip = tip
         refresh()
     }

@@ -82,6 +82,9 @@ final class DeskRow: NSView {
     var onPeek: (() -> Void)?
     var onMarkUnread: (() -> Void)?
     var onBeside: (() -> Void)?
+    /// Open in New Window or Back to Main Window; `inWindow` says which.
+    var onWindow: (() -> Void)?
+    var inWindow = false
     /// Give the desk a colour (a palette name), or nil to take it away.
     var onColor: ((String?) -> Void)?
     private var colorName: String?
@@ -361,7 +364,8 @@ final class DeskRow: NSView {
                                      pinned: onUnpin != nil ? true : (onPin != nil ? false : nil),
                                      news: status.news, canPeek: onPeek != nil && !selected,
                                      canMarkUnread: onMarkUnread != nil && Mark(status) != .done && Mark(status) != .needsYou,
-                                     canBeside: onBeside != nil && !selected)
+                                     canBeside: onBeside != nil && !selected && !inWindow,
+                                     inWindow: onWindow != nil ? inWindow : nil)
         for e in entries {
             guard e.action != .separator else { m.addItem(NSMenuItem.separator()); continue }
             if e.action == .color {
@@ -392,6 +396,7 @@ final class DeskRow: NSView {
             case .peek:        sel = #selector(peek)
             case .markUnread:  sel = #selector(markUnread)
             case .beside:      sel = #selector(openBeside)
+            case .window:      sel = #selector(toggleWindow)
             case .color:       continue
             case .reveal:      sel = #selector(reveal)
             case .makeDefault: sel = #selector(makeDefault)
@@ -438,6 +443,7 @@ final class DeskRow: NSView {
     @objc private func peek() { onPeek?() }
     @objc private func markUnread() { onMarkUnread?() }
     @objc private func openBeside() { onBeside?() }
+    @objc private func toggleWindow() { onWindow?() }
     @objc private func pickColor(_ item: NSMenuItem) { onColor?(item.representedObject as? String) }
     @objc private func rename() { onRename?() }
     @objc private func stop() { onStop?() }

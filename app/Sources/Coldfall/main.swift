@@ -269,6 +269,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             }
         }
         sidebar.onBesideDesk = { [weak self] i in self?.openBeside(i) }
+        sidebar.onWindowDesk = { [weak self] i in
+            guard let self, self.desks.indices.contains(i) else { return }
+            let n = self.desks[i].name
+            if self.deskWindows[n] != nil { self.popIn(n) } else { self.popOut(n) }
+        }
         DeskSession.onPaneExit = { [weak self] v in self?.paneExited(v) }
         DeskSession.onOpenFile = { [weak self] t in
             if t.kind == .folder { self?.openShell(in: t.path) }
@@ -1315,6 +1320,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // The desk you were on, shown but not started: nothing runs until you
         // ask, so opening the app costs no memory and asks no questions.
         showWaiting(DeskConfig.startup(in: desks, last: ui.lastDesk))
+        if !args.contains("--snapshot") { restoreDeskWindows() }
         if firstRun { showWelcome() }
         // A snapshot never talks to the network.
         if !CommandLine.arguments.contains("--snapshot") {
@@ -1327,6 +1333,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func show(_ i: Int) {
         guard desks.indices.contains(i) else { return }
         let d = desks[i]
+        // A desk in a window of its own is shown there; one that was in its
+        // own window when Coldfall last ran goes back to it.
+        if let w = deskWindows[d.name] { w.front(); return }
+        if ui.deskWindows[d.name] != nil, !CommandLine.arguments.contains("--snapshot") { popOut(d.name); return }
         // A desk is on screen once: choosing one that is there, in another
         // place, moves the keys to it. Any other takes the place of the desk
         // that has the keys.
@@ -1565,6 +1575,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         askItem.target = self
         askItem.toolTip = "Write a question to someone in the Family Connector. It waits in Connector's outbox until you press Send there."
         deskMenu.addItem(askItem)
+        let winItem = NSMenuItem(title: "Open in New Window / Back", action: #selector(toggleDeskWindow(_:)), keyEquivalent: "o")
+        winItem.keyEquivalentModifierMask = [.command, .shift]
+        winItem.target = self
+        winItem.toolTip = "The desk on screen in a window of its own, for another screen. From that window, back to the main one."
+        deskMenu.addItem(winItem)
         let shellItem = NSMenuItem(title: "New Shell Desk", action: #selector(newShellDesk), keyEquivalent: "n")
         shellItem.target = self
         deskMenu.addItem(shellItem)
@@ -2217,6 +2232,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func showWaiting(_ i: Int) {
         guard desks.indices.contains(i) else { return }
         let d = desks[i]
+        if let w = deskWindows[d.name] { w.front(); return }
         if sessions[d.name]?.started == true { show(i); return }
         visible?.container.removeFromSuperview()
         visible?.isVisible = false
@@ -2308,6 +2324,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         move(&inventoryNews); move(&lastVisited); move(&memory)
         move(&lastActivity); move(&lastAlerted); move(&phoneAlerted); move(&noticePhoned)
         move(&prBannered); move(&ui.prDismissed)
+        renameDeskWindow(from: old, to: new)
         prAlerts.removeAll { $0.desk == old }
         movedOnPaths.removeValue(forKey: old)
         Notice.clear(desk: old)
@@ -2328,6 +2345,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     func endDesk(_ d: Desk) {
         guard let s = sessions[d.name] else { return }
+        closeDeskWindow(d.name)
         // Out of the table first, so the exit callbacks find nothing to tidy.
         sessions.removeValue(forKey: d.name)
         memory.removeValue(forKey: d.name)
@@ -3519,6 +3537,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// are on.
     var slots = [DeskSlot()]
     var keySlot = 0
+    /// Desks in windows of their own (see DeskWindows.swift).
+    var deskWindows: [String: DeskWindow] = [:]
+    /// Set as Coldfall quits, so the desk windows closing with it are remembered.
+    var quittingNow = false
     let deskSplit = DeskGridView()
     var onScreen: [DeskSession] { slots.compactMap(\.session) }
     func slotIndex(of s: DeskSession) -> Int? { slots.firstIndex { $0.session === s } }
@@ -3555,6 +3577,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func openBeside(_ i: Int) {
         guard desks.indices.contains(i) else { return }
         let d = desks[i]
+        if let w = deskWindows[d.name] { w.front(); return }
         if let k = slots.firstIndex(where: { $0.session?.desk.name == d.name }) { focusSlot(k); return }
         guard visible != nil, DeskGrid.canAdd(d.name, onScreen: onScreen.map(\.desk.name)) else { NSSound.beep(); return }
         // A new place with the keys and nothing in it yet: show() fills it,
@@ -4937,7 +4960,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             case .tab(let n, let g):
                 guard let d = desks.first(where: { $0.name == n }) else { return nil }
                 return .tab(TabBar.Tab(name: n, runtime: d.runtime, icon: d.icon, status: status[n] ?? DeskStatus(), color: d.color,
-                                       group: g, groupColor: g.map { layout.groups[$0].color }))
+                                       group: g, groupColor: g.map { layout.groups[$0].color },
+                                       inWindow: deskWindows[n] != nil))
             case .label(let g, let hidden):
                 let group = layout.groups[g]
                 return .label(TabBar.Label(group: g, name: group.name, color: group.color, collapsed: group.collapsed, hidden: hidden))
@@ -5027,7 +5051,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// is the default: it's the point of holding them. Nothing to ask when
     /// no desk is held, or when an update is relaunching Coldfall, which
     /// keeps them.
-    func applicationWillTerminate(_ n: Notification) { remote.stop() }
+    func applicationWillTerminate(_ n: Notification) { quittingNow = true; remote.stop() }
 
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
         let held = desks.map(\.name).filter { n in
