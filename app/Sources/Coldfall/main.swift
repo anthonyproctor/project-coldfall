@@ -356,6 +356,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         applyDrip()
         meter.onReport = { [weak self] r in self?.applyBudgets(r) }
 
+        FileNode.showHidden = ui.showHiddenFiles
         // The VS Code behaviour: files the agent touches open themselves.
         watcher.onChanged = { [weak self] urls in
             guard let self else { return }
@@ -1566,6 +1567,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         let refresh = NSMenuItem(title: "Refresh Files", action: #selector(refreshTree), keyEquivalent: "r")
         refresh.target = self
         deskMenu.addItem(refresh)
+        // Finder's key for the same thing.
+        let hiddenItem = NSMenuItem(title: "Show Hidden Files", action: #selector(toggleHiddenFiles(_:)), keyEquivalent: ".")
+        hiddenItem.keyEquivalentModifierMask = [.command, .shift]
+        hiddenItem.target = self
+        hiddenItem.state = ui.showHiddenFiles ? .on : .off
+        deskMenu.addItem(hiddenItem)
         // No key equivalent: cmd-z lives in the Edit menu and reaches undoMove()
         // through the responder chain below. Two menu items sharing cmd-z would
         // leave which one fires up to AppKit.
@@ -3035,6 +3042,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     }
 
     @objc func refreshTree() { tree.refresh() }
+    @objc func toggleHiddenFiles(_ item: NSMenuItem?) {
+        ui.showHiddenFiles.toggle(); ui.save()
+        FileNode.showHidden = ui.showHiddenFiles
+        item?.state = ui.showHiddenFiles ? .on : .off
+        tree.relistAll()
+    }
     @objc func undoMove() { tree.undoLastMove() }
 
     // MARK: - NSSplitViewDelegate

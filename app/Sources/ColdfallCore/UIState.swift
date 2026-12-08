@@ -79,6 +79,8 @@ public struct UIState: Codable {
     /// When the Mac has been almost out of memory for a few minutes, put
     /// done, idle desks to sleep, biggest first (see MemoryHeal). Off unless chosen.
     public var memorySleep: Bool = false
+    /// The explorer lists dotfiles (.venv, .gitignore): cmd-shift-period.
+    public var showHiddenFiles: Bool = false
     /// Then, end what a stopped desk left running (see Leftovers). Off unless chosen.
     public var memoryLeftovers: Bool = false
     /// Desks whose messages from other desks wait for review (RelayReview),
@@ -133,6 +135,7 @@ public struct UIState: Codable {
         dripOn = try c.decodeIfPresent(Bool.self, forKey: .dripOn) ?? true
         simple = try c.decodeIfPresent(Bool.self, forKey: .simple) ?? false
         memorySleep = try c.decodeIfPresent(Bool.self, forKey: .memorySleep) ?? false
+        showHiddenFiles = try c.decodeIfPresent(Bool.self, forKey: .showHiddenFiles) ?? false
         memoryLeftovers = try c.decodeIfPresent(Bool.self, forKey: .memoryLeftovers) ?? false
         reviewMessages = try c.decodeIfPresent([String].self, forKey: .reviewMessages) ?? []
         heldRelays = try c.decodeIfPresent([RelayReview.Held].self, forKey: .heldRelays) ?? []

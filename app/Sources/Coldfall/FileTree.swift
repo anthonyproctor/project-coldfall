@@ -4,6 +4,8 @@ import ColdfallCore
 /// One entry in the tree. Children load lazily — a workspace can hold thousands
 /// of files and the tree should cost nothing until you open a folder.
 final class FileNode {
+    /// The explorer lists dotfiles (Show Hidden Files, cmd-shift-period).
+    static var showHidden = false
     let url: URL
     let isDir: Bool
     private var loaded = false
@@ -15,14 +17,17 @@ final class FileNode {
     }
 
     var name: String { url.lastPathComponent }
+    /// A folder that opens in the tree (.git is listed but stays shut).
+    var opens: Bool { isDir && TreeChange.opens(folder: name) }
 
     var children: [FileNode] {
-        guard isDir else { return [] }
+        guard opens else { return [] }
         if !loaded {
             loaded = true
-            let items = (try? FileManager.default.contentsOfDirectory(
+            let items = ((try? FileManager.default.contentsOfDirectory(
                 at: url, includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles])) ?? []
+                options: [])) ?? [])
+                .filter { TreeChange.shows($0.lastPathComponent, hidden: Self.showHidden) }
             // Keep the nodes still there, so folders open below stay open.
             let old = Dictionary(kids.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
             kids = items
@@ -40,7 +45,7 @@ final class FileNode {
 
     /// Each folder loaded so far, with the names it lists, keyed by path.
     func listed(into out: inout [String: Set<String>], nodes: inout [String: FileNode]) {
-        guard isDir, loaded else { return }
+        guard opens, loaded else { return }
         out[url.path] = Set(kids.map(\.name))
         nodes[url.path] = self
         for k in kids { k.listed(into: &out, nodes: &nodes) }
@@ -125,13 +130,25 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
         outline.reloadData()
     }
 
+    /// Every folder loaded so far lists again (Show Hidden Files changed);
+    /// folders open stay open, since their nodes are kept.
+    func relistAll() {
+        guard let root else { return }
+        var listed: [String: Set<String>] = [:], nodes: [String: FileNode] = [:]
+        root.listed(into: &listed, nodes: &nodes)
+        nodes.values.forEach { $0.invalidate() }
+        outline.reloadData()
+    }
+
     /// Files changed: reload only the shown folders whose listing is now
     /// different (see TreeChange). Edits to files already listed reload nothing.
     func refresh(changed urls: [URL]) {
         guard let root else { return }
         var listed: [String: Set<String>] = [:], nodes: [String: FileNode] = [:]
         root.listed(into: &listed, nodes: &nodes)
-        for dir in TreeChange.folders(changed: urls.map(\.path), listed: listed) {
+        let hidden = FileNode.showHidden
+        for dir in TreeChange.folders(changed: urls.map(\.path), listed: listed,
+                                      list: { TreeChange.names(in: $0, hidden: hidden) }) {
             guard let n = nodes[dir] else { continue }
             n.invalidate()
             outline.reloadItem(n === root ? nil : n, reloadChildren: true)
@@ -141,6 +158,7 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     @objc private func clicked() {
         guard let n = outline.item(atRow: outline.clickedRow) as? FileNode else { return }
         if n.isDir {
+            guard n.opens else { return }
             outline.isItemExpanded(n) ? outline.collapseItem(n) : outline.expandItem(n)
         } else {
             onOpen?(n.url)
@@ -154,7 +172,7 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
         ((item as? FileNode) ?? root!).children[i]
     }
     func outlineView(_ v: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        (item as? FileNode)?.isDir ?? false
+        (item as? FileNode)?.opens ?? false
     }
     // MARK: - drag and drop
 
@@ -273,7 +291,8 @@ final class FileTreeView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
         // folder opens. A typed ▸ used to sit in front of every folder and
         // never changed, whatever state the folder was in.
         cell.textField?.stringValue = n.name
-        cell.textField?.textColor = Theme.ui.text
+        // Dotfiles a step quieter, as Finder shows them.
+        cell.textField?.textColor = n.name.hasPrefix(".") ? Theme.ui.dimText : Theme.ui.text
         let symbol = n.isDir ? "folder.fill" : "doc.text"
         let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         cell.imageView?.image = img

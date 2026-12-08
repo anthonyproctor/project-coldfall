@@ -2317,6 +2317,11 @@ do {
             eq("tree change: a deleted file reloads its folder", TreeChange.folders(changed: ["/w/docs/plan.md"], listed: listed, list: gone), ["/w/docs"])
             eq("tree change: each folder once", TreeChange.folders(changed: ["/w/new/a", "/w/new/b"], listed: listed, list: list), ["/w"])
             eq("tree change: outside the tree, nothing", TreeChange.folders(changed: ["/elsewhere/x.md"], listed: listed, list: list), [])
+            eq("tree change: git's own writes reload nothing", TreeChange.folders(changed: ["/w/.git/index"], listed: listed, list: gone), [])
+            check("tree: dotfiles hidden by default", !TreeChange.shows(".venv", hidden: false) && TreeChange.shows("main.py", hidden: false))
+            check("tree: dotfiles with Show Hidden Files", TreeChange.shows(".venv", hidden: true) && TreeChange.shows(".gitignore", hidden: true))
+            check("tree: never .DS_Store", !TreeChange.shows(".DS_Store", hidden: true))
+            check("tree: .git listed but not opened", !TreeChange.opens(folder: ".git") && TreeChange.opens(folder: ".venv"))
         }
 
         // What the reader shows of a file (ReaderText).
