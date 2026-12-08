@@ -5933,6 +5933,7 @@ do {
     eq("sourcing: a claim comment marks it taken", cts.first?.claimedBy, ["other"])
     eq("sourcing: claimed by someone else, no card; a comment, or your own claim, still one", Sourcing.open(cts, me: "friend", dismissed: [], taken: []).map(\.number), [12, 13])
     check("sourcing: the claim says what marks it", Sourcing.claim(cts[0]).last?.hasPrefix(Sourcing.claimText) == true)
+    eq("sourcing: watching is the subscription, set on", Sourcing.watch("o/proj"), ["api", "--method", "PUT", "repos/o/proj/subscription", "-F", "subscribed=true", "-F", "ignored=false"])
     check("sourcing: listing asks for comments", Sourcing.listTasks("o/p").contains("number,title,body,url,author,assignees,comments"))
 
     let prs = #"[{"number":3,"title":"Parser tests","body":"Claude-sourced: closes #7\n\nAdded 12 tests","url":"https://github.com/o/proj/pull/3","author":{"login":"friend"},"isDraft":false},{"number":4,"title":"Ordinary","body":"fixes #2","url":"https://github.com/o/proj/pull/4","author":{"login":"x"},"isDraft":false},{"number":5,"title":"Draft","body":"Claude-sourced: closes #9","url":"u","author":{"login":"y"},"isDraft":true}]"#

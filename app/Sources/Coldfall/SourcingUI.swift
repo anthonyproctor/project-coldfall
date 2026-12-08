@@ -306,8 +306,28 @@ extension Controller {
         let r = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !r.isEmpty else { return }
         guard Sourcing.validRepo(r) else { NSSound.beep(); return }
-        if let i = c.follow.firstIndex(where: { $0.lowercased() == r.lowercased() }) { c.follow.remove(at: i) } else { c.follow.append(r) }
+        let following: Bool
+        if let i = c.follow.firstIndex(where: { $0.lowercased() == r.lowercased() }) { c.follow.remove(at: i); following = false }
+        else { c.follow.append(r); following = true }
         Sourcing.save(c)
         checkSourcing(force: true)
+        guard following, let gh = DeskConfig.which("gh") else { return }
+        // Coldfall only checks while it runs; GitHub tells you the rest of the time.
+        let w = NSAlert()
+        w.messageText = "Also watch \(r) on GitHub?"
+        w.informativeText = "Coldfall shows its tasks while it's running. Watching the project on GitHub means a new task also "
+            + "reaches you by GitHub's email and phone app when Coldfall is closed. It changes your GitHub notification "
+            + "settings for this project only; you can unwatch it on GitHub any time."
+        w.addButton(withTitle: "Watch on GitHub"); w.addButton(withTitle: "Not Now")
+        guard w.runModal() == .alertFirstButtonReturn else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let res = Sourcing.run(gh, Sourcing.watch(r), timeout: 30)
+            DispatchQueue.main.async {
+                guard !res.ok else { return }
+                let e = NSAlert(); e.messageText = "Couldn't watch \(r) on GitHub"
+                e.informativeText = res.err.split(separator: "\n").first.map(String.init) ?? ""
+                e.runModal()
+            }
+        }
     }
 }

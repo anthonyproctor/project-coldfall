@@ -256,12 +256,18 @@ case "source":
     let sub = args.count > 1 ? args[1] : "list"
     switch sub {
     case "follow", "unfollow":
-        guard args.count > 2, Sourcing.validRepo(args[2]) else { print("usage: coldfall-cli source \(sub) owner/repo"); exit(2) }
+        guard args.count > 2, Sourcing.validRepo(args[2]) else { print("usage: coldfall-cli source \(sub) owner/repo" + (sub == "follow" ? " [--watch]" : "")); exit(2) }
         let r = args[2]
         c.follow.removeAll { $0.lowercased() == r.lowercased() }
         if sub == "follow" { c.follow.append(r) }
         guard Sourcing.save(c) else { print("Couldn't write \(Sourcing.configPath)."); exit(1) }
         print(sub == "follow" ? "Following \(r): its open tasks come to Needs You." : "No longer following \(r).")
+        // `--watch`: also watch it on GitHub, for its email and phone notices while Coldfall is closed.
+        if sub == "follow", args.contains("--watch") {
+            guard let gh = DeskConfig.which("gh") else { print("Watching needs GitHub's gh."); exit(1) }
+            let w = Sourcing.run(gh, Sourcing.watch(r), timeout: 30)
+            print(w.ok ? "Watching \(r) on GitHub too." : "Couldn't watch \(r) on GitHub: \(w.err.split(separator: "\n").first ?? "")")
+        }
     case "tasks":
         guard let gh = DeskConfig.which("gh") else { print("Needs GitHub's gh, signed in."); exit(1) }
         guard !c.follow.isEmpty else { print("Not following any project. coldfall-cli source follow owner/repo"); exit(0) }
@@ -278,7 +284,7 @@ case "source":
         print("Taken here: " + (c.taken.isEmpty ? "none" : ""))
         for t in c.taken { print("  \(t.repo)#\(t.number)  \(t.title)  desk \(t.desk)" + (t.sent.map { "  sent: \($0)" } ?? "")) }
     default:
-        print("usage: coldfall-cli source [list|follow owner/repo|unfollow owner/repo|tasks]"); exit(2)
+        print("usage: coldfall-cli source [list|follow owner/repo [--watch]|unfollow owner/repo|tasks]"); exit(2)
     }
 
 case "edit-guard":

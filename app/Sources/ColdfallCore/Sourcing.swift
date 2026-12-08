@@ -237,6 +237,12 @@ public enum Sourcing {
         ["issue", "comment", String(t.number), "--repo", t.repo, "--body",
          claimText + " The work will come back as a pull request for review."]
     }
+    /// Watch a repository on GitHub, so its new tasks reach the person by
+    /// GitHub's email and phone app while Coldfall is closed. A setting on
+    /// their account: only on their say-so.
+    public static func watch(_ repo: String) -> [String] {
+        ["api", "--method", "PUT", "repos/\(repo)/subscription", "-F", "subscribed=true", "-F", "ignored=false"]
+    }
     public static func merge(_ p: Proposal) -> [String] {
         ["pr", "merge", String(p.number), "--repo", p.repo, "--squash"]
     }
