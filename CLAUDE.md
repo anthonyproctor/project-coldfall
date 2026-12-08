@@ -129,6 +129,15 @@ with BOTH `HOME` and `CFFIXED_USER_HOME` set (else it reads the real ~/.config/c
 (it then listens on 127.0.0.1 only), a stand-in `tmux` on PATH, and a throwaway Coldfall as the "Mac" on another test port. `scripts/hub-install.sh` builds and
 installs it on the Linux machine (systemd user service); `coldfall-cli remote hub <host>` points it at this Mac.
 
+Claude sourcing (see `Sourcing` in the core, `SourcingUI.swift` in the app): an owner posts tasks as GitHub issues labelled
+`claude-sourcing` (right-click a desk, Post a Task); a contributor follows the repository (`coldfall-cli source follow owner/repo`
+or the Desks menu), takes a task from Needs You (a comment on the issue, a copy under ~/Code/claude-sourcing, a fork where they
+can't push, a branch, a desk with the task typed but not sent), and sends it back as a pull request marked `Claude-sourced`;
+the owner's Needs You shows it to open or merge. Everything goes through the person's own `gh`, every ten minutes at most, and
+every post asks first. Settings live in `sourcing.json` beside desks.toml. `--terminal out.txt --feed --feed-sourcing`
+snapshots the cards. Its tests take and send back against local bare repositories through a stand-in `gh`: never point a
+test at a real repository on GitHub, and never post, comment or merge from a test.
+
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
 
