@@ -32,10 +32,17 @@ public enum Sourcing {
         public let url: String
         public let author: String
         public let assignees: [String]
-        public init(repo: String, number: Int, title: String, body: String, url: String, author: String, assignees: [String] = []) {
+        /// Who said on the issue that they're taking it (the claim comment).
+        /// Only people with access to a repository can be assigned, so the
+        /// comment is how a task taken by anyone shows as taken.
+        public let claimedBy: [String]
+        public init(repo: String, number: Int, title: String, body: String, url: String, author: String,
+                    assignees: [String] = [], claimedBy: [String] = []) {
             self.repo = repo; self.number = number; self.title = title; self.body = body
-            self.url = url; self.author = author; self.assignees = assignees
+            self.url = url; self.author = author; self.assignees = assignees; self.claimedBy = claimedBy
         }
+        /// Taken by someone: assigned, or claimed in a comment.
+        public var takers: [String] { assignees + claimedBy }
         public var key: String { "\(repo)#\(number)" }
     }
 
@@ -120,7 +127,9 @@ public enum Sourcing {
     private struct RawIssue: Decodable {
         let number: Int; let title: String; let body: String?; let url: String
         let author: Login?; let assignees: [Login]?
+        let comments: [Comment]?
     }
+    private struct Comment: Decodable { let author: Login?; let body: String? }
     private struct RawPR: Decodable {
         let number: Int; let title: String; let body: String?; let url: String
         let author: Login?; let isDraft: Bool?
@@ -129,7 +138,10 @@ public enum Sourcing {
     public static func tasks(json: String, repo: String) -> [Task] {
         guard let raw = try? JSONDecoder().decode([RawIssue].self, from: Data(json.utf8)) else { return [] }
         return raw.map { Task(repo: repo, number: $0.number, title: $0.title, body: $0.body ?? "", url: $0.url,
-                              author: $0.author?.login ?? "", assignees: ($0.assignees ?? []).compactMap(\.login)) }
+                              author: $0.author?.login ?? "", assignees: ($0.assignees ?? []).compactMap(\.login),
+                              claimedBy: ($0.comments ?? []).compactMap { c in
+                                  (c.body ?? "").hasPrefix(claimText) ? c.author?.login : nil
+                              }) }
     }
 
     /// Only pull requests that say they are Claude-sourced.
@@ -183,7 +195,7 @@ public enum Sourcing {
         let here = Set(taken.map(\.key))
         return tasks.filter { t in
             t.author.lowercased() != me.lowercased()
-                && (t.assignees.isEmpty || t.assignees.contains { $0.lowercased() == me.lowercased() })
+                && t.takers.allSatisfy { $0.lowercased() == me.lowercased() }
                 && !here.contains(t.key) && !dismissed.contains(t.key)
         }
     }
@@ -203,7 +215,7 @@ public enum Sourcing {
 
     public static func listTasks(_ repo: String) -> [String] {
         ["issue", "list", "--repo", repo, "--label", label, "--state", "open", "--limit", "50",
-         "--json", "number,title,body,url,author,assignees"]
+         "--json", "number,title,body,url,author,assignees,comments"]
     }
     public static func listProposals(_ repo: String) -> [String] {
         ["pr", "list", "--repo", repo, "--state", "open", "--limit", "50", "--search", "\"\(marker)\" in:body",
@@ -217,10 +229,13 @@ public enum Sourcing {
         let foot = "\n\n---\nPosted for Claude sourcing: take it on with your own Claude, and send the work back as a pull request for the owner to review."
         return ["issue", "create", "--repo", repo, "--title", title, "--body", body + foot, "--label", label]
     }
+    /// How the claim comment starts: what marks a task as taken.
+    public static let claimText = "Taking this one on with Claude."
+
     /// The note on the issue when it's taken, so nobody else starts on it.
     public static func claim(_ t: Task) -> [String] {
         ["issue", "comment", String(t.number), "--repo", t.repo, "--body",
-         "Taking this one on with Claude. The work will come back as a pull request for review."]
+         claimText + " The work will come back as a pull request for review."]
     }
     public static func merge(_ p: Proposal) -> [String] {
         ["pr", "merge", String(p.number), "--repo", p.repo, "--squash"]

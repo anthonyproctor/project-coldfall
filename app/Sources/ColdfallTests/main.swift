@@ -5928,6 +5928,12 @@ do {
     eq("sourcing: set aside stays aside", Sourcing.open(ts, me: "friend", dismissed: ["o/proj#7"], taken: []).map(\.number), [])
     eq("sourcing: taken here, no card", Sourcing.open(ts, me: "friend", dismissed: [], taken: [Sourcing.Taken(repo: "o/proj", number: 7, title: "", folder: "/x", branch: "b", desk: "d", remote: "origin")]).map(\.number), [])
     eq("sourcing: garbage reads as nothing", Sourcing.tasks(json: "nope", repo: "o/p"), [])
+    let claimed = #"[{"number":11,"title":"Claimed","body":"","url":"u","author":{"login":"owner"},"assignees":[],"comments":[{"author":{"login":"other"},"body":"Taking this one on with Claude. The work will come back as a pull request for review."}]},{"number":12,"title":"Just talk","body":"","url":"u","author":{"login":"owner"},"assignees":[],"comments":[{"author":{"login":"other"},"body":"Nice idea"}]},{"number":13,"title":"Mine already","body":"","url":"u","author":{"login":"owner"},"assignees":[],"comments":[{"author":{"login":"friend"},"body":"Taking this one on with Claude. More"}]}]"#
+    let cts = Sourcing.tasks(json: claimed, repo: "o/proj")
+    eq("sourcing: a claim comment marks it taken", cts.first?.claimedBy, ["other"])
+    eq("sourcing: claimed by someone else, no card; a comment, or your own claim, still one", Sourcing.open(cts, me: "friend", dismissed: [], taken: []).map(\.number), [12, 13])
+    check("sourcing: the claim says what marks it", Sourcing.claim(cts[0]).last?.hasPrefix(Sourcing.claimText) == true)
+    check("sourcing: listing asks for comments", Sourcing.listTasks("o/p").contains("number,title,body,url,author,assignees,comments"))
 
     let prs = #"[{"number":3,"title":"Parser tests","body":"Claude-sourced: closes #7\n\nAdded 12 tests","url":"https://github.com/o/proj/pull/3","author":{"login":"friend"},"isDraft":false},{"number":4,"title":"Ordinary","body":"fixes #2","url":"https://github.com/o/proj/pull/4","author":{"login":"x"},"isDraft":false},{"number":5,"title":"Draft","body":"Claude-sourced: closes #9","url":"u","author":{"login":"y"},"isDraft":true}]"#
     let ps = Sourcing.proposals(json: prs, repo: "o/proj")
