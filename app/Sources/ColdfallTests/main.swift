@@ -2344,15 +2344,24 @@ do {
                 eq("link: file alone", FileLink.split("src/app.py:42:7").path, "src/app.py")
                 eq("link: no number, no line", FileLink.split("notes.md").line, nil)
                 let files: Set<String> = ["/srv/demo/main.py", "/srv/demo/src/app.py", "/home/x/notes/todo.md"]
-                let has: (String) -> Bool = { files.contains($0) }
-                eq("link: found in the desk's folder", FileLink.resolve("main.py", in: ["/srv/demo"], home: "/home/x", isFile: has),
+                let has: (String) -> FileLink.Kind? = { files.contains($0) ? .file : (["/srv/demo/src", "/srv/demo"].contains($0) ? .folder : nil) }
+                eq("link: found in the desk's folder", FileLink.resolve("main.py", in: ["/srv/demo"], home: "/home/x", kind: has),
                    FileLink.Target(path: "/srv/demo/main.py", line: nil))
-                eq("link: the shell's folder first, then the desk's", FileLink.resolve("app.py:9", in: ["/srv/demo/src", "/srv/demo"], home: "/home/x", isFile: has),
+                eq("link: the shell's folder first, then the desk's", FileLink.resolve("app.py:9", in: ["/srv/demo/src", "/srv/demo"], home: "/home/x", kind: has),
                    FileLink.Target(path: "/srv/demo/src/app.py", line: 9))
-                eq("link: git's b/ prefix", FileLink.resolve("b/src/app.py", in: ["/srv/demo"], home: "/home/x", isFile: has)?.path, "/srv/demo/src/app.py")
-                eq("link: home", FileLink.resolve("~/notes/todo.md", in: [], home: "/home/x", isFile: has)?.path, "/home/x/notes/todo.md")
-                eq("link: a folder or a missing name is not a link", FileLink.resolve("src", in: ["/srv/demo"], home: "/home/x", isFile: has), nil)
-                eq("link: dot-dot stays tidy", FileLink.resolve("../main.py", in: ["/srv/demo/src"], home: "/home/x", isFile: has)?.path, "/srv/demo/main.py")
+                eq("link: git's b/ prefix", FileLink.resolve("b/src/app.py", in: ["/srv/demo"], home: "/home/x", kind: has)?.path, "/srv/demo/src/app.py")
+                eq("link: home", FileLink.resolve("~/notes/todo.md", in: [], home: "/home/x", kind: has)?.path, "/home/x/notes/todo.md")
+                eq("link: a folder opens a shell there", FileLink.resolve("src", in: ["/srv/demo"], home: "/home/x", kind: has),
+                   FileLink.Target(path: "/srv/demo/src", line: nil, kind: .folder))
+                eq("link: a missing name is not a link", FileLink.resolve("nope.py", in: ["/srv/demo"], home: "/home/x", kind: has), nil)
+                let gc = Desk(name: "ground-control", runtime: "claude", cwd: "/srv/gc")
+                let sh = Desk(name: "gc-shell", runtime: "shell", cwd: "/srv/gc")
+                eq("link: a folder goes to the shell already there", FileLink.desk(for: "/srv/gc", in: [gc, sh]), "gc-shell")
+                eq("link: else any desk there", FileLink.desk(for: "/srv/gc", in: [gc]), "ground-control")
+                eq("link: else none (a new shell)", FileLink.desk(for: "/srv/other", in: [gc]), nil)
+                eq("link: a new shell is named after its folder", DeskConfig.newShellDesk(in: [gc], cwd: "/srv/x", named: "Ground Control_copilot").name, "ground-control-copilot")
+                eq("link: and kept apart from a desk of that name", DeskConfig.newShellDesk(in: [gc], cwd: "/srv/x", named: "ground-control").name, "ground-control-2")
+                eq("link: dot-dot stays tidy", FileLink.resolve("../main.py", in: ["/srv/demo/src"], home: "/home/x", kind: has)?.path, "/srv/demo/main.py")
             }
         }
 
@@ -3571,7 +3580,7 @@ do {
 
     let s2 = DeskConfig.newShellDesk(in: desks, cwd: "/srv/demo")
     eq("shell: the next free name", s2.name, "shell-2")
-    eq("shell: a plain shell", s2.launchCommand(), "exec $SHELL -l")
+    eq("shell: a plain shell", s2.launchCommand(), #"exec "${SHELL:-/bin/zsh}" -l"#)
     eq("shell: in the folder asked for", s2.cwd, "/srv/demo")
     let s3 = DeskConfig.newShellDesk(in: desks + [s2], cwd: nil)
     eq("shell: and the one after", s3.name, "shell-3")

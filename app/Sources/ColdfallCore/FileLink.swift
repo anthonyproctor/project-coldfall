@@ -6,10 +6,13 @@ import Foundation
 /// Only names of files that exist count; anything else is left to the
 /// terminal (a URL still opens in the browser).
 public enum FileLink {
+    public enum Kind: Equatable { case file, folder }
     public struct Target: Equatable {
         public let path: String
         public let line: Int?
-        public init(path: String, line: Int?) { self.path = path; self.line = line }
+        /// A folder opens a shell there (or the desk already in it).
+        public let kind: Kind
+        public init(path: String, line: Int?, kind: Kind = .file) { self.path = path; self.line = line; self.kind = kind }
     }
 
     /// Characters a path can hold as terminals print them. Spaces end it:
@@ -46,10 +49,10 @@ public enum FileLink {
     }
 
     /// The file a clicked token names, tried against each folder in turn
-    /// (the shell's own folder first, then the desk's). `isFile` says
-    /// whether a path is a regular file; folders and missing names are nil.
+    /// (the shell's own folder first, then the desk's). `kind` says what a
+    /// path is, nil when there is nothing there.
     public static func resolve(_ token: String, in dirs: [String], home: String,
-                               isFile: (String) -> Bool = FileLink.isFile) -> Target? {
+                               kind: (String) -> Kind? = FileLink.kind) -> Target? {
         let (raw, line) = split(token)
         var p = raw
         if p.hasPrefix("file://") { p = String(p.dropFirst(7)) }
@@ -65,14 +68,22 @@ public enum FileLink {
         }
         for c in candidates {
             let full = (c as NSString).standardizingPath
-            if isFile(full) { return Target(path: full, line: line) }
+            if let k = kind(full) { return Target(path: full, line: k == .file ? line : nil, kind: k) }
         }
         return nil
     }
 
-    public static func isFile(_ path: String) -> Bool {
+    public static func kind(_ path: String) -> Kind? {
         var dir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && !dir.boolValue
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &dir) else { return nil }
+        return dir.boolValue ? .folder : .file
+    }
+
+    /// The desk a ⌘-clicked folder goes to: one already working in it (a
+    /// shell first), else nil and a new shell desk is made there.
+    public static func desk(for folder: String, in desks: [Desk]) -> String? {
+        let here = desks.filter { !$0.hidden && $0.host == nil && $0.resolvedCwd == folder }
+        return (here.first { $0.runtime == "shell" } ?? here.first)?.name
     }
 
     /// A process's working folder, so `cd src` then `ls` links names in src.

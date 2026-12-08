@@ -270,7 +270,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         sidebar.onBesideDesk = { [weak self] i in self?.openBeside(i) }
         DeskSession.onPaneExit = { [weak self] v in self?.paneExited(v) }
-        DeskSession.onOpenFile = { [weak self] t in self?.openReader(URL(fileURLWithPath: t.path), line: t.line) }
+        DeskSession.onOpenFile = { [weak self] t in
+            if t.kind == .folder { self?.openShell(in: t.path) }
+            else { self?.openReader(URL(fileURLWithPath: t.path), line: t.line) }
+        }
         tabs.onPromptHelper = { [weak self] in self?.openPromptHelper() }
         tabs.onSelect = { [weak self] n in
             guard let self, let i = self.deskIndex(n) else { return }
@@ -2271,6 +2274,19 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     @objc func startWaiting() {
         guard let n = waitingName, let i = deskIndex(n) else { return }
         show(i)
+    }
+
+    /// A folder ⌘-clicked in a desk's terminal: the desk already working
+    /// there, or a new shell desk named after the folder, started.
+    func openShell(in folder: String) {
+        if let n = FileLink.desk(for: folder, in: desks), let i = deskIndex(n) { show(i); return }
+        let d = DeskConfig.newShellDesk(in: desks, cwd: folder, named: (folder as NSString).lastPathComponent)
+        desks.append(d)
+        guard persist() else { return }
+        desks = DeskOrder.grouped(desks)
+        refreshRail()
+        installMenu()
+        if let i = deskIndex(d.name) { show(i) }
     }
 
     /// A new plain shell as its own desk, in the folder of the desk on screen.

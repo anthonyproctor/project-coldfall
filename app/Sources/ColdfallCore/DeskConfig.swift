@@ -156,8 +156,10 @@ public struct Desk {
         if let c = command, !c.isEmpty { return c }
         switch runtime {
         case "shell":
-            // `command = ""` is no command: a plain login shell.
-            return "exec $SHELL -l"
+            // `command = ""` is no command: a plain login shell. SHELL can be
+            // missing from a desk's environment (SwiftTerm passes on only a
+            // few variables), and `exec  -l` then fails: zsh, macOS's own.
+            return "exec \"${SHELL:-/bin/zsh}\" -l"
         case "claude":
             var parts = ["claude"]
             if let a = claudeAccount() { parts = ["CLAUDE_CONFIG_DIR=" + Shell.quote(a.path()), "claude"] }
@@ -329,10 +331,15 @@ public enum DeskConfig {
     /// A new plain-shell desk: "shell", or "shell-2", "shell-3" when taken,
     /// working in `cwd`. Its own desk, with its own terminal, rather than a
     /// split inside another desk.
-    public static func newShellDesk(in desks: [Desk], cwd: String?) -> Desk {
+    public static func newShellDesk(in desks: [Desk], cwd: String?, named base: String = "shell") -> Desk {
         let names = Set(desks.map { $0.name.lowercased() })
-        var name = "shell", n = 2
-        while names.contains(name) { name = "shell-\(n)"; n += 1 }
+        // A folder's name as a desk name: lower case, letters, digits and dashes.
+        let slug = base.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }
+            .reduce(into: "") { s, c in if !(c == "-" && (s.isEmpty || s.hasSuffix("-"))) { s.append(c) } }
+        let stem = slug.hasSuffix("-") ? String(slug.dropLast()) : slug
+        let first = stem.isEmpty ? "shell" : stem
+        var name = first, n = 2
+        while names.contains(name) { name = "\(first)-\(n)"; n += 1 }
         var d = Desk(name: name, runtime: "shell", cwd: cwd)
         d.declaredRuntime = true
         return d

@@ -362,6 +362,9 @@ final class Pane {
         // Hooks and desk-scoped behaviour key off this, same as the shell wrapper.
         env.append("CLAUDE_DESK=\(desk.name)")
         env.append("COLDFALL=1")
+        // SwiftTerm passes on only a few variables; a shell desk's
+        // `exec $SHELL -l` needs this one. The person's login shell.
+        if let pw = getpwuid(getuid()), let sh = pw.pointee.pw_shell { env.append("SHELL=\(String(cString: sh))") }
         // For a desk whose own command starts Claude: the trimmed servers,
         // for it to pass on (see McpTrim). Built-in desks get the flag directly.
         if let s = McpTrim.settingsJSON(off: desk.mcpOff) { env.append("\(McpTrim.envKey)=\(s)") }
@@ -1093,7 +1096,8 @@ final class DeskSession {
         p.terminal.onOutput = { [weak self] in self?.noteOutput() }
         p.terminal.onInput = { [weak self, weak t = p.terminal] b in self?.noteInput(b, from: t) }
         p.terminal.onExit = { [weak t = p.terminal] in if let v = t?.view { DeskSession.onPaneExit?(v) } }
-        // ⌘-click a file name the desk printed: it opens in the reader. Names
+        // ⌘-click a file name the desk printed: it opens in the reader; a
+        // folder's name opens a shell there (or the desk already in it). Names
         // are looked up in the shell's own folder (after a cd), then the desk's.
         p.terminal.onCommandClick = { [weak self, weak t = p.terminal] line, col in
             guard let self, self.desk.host == nil,

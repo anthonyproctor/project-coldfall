@@ -17,7 +17,8 @@ The window narrows again; desks on another machine; the phone hub for an always-
 - **⌘-click a file name in a desk's terminal** to open it in the reader, as VS Code's terminal does:
   `main.py` from `ls`, `src/app.py:42` from a traceback or compiler (it opens at line 42), `~/notes/todo.md`.
   Names are looked up in the shell's own folder (after a `cd`), then the desk's. Only files that exist
-  count; anything else is left to the terminal. Works in both terminal engines.
+  count; anything else is left to the terminal. Works in both terminal engines. A **folder's** name opens a
+  shell there: the desk already working in that folder if there is one, else a new shell desk named after it.
 - **Show Hidden Files** (⌘⇧., Finder's key; Desk menu): the explorer lists `.venv`, `.gitignore`,
   `.python-version` and the like, a little dimmer. `.git` is listed but doesn't open, and `.DS_Store` never shows.
 - **New desks show in the priority list.** That list shows running desks only, so a desk just added to
@@ -50,6 +51,9 @@ The window narrows again; desks on another machine; the phone hub for an always-
 Memory creep fixed; edit warnings and folder owners; review for desk-to-desk messages
 
 ### Fixed
+
+- A shell desk with no command of its own (New Shell Desk, ⌘N) started with "command not found: -l": desks
+  weren't given `SHELL`. They are now, and the shell falls back to zsh without it.
 
 - The window can be made narrower again. The usage line at the bottom, the pace warning and the Mac's
   memory refused to shorten, so a long week held the window at about 1600 points wide; they now end in
