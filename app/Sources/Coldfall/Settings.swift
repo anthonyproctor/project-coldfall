@@ -338,6 +338,13 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
                + "beside it shows no activity mark. If anything looks wrong, switch back and restart the desk.",
                  width: 350)]
         #endif
+        let fixSwitch = NSButton(checkboxWithTitle: "Suggest a fix when a shell command fails",
+                                 target: self, action: #selector(toggleFixCommands(_:)))
+        fixSwitch.state = UIState.load().fixCommands ? .on : .off
+        updLines += [caps("SHELL"), fixSwitch,
+            note("Mistype gti, cd into a folder spelled wrong, or forget mkdir -p, and the fix shows at the foot "
+               + "of the pane: Tab puts it on the line for you to check and run, any other key puts it away. "
+               + "Rules on this Mac only, nothing sent. Shells started from now on; zsh only.")]
         updLines.append(caps("UPDATES"))
         let upd = UpdateState.load()
         let updSwitch = NSButton(checkboxWithTitle: UpdateCheck.switchLabel, target: self,
@@ -928,6 +935,9 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     }
     @objc private func toggleWatchPRs(_ b: NSButton) {
         NotificationCenter.default.post(name: .coldfallWatchPRsChanged, object: b.state == .on)
+    }
+    @objc private func toggleFixCommands(_ sender: NSButton) {
+        NotificationCenter.default.post(name: .coldfallFixCommandsChanged, object: sender.state == .on)
     }
     @objc private func toggleNotify(_ sender: NSButton) {
         NotificationCenter.default.post(name: .coldfallNotifyChanged, object: sender.state == .on)

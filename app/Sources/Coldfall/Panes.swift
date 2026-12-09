@@ -36,6 +36,16 @@ final class DeskTerminalView: LocalProcessTerminalView {
     var onNotice: ((String) -> Void)?
     /// ⌘-click on a line (see PaneTerminal.onCommandClick).
     var onCommandClick: ((String, Int) -> Bool)?
+    /// The shell said a command failed (see CommandFix).
+    var onCommandFailed: ((CommandFix.Report) -> Void)?
+
+    /// Listen for the shell hook's OSC 7502, on every pane.
+    func listenForFailures() {
+        getTerminal().registerOscHandler(code: CommandFix.osc) { [weak self] data in
+            guard let r = CommandFix.parse(String(decoding: data, as: UTF8.self)) else { return }
+            self?.onCommandFailed?(r)
+        }
+    }
     /// A ⌘-click that opened a file: its mouse-up is ours too.
     private var tookClick = false
 
@@ -253,6 +263,74 @@ final class Pane {
         self.isAgent = isAgent
         terminal = PaneTerminals.make(isAgent: isAgent, ghostty: ghostty)
         box = PaneBox(term: terminal.view)
+        terminal.onCommandFailed = { [weak self] r in self?.failed(r) }
+    }
+
+    // MARK: a fix for a mistyped command
+
+    /// On while Settings has it on (see CommandFix).
+    static var fixesOn = true
+    /// What is offered under the pane now, for Tab.
+    private var fix: String?
+    /// Watches keys only while a fix is showing.
+    private var keyMonitor: Any?
+    deinit { if let m = keyMonitor { NSEvent.removeMonitor(m) } }
+
+    private func failed(_ r: CommandFix.Report) {
+        guard Pane.fixesOn else { return }
+        let out = CommandFix.output(rows: terminal.liveRows(), command: r.command)
+        let commands = Pane.commands(path: r.path).union(r.aliases).union(CommandFix.builtins)
+        let s = CommandFix.suggest(r, output: out, commands: commands, dirs: Pane.dirs(in:))
+        if ProcessInfo.processInfo.environment["COLDFALL_FIX_DEBUG"] != nil {
+            print("fix: status \(r.status), \(s == nil ? "no fix" : "fix: \(s!)")")
+            fflush(stdout)
+        }
+        setFix(s)
+    }
+
+    private func setFix(_ s: String?) {
+        fix = s
+        box.showFix(s)
+        if s == nil {
+            if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        } else if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                guard let self else { return e }
+                // Only keys meant for this pane's terminal.
+                guard let v = e.window?.firstResponder as? NSView, v === self.terminal.view || v.isDescendant(of: self.terminal.view)
+                else { return e }
+                return self.keyForFix(e) ? nil : e
+            }
+        }
+    }
+
+    /// Tab takes the fix onto the line (it is never run for you); Esc puts
+    /// it away; any other key puts it away and goes on to the shell.
+    private func keyForFix(_ e: NSEvent) -> Bool {
+        guard let f = fix else { return false }
+        setFix(nil)
+        let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+        if e.keyCode == 48, mods.isEmpty { terminal.send(text: f); return true }
+        if e.keyCode == 53 { return true }
+        return false
+    }
+
+    /// The programs on a PATH, read once per PATH.
+    private static var programCache: (path: String, names: Set<String>)?
+    static func commands(path: String) -> Set<String> {
+        if let c = programCache, c.path == path { return c.names }
+        let names = CommandFix.programs(path: path)
+        programCache = (path, names)
+        return names
+    }
+
+    static func dirs(in folder: String) -> [String] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: folder) else { return [] }
+        return names.filter { n in
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: (folder as NSString).appendingPathComponent(n), isDirectory: &isDir) && isDir.boolValue
+        }
     }
 
     /// End this pane's shell and everything running in it. The tree is read
@@ -332,6 +410,12 @@ final class Pane {
         // Quoted whole: a folder name can hold ; $() or a newline, and only
         // escaping spaces let those run as commands.
         let dir = Shell.quote(desk.resolvedCwd)
+        var command = command
+        if Pane.fixesOn, let hook = Pane.fixDir, let c = command {
+            let login = ProcessInfo.processInfo.environment["SHELL"].map { $0.hasSuffix("/zsh") }
+                ?? (getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell).hasSuffix("/zsh") } ?? false)
+            command = CommandFix.keepingHook(c, dir: hook, original: ProcessInfo.processInfo.environment["ZDOTDIR"], loginIsZsh: login)
+        }
         let line = command.map { "cd \(dir) && \($0)\n" } ?? "cd \(dir)\n"
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             self?.terminal.sendQuietly(line)
@@ -356,6 +440,20 @@ final class Pane {
         return env + additions(for: desk)
     }
 
+    /// The folder holding the hook's .zshenv, once it is written.
+    static var fixDir: String?
+
+    /// Write the hook where new shells will find it. Nil if it can't be.
+    static func installFixHook() {
+        let dir = NSString(string: "~/.local/share/coldfall/shell/zsh").expandingTildeInPath
+        let file = dir + "/.zshenv"
+        if (try? String(contentsOfFile: file, encoding: .utf8)) != CommandFix.zshenv {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? CommandFix.zshenv.write(toFile: file, atomically: true, encoding: .utf8)
+        }
+        fixDir = (try? String(contentsOfFile: file, encoding: .utf8)) == CommandFix.zshenv ? dir : nil
+    }
+
     /// What Coldfall adds to a desk's environment, as "KEY=value".
     static func additions(for desk: Desk) -> [String] {
         var env: [String] = []
@@ -368,6 +466,12 @@ final class Pane {
         // For a desk whose own command starts Claude: the trimmed servers,
         // for it to pass on (see McpTrim). Built-in desks get the flag directly.
         if let s = McpTrim.settingsJSON(off: desk.mcpOff) { env.append("\(McpTrim.envKey)=\(s)") }
+        // The hook that says when a command failed (see CommandFix): this
+        // zsh reads Coldfall's .zshenv first, which hands back to your own.
+        if fixesOn, let dir = Pane.fixDir {
+            if let mine = ProcessInfo.processInfo.environment["ZDOTDIR"] { env.append("COLDFALL_ZDOTDIR_ORIG=\(mine)") }
+            env.append("ZDOTDIR=\(dir)")
+        }
         return env
     }
 }
@@ -558,6 +662,24 @@ final class PaneBox: NSView {
     /// and background, so the pane says which desk it is without being read.
     var tint: String? { didSet { if tint != oldValue { restyle() } } }
     private weak var term: NSView?
+    /// A fix for the command that just failed (see Pane.failed).
+    private let fixLabel = NSTextField(labelWithString: "")
+    private let fixPill = NSView()
+
+    /// Show a fix in grey at the foot of the card, or put it away.
+    func showFix(_ s: String?) {
+        guard let s else { fixPill.isHidden = true; return }
+        let mono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let t = NSMutableAttributedString(string: "Tab  ", attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor])
+        t.append(NSAttributedString(string: s, attributes: [.font: mono, .foregroundColor: NSColor.labelColor]))
+        t.append(NSAttributedString(string: "    esc", attributes: [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor]))
+        fixLabel.attributedStringValue = t
+        fixLabel.toolTip = "Tab puts this on the line for you to check and run. Esc or any other key puts it away."
+        fixPill.toolTip = fixLabel.toolTip
+        fixPill.isHidden = false
+    }
 
     init(term: NSView) {
         super.init(frame: .zero)
@@ -572,6 +694,18 @@ final class PaneBox: NSView {
         addSubview(card)
         card.addSubview(header)
         card.addSubview(term)
+        fixPill.translatesAutoresizingMaskIntoConstraints = false
+        fixPill.wantsLayer = true
+        fixPill.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor
+        fixPill.layer?.cornerRadius = 7
+        fixPill.layer?.borderWidth = 1
+        fixPill.layer?.borderColor = NSColor.separatorColor.cgColor
+        fixPill.isHidden = true
+        fixLabel.translatesAutoresizingMaskIntoConstraints = false
+        fixLabel.lineBreakMode = .byTruncatingMiddle
+        fixLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        fixPill.addSubview(fixLabel)
+        card.addSubview(fixPill)
 
         // Text butting against the frame is the first thing that makes a
         // terminal feel cheap, and the card rather than the terminal owns the
@@ -591,6 +725,13 @@ final class PaneBox: NSView {
             term.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -y),
             term.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: x),
             term.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -x),
+            fixPill.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            fixPill.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10),
+            fixPill.leadingAnchor.constraint(greaterThanOrEqualTo: card.leadingAnchor, constant: 12),
+            fixLabel.leadingAnchor.constraint(equalTo: fixPill.leadingAnchor, constant: 10),
+            fixLabel.trailingAnchor.constraint(equalTo: fixPill.trailingAnchor, constant: -10),
+            fixLabel.topAnchor.constraint(equalTo: fixPill.topAnchor, constant: 5),
+            fixLabel.bottomAnchor.constraint(equalTo: fixPill.bottomAnchor, constant: -5),
         ])
         restyle()
     }

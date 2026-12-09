@@ -615,6 +615,7 @@ final class GhosttyPaneTerminal: PaneTerminal {
     var onTitle: ((String) -> Void)?
     var onExit: (() -> Void)?
     var onCommandClick: ((String, Int) -> Bool)? { get { gview.onCommandClick } set { gview.onCommandClick = newValue } }
+    var onCommandFailed: ((CommandFix.Report) -> Void)?
     /// SwiftTerm's delegate has no meaning here; exits come through onExit.
     weak var exitDelegate: LocalProcessTerminalViewDelegate?
 
@@ -676,6 +677,7 @@ final class GhosttyPaneTerminal: PaneTerminal {
         for s in scanner.feed(bytes) {
             switch s.code {
             case 7501: if let r = ProgramStatus.parse(s.payload) { onStatus?(r) }
+            case CommandFix.osc: if let r = CommandFix.parse(s.payload) { onCommandFailed?(r) }
             case 9, 99, 777: if let m = TerminalNotice.message(code: s.code, payload: s.payload) { onNotice?(m) }
             default: break      // titles reach us from Ghostty itself
             }

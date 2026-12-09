@@ -27,6 +27,8 @@ protocol PaneTerminal: AnyObject {
     var onCommandClick: ((String, Int) -> Bool)? { get set }
     /// The program ended.
     var onExit: (() -> Void)? { get set }
+    /// The shell said a command failed (OSC 7502; see CommandFix).
+    var onCommandFailed: ((CommandFix.Report) -> Void)? { get set }
     /// SwiftTerm reports exits and titles through its own delegate.
     var exitDelegate: LocalProcessTerminalViewDelegate? { get set }
 
@@ -61,6 +63,7 @@ final class ClassicTerminal: PaneTerminal {
         term = DeskTerminalView(frame: .zero)
         term.translatesAutoresizingMaskIntoConstraints = false
         if listensForStatus { term.listenForStatus() }
+        term.listenForFailures()
         Theme.apply(to: term)
     }
 
@@ -69,6 +72,7 @@ final class ClassicTerminal: PaneTerminal {
     var onStatus: ((ProgramStatus.Report) -> Void)? { get { term.onStatus } set { term.onStatus = newValue } }
     var onNotice: ((String) -> Void)? { get { term.onNotice } set { term.onNotice = newValue } }
     var onCommandClick: ((String, Int) -> Bool)? { get { term.onCommandClick } set { term.onCommandClick = newValue } }
+    var onCommandFailed: ((CommandFix.Report) -> Void)? { get { term.onCommandFailed } set { term.onCommandFailed = newValue } }
     // SwiftTerm's delegate carries these two.
     var onTitle: ((String) -> Void)?
     var onExit: (() -> Void)?

@@ -59,6 +59,8 @@ public struct UIState: Codable {
     /// A banner (or, with Coldfall in front, a sound) when a desk you aren't
     /// looking at needs you or finishes, on the agent's own word.
     public var notifyDesks: Bool = true
+    /// A fix under a shell pane when a command fails, for Tab (see CommandFix).
+    public var fixCommands: Bool = true
     /// The inbox page over Tailscale (see Inbox). Off until turned on.
     public var inboxOn: Bool = false
     /// Notifications to phones that asked for them from the inbox (see
@@ -141,6 +143,7 @@ public struct UIState: Codable {
         keepDesksRunning = try c.decodeIfPresent(Bool.self, forKey: .keepDesksRunning) ?? false
         runningDesks = try c.decodeIfPresent([String].self, forKey: .runningDesks) ?? []
         notifyDesks = try c.decodeIfPresent(Bool.self, forKey: .notifyDesks) ?? true
+        fixCommands = try c.decodeIfPresent(Bool.self, forKey: .fixCommands) ?? true
         inboxOn = try c.decodeIfPresent(Bool.self, forKey: .inboxOn) ?? false
         pushOn = try c.decodeIfPresent(Bool.self, forKey: .pushOn) ?? false
         watchPRs = try c.decodeIfPresent(Bool.self, forKey: .watchPRs) ?? false

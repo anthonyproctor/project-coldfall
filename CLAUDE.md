@@ -142,6 +142,13 @@ The reader edits text files (see `ReaderEdit` in the core: what can be edited, w
 disk, Return and Tab indentation, New File names, which editor Open in Editor picks, never a file's default app).
 `--open <file> --reader-edit` snapshots a file in the editor with a change not saved.
 
+A shell pane offers a fix when a command fails (see `CommandFix` in the core): Coldfall's shells start with
+`ZDOTDIR` at `~/.local/share/coldfall/shell/zsh`, whose `.zshenv` hands ZDOTDIR back, reads the person's own
+`.zshenv` and adds a hook that writes OSC 7502 after a failure; the app reads what the command printed off the
+screen and shows the fix in grey for Tab. Its tests run the hook in a real zsh with a made-up home.
+`--terminal out.txt --split --fix-demo "git status"` snapshots the hint; `COLDFALL_FIX_DEBUG=1` prints each
+failure and fix. To try it live, give a throwaway desk a mistyped `command`.
+
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
 

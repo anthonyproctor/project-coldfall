@@ -8,6 +8,14 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A fix when a shell command fails.** Mistype `gti status`, `cd` into a folder spelled wrong, forget
+  `mkdir -p`, run a script that isn't executable, or a command that needs `sudo`, and the likely fix shows
+  in grey at the foot of the pane. **Tab** puts it on the line for you to check and run; any other key puts
+  it away. git, gh and npm's own "did you mean" are used when they give one. Rules on this Mac only,
+  nothing is sent. zsh, in shells started after this update. Settings ▸ General ▸ Shell turns it off.
+
 ## [0.3.76] - 2026-12-08
 
 Drag a tab out into its own window; New File suggests a name

@@ -453,6 +453,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             self.inboxServer?.stop()
             self.applyInbox()
         }
+        NotificationCenter.default.addObserver(forName: .coldfallFixCommandsChanged, object: nil, queue: .main) {
+            [weak self] n in
+            guard let self, let on = n.object as? Bool else { return }
+            self.ui.fixCommands = on
+            Pane.fixesOn = on
+            if on, Pane.fixDir == nil { Pane.installFixHook() }
+            self.ui.save()
+        }
         NotificationCenter.default.addObserver(forName: .coldfallNotifyChanged, object: nil, queue: .main) {
             [weak self] n in
             guard let self, let on = n.object as? Bool else { return }
@@ -633,6 +641,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 }
                 // `--split`: with a shell pane beside it, to see the cards.
                 if CommandLine.arguments.contains("--split") { s.addPaneForPicture() }
+                // `--fix-demo "git status"`: that fix offered at the foot of the last pane.
+                if let k = CommandLine.arguments.firstIndex(of: "--fix-demo"), k + 1 < CommandLine.arguments.count {
+                    s.panes.last?.box.showFix(CommandLine.arguments[k + 1])
+                }
             }
             // `--open <file>`: that file in the reader.
             if let k = CommandLine.arguments.firstIndex(of: "--open"), k + 1 < CommandLine.arguments.count {
@@ -1336,6 +1348,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // COLDFALL_TERMINAL overrides the setting for one run, for trying it.
         Pane.wantsGhostty = (ProcessInfo.processInfo.environment["COLDFALL_TERMINAL"] ?? ui.terminal) == "ghostty"
             && !CommandLine.arguments.contains("--snapshot")
+        Pane.fixesOn = ui.fixCommands
+        if ui.fixCommands, !CommandLine.arguments.contains("--snapshot") { Pane.installFixHook() }
         if !args.contains("--snapshot") {
             let heldNow = Set(Holder.held())
             for d in desks where heldNow.contains(d.name) { openRemotely(d.name, show: false) }
@@ -5215,6 +5229,7 @@ extension Notification.Name {
     static let coldfallSleepChanged = Notification.Name("coldfallSleepChanged")
     static let coldfallTerminalChanged = Notification.Name("coldfallTerminalChanged")
     static let coldfallNotifyChanged = Notification.Name("coldfallNotifyChanged")
+    static let coldfallFixCommandsChanged = Notification.Name("coldfallFixCommandsChanged")
     static let coldfallWatchPRsChanged = Notification.Name("coldfallWatchPRsChanged")
     static let coldfallMemoryHealChanged = Notification.Name("coldfallMemoryHealChanged")
     static let coldfallDripChanged = Notification.Name("coldfallDripChanged")

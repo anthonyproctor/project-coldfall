@@ -6069,6 +6069,90 @@ do {
     eq("new file: needs a name", ReaderEdit.newFile("  ", in: "/srv/demo", exists: { _ in false }).path, nil)
 }
 
+// MARK: - a fix for a mistyped command (CommandFix)
+do {
+    let cmds: Set<String> = ["git", "ls", "cat", "python3", "pip3", "grep", "go", "gh", "npm", "mkdir", "chmod", "cd", "make"]
+    func fix(_ c: String, _ st: Int = 1, _ out: String = "", dirs: [String] = []) -> String? {
+        CommandFix.suggest(CommandFix.Report(status: st, command: c, cwd: "/srv/demo", path: ""), output: out,
+                           commands: cmds, dirs: { _ in dirs })
+    }
+    eq("fix: a swapped program name", fix("gti status", 127, "zsh: command not found: gti"), "git status")
+    eq("fix: sl is ls", fix("sl -la", 127, "zsh: command not found: sl"), "ls -la")
+    eq("fix: python is python3 here", fix("python app.py", 127, "zsh: command not found: python"), "python3 app.py")
+    eq("fix: keeps env and sudo in front", fix("FOO=1 sudo gti push", 127, "zsh: command not found: gti"), "FOO=1 sudo git push")
+    eq("fix: the word the shell named, in a chain", fix("cd /srv/demo && gti status", 127, "zsh: command not found: gti"), "cd /srv/demo && git status")
+    eq("fix: bash says it the other way", fix("gti log", 127, "bash: gti: command not found"), "git log")
+    eq("fix: cd in a chain", fix("cd Dcouments && ls", 1, "cd: no such file or directory: Dcouments", dirs: ["Documents"]), "cd Documents && ls")
+    eq("fix: no sudo in front of a chain", fix("cd /srv && cat secret", 1, "cat: secret: Permission denied"), nil)
+    eq("fix: nothing near enough", fix("qqqqzz", 127, "zsh: command not found: qqqqzz"), nil)
+    eq("fix: git names the command", fix("git stauts", 1, "git: 'stauts' is not a git command. See 'git --help'.\n\nThe most similar command is\n\tstatus"), "git status")
+    eq("fix: git keeps the rest", fix("git comit -m 'x y'", 1, "git: 'comit' is not a git command. See 'git --help'.\n\nThe most similar commands are\n\tcommit\n\tclone"), "git commit -m 'x y'")
+    eq("fix: gh did you mean", fix("gh prr list", 1, "unknown command \"prr\" for \"gh\"\n\nDid you mean this?\n\tpr\n"), "gh pr list")
+    eq("fix: npm offers a whole command", fix("npm isntall", 1, "Unknown command: \"isntall\"\n\nDid you mean this?\n    npm install # Install a package\n"), "npm install")
+    eq("fix: git push with no upstream", fix("git push", 128, "fatal: The current branch topic has no upstream branch.\nTo push the current branch and set the remote as upstream, use\n\n    git push --set-upstream origin topic\n"), "git push --set-upstream origin topic")
+    eq("fix: cd into a near name", fix("cd Dcouments", 1, "cd: no such file or directory: Dcouments", dirs: ["Documents", "Desktop"]), "cd Documents")
+    eq("fix: cd case only", fix("cd code", 1, "cd: no such file or directory: code", dirs: ["Code"]), "cd Code")
+    eq("fix: cd keeps the path in front", fix("cd ~/Code/deskwrok", 1, "cd: no such file or directory: ~/Code/deskwrok", dirs: ["deskwork"]), "cd ~/Code/deskwork")
+    eq("fix: cd with nothing close", fix("cd zzz", 1, "cd: no such file or directory: zzz", dirs: ["Documents"]), nil)
+    eq("fix: mkdir -p", fix("mkdir a/b/c", 1, "mkdir: a/b: No such file or directory"), "mkdir -p a/b/c")
+    eq("fix: a script never made executable", fix("./run.sh --fast", 126, "zsh: permission denied: ./run.sh"), "chmod +x ./run.sh && ./run.sh --fast")
+    eq("fix: sudo when it needs root", fix("cat /etc/sudoers", 1, "cat: /etc/sudoers: Permission denied"), "sudo cat /etc/sudoers")
+    eq("fix: never sudo for git's key trouble", fix("git push", 128, "git@github.com: Permission denied (publickey)."), nil)
+    eq("fix: never sudo for macOS privacy", fix("ls ~/Library/Mail", 1, "ls: Mail: Operation not permitted\nPermission denied"), nil)
+    eq("fix: Ctrl-C is not a mistake", fix("gti status", 130, "zsh: command not found: gti"), nil)
+    eq("fix: an ordinary failure has none", fix("grep foo bar.txt", 2, "grep: bar.txt: No such file or directory"), nil)
+    eq("fix: several lines have none", fix("gti\nls", 127, "zsh: command not found: gti"), nil)
+    eq("fix: distance counts a swap as one", CommandFix.distance("gti", "git"), 1)
+    eq("fix: output is what came after the command",
+       CommandFix.output(rows: ["old", "me@mac ~ % gti status", "zsh: command not found: gti", "", ""], command: "gti status"),
+       "zsh: command not found: gti")
+    eq("fix: a tab kept as NULs on screen", fix("git stauts", 1, CommandFix.output(rows: ["% git stauts", "git: 'stauts' is not a git command.", "The most similar command is", "\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}status"], command: "git stauts")), "git status")
+    let b = { (s: String) in Data(s.utf8).base64EncodedString() }
+    let r = CommandFix.parse("127;\(b("gti status"));\(b("/srv/demo"));\(b("/usr/bin:/bin"));\(b("ll la"))")
+    eq("fix: the hook's report reads back", r, CommandFix.Report(status: 127, command: "gti status", cwd: "/srv/demo", path: "/usr/bin:/bin", aliases: ["ll", "la"]))
+    eq("fix: a report with no command is nothing", CommandFix.parse("1;;;"), nil)
+    eq("hook: the shell desk's own zsh is already running", CommandFix.keepingHook("exec zsh -l", dir: "/srv/demo/z", original: nil, loginIsZsh: true), nil)
+    eq("hook: so is $SHELL when that is zsh", CommandFix.keepingHook("exec $SHELL -l", dir: "/srv/demo/z", original: nil, loginIsZsh: true), nil)
+    eq("hook: another start of zsh is given it", CommandFix.keepingHook("exec zsh -i -o vi", dir: "/srv/demo/z", original: "/srv/demo/me", loginIsZsh: true),
+       "exec env ZDOTDIR='/srv/demo/z' COLDFALL_ZDOTDIR_ORIG='/srv/demo/me' zsh -i -o vi")
+    eq("hook: not $SHELL when that is bash", CommandFix.keepingHook("exec $SHELL -l", dir: "/srv/demo/z", original: nil, loginIsZsh: false), "exec $SHELL -l")
+    eq("hook: an agent's command is left alone", CommandFix.keepingHook("claude --resume", dir: "/srv/demo/z", original: nil, loginIsZsh: true), "claude --resume")
+
+    // The hook itself, in a real zsh with a made-up home: the person's own
+    // files still run, ZDOTDIR is theirs again, and only a failure reports.
+    let fm = FileManager.default
+    let tmp = (NSTemporaryDirectory() as NSString).appendingPathComponent("cf-fix-\(getpid())")
+    let z = tmp + "/z", home = tmp + "/home"
+    try? fm.createDirectory(atPath: z, withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: home, withIntermediateDirectories: true)
+    try? CommandFix.zshenv.write(toFile: z + "/.zshenv", atomically: true, encoding: .utf8)
+    try? "echo ENV-RAN\n".write(toFile: home + "/.zshenv", atomically: true, encoding: .utf8)
+    try? "echo \"RC-RAN [$ZDOTDIR]\"\n".write(toFile: home + "/.zshrc", atomically: true, encoding: .utf8)
+    if fm.isExecutableFile(atPath: "/bin/zsh") {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = ["-i"]
+        p.currentDirectoryURL = URL(fileURLWithPath: tmp)
+        p.environment = ["HOME": home, "PATH": "/usr/bin:/bin", "ZDOTDIR": z, "TERM": "dumb"]
+        let inp = Pipe(), out = Pipe()
+        p.standardInput = inp; p.standardOutput = out; p.standardError = out
+        try? p.run()
+        inp.fileHandleForWriting.write(Data("gti status\ntrue\nexit\n".utf8))
+        try? inp.fileHandleForWriting.close()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let text = String(decoding: data, as: UTF8.self)
+        check("hook: the person's own .zshenv still runs", text.contains("ENV-RAN"))
+        check("hook: and their .zshrc, with ZDOTDIR put back", text.contains("RC-RAN []"))
+        var scan = OscScanner()
+        let seqs = scan.feed(Array(data)).filter { $0.code == CommandFix.osc }
+        eq("hook: one report, for the failure only", seqs.count, 1)
+        eq("hook: it says what failed", seqs.first.flatMap { CommandFix.parse($0.payload) }?.command, "gti status")
+        eq("hook: with its status", seqs.first.flatMap { CommandFix.parse($0.payload) }?.status, 127)
+    }
+    try? fm.removeItem(atPath: tmp)
+}
+
 // MARK: - the suite must not touch a real home directory
 //
 // Checked LAST, after every other test has run. A test that writes to the
