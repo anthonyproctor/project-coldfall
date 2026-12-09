@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.76] - 2026-12-08
+
+Drag a tab out into its own window; New File suggests a name
+
 ### Added
 
 - **Drag a tab out of the window** to put its desk in a window of its own, where you let go (on the screen you
@@ -1743,7 +1747,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.75...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.76...HEAD
+[0.3.76]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.75...v0.3.76
 [0.3.75]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.74...v0.3.75
 [0.3.74]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.73...v0.3.74
 [0.3.73]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.72...v0.3.73
