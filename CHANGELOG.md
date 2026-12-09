@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.75] - 2026-12-08
+
+Edit files in the reader, New File, Open in Editor
+
 ### Added
 
 - **Edit files in the reader.** **Edit** on a reader tab turns it into a small code editor: what you paste goes in
@@ -1726,7 +1730,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.74...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.75...HEAD
+[0.3.75]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.74...v0.3.75
 [0.3.74]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.73...v0.3.74
 [0.3.73]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.72...v0.3.73
 [0.3.72]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.71...v0.3.72
