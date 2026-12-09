@@ -8,6 +8,19 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Drag a tab out of the window** to put its desk in a window of its own, where you let go (on the screen you
+  dropped it on). Open in New Window and ⌘⇧O do the same.
+- **New File suggests a name** from what your desks said lately: the newest file name mentioned that isn't in
+  the folder yet, so when the desk teaching you says "now create orbit.py", the box offers `orbit.py` and **Tab**
+  fills it in (Create with the box empty takes it too).
+
+### Fixed
+
+- A text box in a Coldfall question (New File, Rename, Follow a Project, Post a Task) now has the keyboard when
+  the question opens.
+
 ## [0.3.75] - 2026-12-08
 
 Edit files in the reader, New File, Open in Editor

@@ -291,6 +291,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             self.stopDesk(i)
         }
         tabs.plusMenu = { [weak self] in self?.tabPlusMenu() }
+        tabs.onTearOff = { [weak self] name, at in self?.popOut(name, droppedAt: at) }
         tabs.onMove = { [weak self] name, before, into in
             self?.changeTabs { $0.move(name, before: before, shown: self?.tabRow ?? [], into: into) }
         }
@@ -2075,6 +2076,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         f.stringValue = old
         a.accessoryView = f
+        // Laid out first, or the alert gives the keys to its first button.
+        a.layout()
         a.window.initialFirstResponder = f
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let new = f.stringValue.trimmingCharacters(in: .whitespaces)
@@ -3123,14 +3126,31 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         let folder = d.resolvedCwd
         let a = NSAlert()
         a.messageText = "New file in \((folder as NSString).abbreviatingWithTildeInPath)"
-        a.informativeText = "A name, like orbit.py, or a path inside the folder, like src/orbit.py."
+        a.informativeText = "A name, or a path inside the folder (folder/name)."
+        // A name from what the desks said lately: the one on screen first,
+        // then the others that wrote most recently (a desk teaching you, say).
+        var said: [String] = []
+        if let v = visible { said.append(v.screenText(lines: 300)) }
+        let others = sessions.values.filter { $0.started && $0 !== visible }
+            .sorted { ($0.lastOutput ?? .distantPast) > ($1.lastOutput ?? .distantPast) }.prefix(4)
+        said += others.map { $0.screenText(lines: 300) }
+        let guess = ReaderEdit.suggestedName(from: said) {
+            FileManager.default.fileExists(atPath: (folder as NSString).appendingPathComponent($0))
+        }
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        f.placeholderString = "orbit.py"
+        f.placeholderString = guess.map { "\($0)   (Tab to use it)" } ?? "a name, like main.py"
+        let filler = TabFill(guess)
+        f.delegate = filler
         a.accessoryView = f
-        a.window.initialFirstResponder = f
         a.addButton(withTitle: "Create"); a.addButton(withTitle: "Cancel")
+        // Laid out (buttons and all) first, or the alert gives the keys to its first button.
+        a.layout()
+        a.window.initialFirstResponder = f
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        let r = ReaderEdit.newFile(f.stringValue, in: folder)
+        _ = filler
+        // Create with the box empty takes the suggestion.
+        let typed = f.stringValue.trimmingCharacters(in: .whitespaces)
+        let r = ReaderEdit.newFile(typed.isEmpty ? (guess ?? "") : typed, in: folder)
         guard let path = r.path else {
             let e = NSAlert(); e.messageText = "Couldn't make that file"; e.informativeText = r.problem ?? ""; e.runModal()
             return
@@ -3729,6 +3749,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         f.stringValue = was
         f.placeholderString = "Group name"
         a.accessoryView = f
+        // Laid out first, or the alert gives the keys to its first button.
+        a.layout()
         a.window.initialFirstResponder = f
         return a.runModal() == .alertFirstButtonReturn ? f.stringValue : nil
     }
@@ -5206,4 +5228,15 @@ extension Notification.Name {
     /// Settings asked for the Remove Files dialog, which the controller owns.
     static let coldfallOpenUninstall = Notification.Name("coldfallOpenUninstall")
     static let coldfallConfirmStartChanged = Notification.Name("coldfallConfirmStartChanged")
+}
+
+/// Tab in the New File box fills in the suggested name.
+final class TabFill: NSObject, NSTextFieldDelegate {
+    let name: String?
+    init(_ name: String?) { self.name = name }
+    func control(_ c: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        guard sel == #selector(NSResponder.insertTab(_:)), let n = name, textView.string.isEmpty else { return false }
+        textView.string = n
+        return true
+    }
 }

@@ -100,7 +100,7 @@ extension Controller {
 
     /// Open in New Window: the desk leaves the main window (or was never in
     /// it) for one of its own, starting if it isn't running.
-    func popOut(_ name: String) {
+    func popOut(_ name: String, droppedAt point: NSPoint? = nil) {
         guard let i = deskIndex(name) else { return }
         if let w = deskWindows[name] { w.front(); return }
         let d = desks[i]
@@ -126,8 +126,9 @@ extension Controller {
         }()
         s.container.delegate = self
         let screens = NSScreen.screens.map { DeskWindow.numbers($0.visibleFrame) }
-        let frame = DeskWindowPlace.frame(saved: ui.deskWindows[name], screens: screens,
-                                          mainWindow: DeskWindow.numbers(window.frame))
+        let frame = point.map { DeskWindowPlace.frame(droppedAt: [Double($0.x), Double($0.y)], saved: ui.deskWindows[name], screens: screens) }
+            ?? DeskWindowPlace.frame(saved: ui.deskWindows[name], screens: screens,
+                                     mainWindow: DeskWindow.numbers(window.frame))
         let w = DeskWindow(name: name, session: s, frame: frame)
         w.onClose = { [weak self] in self?.deskWindowClosed(name) }
         w.onFrame = { [weak self] f in

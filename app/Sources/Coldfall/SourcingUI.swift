@@ -249,8 +249,10 @@ extension Controller {
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 90))
         box.addSubview(title); box.addSubview(body)
         a.accessoryView = box
-        a.window.initialFirstResponder = title
         a.addButton(withTitle: "Post Task"); a.addButton(withTitle: "Cancel")
+        // Laid out (buttons and all) first, or the alert gives the keys to its first button.
+        a.layout()
+        a.window.initialFirstResponder = title
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let t = title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { NSSound.beep(); return }
@@ -300,8 +302,10 @@ extension Controller {
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         f.placeholderString = "owner/repository"
         a.accessoryView = f
-        a.window.initialFirstResponder = f
         a.addButton(withTitle: "Follow"); a.addButton(withTitle: "Cancel")
+        // Laid out (buttons and all) first, or the alert gives the keys to its first button.
+        a.layout()
+        a.window.initialFirstResponder = f
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let r = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !r.isEmpty else { return }

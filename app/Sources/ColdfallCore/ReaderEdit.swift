@@ -99,6 +99,27 @@ public enum ReaderEdit {
         return (path, nil)
     }
 
+    /// File endings worth suggesting as a new file's name.
+    static let codeEndings = ["py", "js", "ts", "tsx", "jsx", "swift", "rs", "go", "rb", "java", "kt", "c", "h", "cpp",
+                              "sh", "md", "txt", "json", "toml", "yaml", "yml", "html", "css", "csv", "sql", "ipynb"]
+
+    /// A name for New File, from what the desks said lately (newest text
+    /// first): the most recent file name mentioned that isn't in the folder
+    /// yet. `orbit.py` from "now create orbit.py". Nil when there is none.
+    public static func suggestedName(from texts: [String], exists: (String) -> Bool) -> String? {
+        let ends = codeEndings.joined(separator: "|")
+        guard let re = try? NSRegularExpression(pattern: "(?<![\\w/.~-])((?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:\(ends)))(?![\\w/])") else { return nil }
+        for text in texts {
+            let ns = text as NSString
+            let found = re.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            for m in found.reversed() {
+                let name = ns.substring(with: m.range(at: 1))
+                if newFile(name, in: "/", exists: { _ in false }).path != nil, !exists(name) { return name }
+            }
+        }
+        return nil
+    }
+
     /// Editors to open a file in, by bundle id, in order. Never the file's
     /// default application: for a .py file that is Python Launcher, which
     /// runs the script instead of opening it.

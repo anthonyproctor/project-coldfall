@@ -26,6 +26,27 @@ public enum DeskWindowPlace {
         return [x, y, w, h]
     }
 
+    /// A tab dropped outside the tab row at `point` (screen points): the
+    /// window opens with its title bar under the pointer, kept on the screen
+    /// it was dropped on. Its size is the saved one, or the default.
+    public static func frame(droppedAt point: [Double], saved: [Double]?, screens: [[Double]]) -> [Double] {
+        var w = size.width, h = size.height
+        if let f = saved, f.count == 4, f[2] >= least.width, f[3] >= least.height { w = f[2]; h = f[3] }
+        guard point.count == 2, !screens.isEmpty else { return [100, 100, w, h] }
+        let inside = screens.first { point[0] >= $0[0] && point[0] <= $0[0] + $0[2] && point[1] >= $0[1] && point[1] <= $0[1] + $0[3] }
+        let s = inside ?? screens.min { dist(point, $0) < dist(point, $1) }!
+        w = min(w, s[2]); h = min(h, s[3])
+        var x = point[0] - w / 2, y = point[1] + 12 - h
+        x = max(s[0], min(x, s[0] + s[2] - w))
+        y = max(s[1], min(y, s[1] + s[3] - h))
+        return [x, y, w, h]
+    }
+
+    static func dist(_ p: [Double], _ s: [Double]) -> Double {
+        let dx = max(s[0] - p[0], 0, p[0] - (s[0] + s[2])), dy = max(s[1] - p[1], 0, p[1] - (s[1] + s[3]))
+        return dx * dx + dy * dy
+    }
+
     /// The area two frames share.
     static func overlap(_ a: [Double], _ b: [Double]) -> Double {
         guard a.count == 4, b.count == 4 else { return 0 }

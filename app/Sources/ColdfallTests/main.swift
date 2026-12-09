@@ -2374,6 +2374,11 @@ do {
                 let saved = [1600.0, 100, 900, 700]
                 eq("window: comes back where it was", DeskWindowPlace.frame(saved: saved, screens: [laptop, external], mainWindow: main), saved)
                 check("window: not on a screen that is gone", DeskWindowPlace.frame(saved: saved, screens: [laptop], mainWindow: main) != saved)
+                let dropped = DeskWindowPlace.frame(droppedAt: [2000, 900], saved: nil, screens: [laptop, external])
+                check("window: dropped, opens where the tab was let go", dropped[0] < 2000 && dropped[0] + dropped[2] > 2000 && dropped[1] + dropped[3] >= 900)
+                check("window: dropped, stays on that screen", dropped[0] >= 1512 && dropped[0] + dropped[2] <= 1512 + 1920 && dropped[1] + dropped[3] <= 1080)
+                let edge = DeskWindowPlace.frame(droppedAt: [5, 940], saved: [0, 0, 800, 600], screens: [laptop, external])
+                check("window: dropped near an edge, pulled onto the screen, at its saved size", edge[0] >= 0 && edge[1] + edge[3] <= 945 && edge[2] == 800)
                 check("window: not a sliver", DeskWindowPlace.frame(saved: [1600, 100, 50, 50], screens: [laptop, external], mainWindow: main)[2] > 400)
                 let off = DeskMenu.items(runtime: "shell", running: true, hidden: false, canReveal: false, canMakeDefault: false,
                                          hasInventory: false, hasMcp: false, inWindow: false)
@@ -6055,6 +6060,12 @@ do {
     eq("new file: never over a file", ReaderEdit.newFile("orbit.py", in: "/srv/demo", exists: { _ in true }).path, nil)
     eq("new file: never outside", ReaderEdit.newFile("../x.py", in: "/srv/demo", exists: { _ in false }).path, nil)
     eq("new file: never absolute", ReaderEdit.newFile("/etc/x", in: "/srv/demo", exists: { _ in false }).path, nil)
+    eq("suggest: the last file named that isn't there", ReaderEdit.suggestedName(from: ["Next, create orbit.py and import math. Then run main.py."], exists: { $0 == "main.py" }), "orbit.py")
+    eq("suggest: the newest text first", ReaderEdit.suggestedName(from: ["make `moon.py`", "earlier: orbit.py"], exists: { _ in false }), "moon.py")
+    eq("suggest: a path inside the folder", ReaderEdit.suggestedName(from: ["put it in src/orbit.py"], exists: { _ in false }), "src/orbit.py")
+    eq("suggest: not a web address or a version", ReaderEdit.suggestedName(from: ["see https://example.com/a.py and v1.2 and ~/x.py"], exists: { _ in false }), nil)
+    eq("suggest: nothing that exists", ReaderEdit.suggestedName(from: ["edit main.py"], exists: { _ in true }), nil)
+    eq("suggest: nothing at all", ReaderEdit.suggestedName(from: ["hello"], exists: { _ in false }), nil)
     eq("new file: needs a name", ReaderEdit.newFile("  ", in: "/srv/demo", exists: { _ in false }).path, nil)
 }
 

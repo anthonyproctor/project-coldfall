@@ -46,6 +46,11 @@ final class TabBar: NSView {
     /// A tab was dropped in front of another (nil: after the last one),
     /// with the pointer over that group's label or tabs (nil: over none).
     var onMove: ((String, String?, Int?) -> Void)?
+    /// A tab dragged well away from the row and let go: its desk in a window
+    /// of its own, there (a point on screen).
+    var onTearOff: ((String, NSPoint) -> Void)?
+    /// How far from the row a drag goes before it means "a window of its own".
+    static let tearDistance: CGFloat = 48
     /// A group's label was clicked: fold or unfold it.
     var onToggleGroup: ((Int) -> Void)?
     var onGroupMenu: ((Int) -> NSMenu?)?
@@ -244,6 +249,22 @@ final class TabBar: NSView {
     /// stands is nothing.
     private func drag(_ name: String, to point: NSPoint, done: Bool) {
         let x = convert(point, from: nil).x
+        // Well above or below the row: tearing the tab off into a window.
+        let y = convert(point, from: nil).y
+        let away = y < -Self.tearDistance || y > bounds.height + Self.tearDistance
+        if away, let w = window {
+            if done {
+                endDrag()
+                onTearOff?(name, w.convertPoint(toScreen: point))
+                return
+            }
+            dragging = name
+            if let me = shown.firstIndex(where: { $0.name == name }), views.indices.contains(me) { views[me].alphaValue = 0.25 }
+            dropLine.isHidden = true
+            NSCursor.dragCopy.set()
+            return
+        }
+        NSCursor.arrow.set()
         let names = shown.map(\.name)
         guard let me = names.firstIndex(of: name), views.count == names.count else { endDrag(); return }
         // The gap the pointer is nearest: in front of the first tab whose
@@ -311,6 +332,7 @@ final class TabBar: NSView {
     }
 
     private func endDrag() {
+        NSCursor.arrow.set()
         dragging = nil
         dropLine.isHidden = true
         for v in views { v.alphaValue = 1 }
