@@ -8,6 +8,11 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A test copy of Coldfall run from a desk no longer leaves an "exec" icon in the Dock for as long as that desk runs.
+  Only the installed app shows in the Dock now.
+
 ## [0.3.77] - 2026-12-09
 
 A fix when a shell command fails, for Tab
