@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.78] - 2026-12-13
+
+Test copies of Coldfall no longer leave an exec icon in the Dock
+
 ### Fixed
 
 - A test copy of Coldfall run from a desk no longer leaves an "exec" icon in the Dock for as long as that desk runs.
@@ -1764,7 +1768,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.77...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.78...HEAD
+[0.3.78]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.77...v0.3.78
 [0.3.77]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.76...v0.3.77
 [0.3.76]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.75...v0.3.76
 [0.3.75]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.74...v0.3.75
