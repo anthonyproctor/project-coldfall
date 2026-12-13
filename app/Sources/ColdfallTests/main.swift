@@ -6069,6 +6069,14 @@ do {
     eq("new file: needs a name", ReaderEdit.newFile("  ", in: "/srv/demo", exists: { _ in false }).path, nil)
 }
 
+// MARK: - which runs get a Dock icon (DockIcon)
+do {
+    check("dock: the installed app has an icon", DockIcon.shows(bundlePath: "/Applications/Project Coldfall.app", env: [:]))
+    check("dock: an app path with a slash too", DockIcon.shows(bundlePath: "/Applications/Project Coldfall.app/", env: [:]))
+    check("dock: a bare build has none", !DockIcon.shows(bundlePath: "/srv/demo/app/.build/release", env: [:]))
+    check("dock: a bare build asked for one has it", DockIcon.shows(bundlePath: "/srv/demo/app/.build/release", env: ["COLDFALL_DOCK": "1"]))
+}
+
 // MARK: - a fix for a mistyped command (CommandFix)
 do {
     let cmds: Set<String> = ["git", "ls", "cat", "python3", "pip3", "grep", "go", "gh", "npm", "mkdir", "chmod", "cd", "make"]

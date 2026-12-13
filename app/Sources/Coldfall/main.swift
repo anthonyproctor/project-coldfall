@@ -5216,7 +5216,9 @@ MainActor.assumeIsolated {
     Theme.applyGlobally()
     let c = Controller()
     app.delegate = c
-    app.setActivationPolicy(.regular)
+    // A bare build gets no Dock icon: see DockIcon in the core.
+    app.setActivationPolicy(DockIcon.shows(bundlePath: Bundle.main.bundlePath,
+                                           env: ProcessInfo.processInfo.environment) ? .regular : .accessory)
     withExtendedLifetime(c) { app.run() }
 }
 

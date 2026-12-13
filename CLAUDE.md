@@ -166,6 +166,10 @@ wording and tone are checked there and in the core's tests.
 
 `COLDFALL_SNAPSHOT_DEBUG=1` prints measured frames with a snapshot.
 
+A bare build (`.build/release/Coldfall`) runs without a Dock icon (see `DockIcon` in the core): started from a desk's
+shell it shares that desk's process group, and the Dock kept a stale "exec" icon for as long as the desk ran.
+`COLDFALL_DOCK=1` gives it one.
+
 `scripts/soak.py` runs the built app for a while in a throwaway home (stand-in desks opened through
 `coldfall-cli open`, a fake Claude conversation of about 150MB growing every second) and fails if memory
 grows after warm-up, the status file goes 5 seconds without a write, or CPU stays high. Run it (10 minutes
