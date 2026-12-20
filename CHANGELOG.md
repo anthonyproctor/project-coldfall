@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.79] - 2026-12-20
+
+Sonnet suggestions for big-model desks, off until you turn them on
+
 ### Added
 
 - Settings ▸ General ▸ Usage: "Suggest desks that could run on Sonnet", off by default. On, the usage window's
@@ -1782,7 +1786,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.78...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.79...HEAD
+[0.3.79]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.78...v0.3.79
 [0.3.78]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.77...v0.3.78
 [0.3.77]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.76...v0.3.77
 [0.3.76]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.75...v0.3.76
