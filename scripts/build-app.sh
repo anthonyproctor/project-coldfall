@@ -129,8 +129,15 @@ fi
 # Documents folder". scripts/make-signing-cert.sh creates a stable local
 # identity that fixes it; see that script for why and how to undo.
 IDENTITY="Project Coldfall Local"
-if security find-certificate -c "$IDENTITY" >/dev/null 2>&1 \
-   && codesign --force --deep --sign "$IDENTITY" "$APP" 2>/dev/null; then
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+  # The certificate is here, so ad-hoc would be a silent downgrade that resets
+  # every privacy grant: stop instead.
+  if ! codesign --force --deep --sign "$IDENTITY" "$APP" 2>"$STAGE/sign.log" \
+     || ! printf '%s\n' "$(codesign -dvv "$APP" 2>&1)" | grep -qx "Authority=$IDENTITY"; then
+    echo "  couldn't sign with \"$IDENTITY\" (it is in the keychain), so the build stopped:"
+    sed 's/^/    /' "$STAGE/sign.log"
+    exit 1
+  fi
   echo "  signed with \"$IDENTITY\" — permissions will persist across rebuilds"
 else
   codesign --force --deep --sign - "$APP" 2>/dev/null || echo "  (unsigned — Gatekeeper will ask once)"

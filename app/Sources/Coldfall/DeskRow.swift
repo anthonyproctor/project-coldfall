@@ -33,6 +33,9 @@ struct DeskStatus: Equatable {
     /// the note beside the name, and the tooltip line.
     var update: String?
     var updateTip: String?
+    /// Started by a Coldfall that has quit, so macOS cut it off from the
+    /// home network until it restarts (LocalNetwork).
+    var cutOff = false
     /// The machine it runs on, when not this Mac ("mini PC"), and whether
     /// that machine answered the last time it was asked.
     var host: String?
@@ -43,7 +46,7 @@ struct DeskStatus: Equatable {
     /// differed on every 0.35s tick and was restyled each time.
     static func == (a: DeskStatus, b: DeskStatus) -> Bool {
         a.activity == b.activity && a.running == b.running && a.memory == b.memory && a.news == b.news
-            && a.detail == b.detail && a.asleep == b.asleep && a.update == b.update
+            && a.detail == b.detail && a.asleep == b.asleep && a.update == b.update && a.cutOff == b.cutOff
             && a.host == b.host && a.unreachable == b.unreachable
             && a.lastOutput.map(DeskRow.ago) == b.lastOutput.map(DeskRow.ago)
     }
@@ -57,6 +60,7 @@ final class DeskRow: NSView {
     var onMakeDefault: (() -> Void)?
     var onRename: (() -> Void)?
     var onStop: (() -> Void)?
+    var onRestart: (() -> Void)?
     var onMcp: (() -> Void)?
     var onInventory: (() -> Void)?
     var onHide: (() -> Void)?
@@ -243,9 +247,19 @@ final class DeskRow: NSView {
         // when restarting it costs nothing; while it works or waits on you,
         // that comes first.
         let rests = Mark(status) == .done || Mark(status) == .idle
-        info.stringValue = showsPin ? "" : ((rests ? status.update : nil) ?? status.detail ?? groupHint ?? "")
-        mark.compact = !info.stringValue.isEmpty
+        // Cut off from the home network is said unless it waits on you.
+        let cut = status.cutOff && Mark(status) != .needsYou && !showsPin
+        info.stringValue = showsPin || cut ? "" : ((rests ? status.update : nil) ?? status.detail ?? groupHint ?? "")
         info.textColor = Mark(status) == .needsYou ? MarkView.pillInk : ui.dimText
+        // Too little room beside the name for words: a crossed-out Wi-Fi in
+        // amber, and the tooltip says the rest.
+        if cut, let img = NSImage(systemSymbolName: "wifi.slash", accessibilityDescription: LocalNetwork.note)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [.systemOrange]))) {
+            let a = NSTextAttachment(); a.image = img
+            info.attributedStringValue = NSAttributedString(attachment: a)
+        }
+        mark.compact = cut || !info.stringValue.isEmpty
         time.stringValue = status.lastOutput.map(Self.ago) ?? ""
         time.font = .systemFont(ofSize: 11)
         mem.stringValue = status.running ? (status.memory ?? "") : ""
@@ -295,6 +309,7 @@ final class DeskRow: NSView {
         detail = parts.joined(separator: " \u{00B7} ")
         var tips: [String] = [deskName + ": " + detail + (showsPin ? " · pinned" : "")]
         if let b = DeskBudget.label(budget) { tips.append("\(deskName): \(b)") }
+        if status.cutOff { tips.append(LocalNetwork.tip) }
         if let u = status.updateTip { tips.append(u) }
         if let h = status.host {
             tips.append(status.unreachable
@@ -369,7 +384,8 @@ final class DeskRow: NSView {
                                      canMarkUnread: onMarkUnread != nil && Mark(status) != .done && Mark(status) != .needsYou,
                                      canBeside: onBeside != nil && !selected && !inWindow,
                                      inWindow: onWindow != nil ? inWindow : nil,
-                                     canPostTask: onPostTask != nil, sourcingTask: onSendTask != nil)
+                                     canPostTask: onPostTask != nil, sourcingTask: onSendTask != nil,
+                                     cutOff: status.cutOff && onRestart != nil)
         for e in entries {
             guard e.action != .separator else { m.addItem(NSMenuItem.separator()); continue }
             if e.action == .color {
@@ -410,6 +426,7 @@ final class DeskRow: NSView {
             case .inventory:   sel = #selector(inventory)
             case .mcp:         sel = #selector(mcp)
             case .stop:        sel = #selector(stop)
+            case .restart:     sel = #selector(restart)
             case .pin:         sel = #selector(pin)
             case .unpin:       sel = #selector(unpin)
             case .hide:        sel = #selector(hide)
@@ -455,6 +472,7 @@ final class DeskRow: NSView {
     @objc private func pickColor(_ item: NSMenuItem) { onColor?(item.representedObject as? String) }
     @objc private func rename() { onRename?() }
     @objc private func stop() { onStop?() }
+    @objc private func restart() { onRestart?() }
     @objc private func mcp() { onMcp?() }
     @objc private func inventory() { onInventory?() }
     @objc private func hide() { onHide?() }

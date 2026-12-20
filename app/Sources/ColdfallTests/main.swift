@@ -3028,6 +3028,31 @@ do {
     check("menu: saying how many and that looking clears it",
           fresh.first?.title.contains("(2)") == true && fresh.first?.subtitle?.contains("clears") == true)
     eq("menu: and it is offered once", fresh.filter { $0.action == .inventory }.count, 1)
+
+    // A held desk cut off from the home network (LocalNetwork).
+    let me = LocalNetwork.responsible(for: getpid())
+    check("local network: this process has someone responsible for it", me != nil)
+    let kid = Process()
+    kid.executableURL = URL(fileURLWithPath: "/bin/sleep"); kid.arguments = ["5"]
+    if (try? kid.run()) != nil {
+        eq("local network: a child answers to the same one", LocalNetwork.responsible(for: kid.processIdentifier), me)
+        check("local network: so a desk this Coldfall started is not cut off",
+              !LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: kid.processIdentifier), app: me))
+        kid.terminate(); kid.waitUntilExit()
+    } else { check("local network: could start a child", false) }
+    eq("local network: no such process is unknown", LocalNetwork.responsible(for: 0), nil)
+    check("local network: another Coldfall's desk is cut off", LocalNetwork.cutOff(desk: 4242, app: 99))
+    check("local network: unknown is never cut off",
+          !LocalNetwork.cutOff(desk: nil, app: 99) && !LocalNetwork.cutOff(desk: 4242, app: nil))
+    let cutMenu = DeskMenu.items(runtime: "claude", running: true, hidden: false, canReveal: false,
+                                 canMakeDefault: false, hasInventory: false, hasMcp: false, pinned: false, cutOff: true)
+    eq("local network: a cut-off desk offers Restart, just above Stop",
+       cutMenu.firstIndex { $0.action == .restart }.map { cutMenu[$0 + 1].action }, .stop)
+    check("local network: and a desk that isn't does not",
+          !p.contains { $0.action == .restart } && !fresh.contains { $0.action == .restart })
+    check("local network: restart keeps the destructive entry apart", DeskMenu.destructiveIsIsolated(cutMenu))
+    check("local network: the restart question says what comes back",
+          LocalNetwork.restartBody(after: "Starting it again picks up the same conversation.").hasSuffix("same conversation."))
     check("menu: news is never in a warning tone", fresh.first?.tone == .normal)
     check("menu: news keeps the destructive entry apart", DeskMenu.destructiveIsIsolated(fresh))
     let h = DeskMenu.items(runtime: "claude", running: false, hidden: true, canReveal: false,

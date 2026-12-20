@@ -553,6 +553,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         sidebar.onUnhideDesk = { [weak self] i in self?.unhideDesk(i) }
         sidebar.onStopDesk = { [weak self] i in self?.stopDesk(i) }
+        sidebar.onRestartDesk = { [weak self] i in self?.restartDesk(i) }
         sidebar.onPeekDesk = { [weak self] i in self?.peekDesk(i) }
         sidebar.onMarkUnreadDesk = { [weak self] i in
             guard let self, self.desks.indices.contains(i) else { return }
@@ -705,6 +706,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 var st = sample[CommandLine.arguments[k + 1]] ?? DeskStatus()
                 st.activity = .quiet; st.running = true; st.lastOutput = now.addingTimeInterval(-5400)
                 st.update = b.note; st.updateTip = b.tip(agent: "Claude Code")
+                sample[CommandLine.arguments[k + 1]] = st
+            }
+            // `--cutoff-demo <desk>`: that desk cut off from the home network (LocalNetwork).
+            if let k = CommandLine.arguments.firstIndex(of: "--cutoff-demo"), k + 1 < CommandLine.arguments.count {
+                var st = sample[CommandLine.arguments[k + 1]] ?? DeskStatus()
+                st.activity = .quiet; st.running = true; st.lastOutput = now.addingTimeInterval(-1800)
+                st.cutOff = true
                 sample[CommandLine.arguments[k + 1]] = st
             }
             // `--asleep <desk>`: that desk put to sleep (the moon on its row).
@@ -2168,6 +2176,33 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
     }
 
+    /// Stop a desk and start it again: what gets a cut-off desk its home
+    /// network back (LocalNetwork). It starts once its holder has gone, so it
+    /// can't reattach to the one that is ending.
+    func restartDesk(_ i: Int) {
+        guard desks.indices.contains(i), let s = sessions[desks[i].name], s.started else { return }
+        let d = desks[i]
+        let a = NSAlert()
+        a.messageText = "Restart \(d.name)?"
+        a.informativeText = LocalNetwork.restartBody(after: Resume.afterRestart(d))
+        a.addButton(withTitle: "Restart")
+        a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn, sessions[d.name] === s else { return }
+        endDesk(d)
+        cutOff.remove(d.name)
+        var tries = 0
+        func startWhenGone() {
+            tries += 1
+            if Holder.isHeld(desk: d.name) && tries < 40 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { startWhenGone() }
+                return
+            }
+            guard sessions[d.name] == nil, let k = desks.firstIndex(where: { $0.name == d.name }) else { return }
+            show(k)
+        }
+        startWhenGone()
+    }
+
     func presentStop(_ d: Desk, _ s: DeskSession, resumes: Bool, convo: ConversationInfo?) {
         let a = NSAlert()
         a.messageText = "Stop \(d.name)?"
@@ -3577,7 +3612,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                        memory: self.memory[name], news: self.inventoryNews[name] ?? 0,
                                        detail: s.started ? s.detailLine : nil,
                                        update: s.started ? self.agentBehind[name]?.note : nil,
-                                       updateTip: s.started ? self.agentBehind[name]?.tip(agent: AgentOffer.shortName(s.desk.runtime)) : nil)
+                                       updateTip: s.started ? self.agentBehind[name]?.tip(agent: AgentOffer.shortName(s.desk.runtime)) : nil,
+                                       cutOff: s.started && self.cutOff.contains(name))
                 if a == .ready || a == .blocked { waiting += 1 }
             }
             // Asleep: no session, but the row should say why it isn't running.
@@ -4426,6 +4462,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var macBusy = false
     /// Running desks whose agent is an older build than the installed one.
     var agentBehind: [String: AgentBuild.Behind] = [:]
+    /// Held desks started by a Coldfall that has quit (LocalNetwork).
+    var cutOff: Set<String> = []
     var macTimer: Timer?
     var leftovers = Leftovers()
     var criticalSince: Date?
@@ -4496,6 +4534,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // Each running desk's agent command, to see whether it runs an older
         // build than the one installed (AgentBuild).
         let bins = sessions.compactMapValues { $0.started ? PromptCheck.bin(for: $0.desk) : nil }
+        // Held desks started by an earlier Coldfall: cut off from the home network (LocalNetwork).
+        let heldNames = sessions.filter { $0.value.started }.map(\.key)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let stats = MacMemory.read()
             let procs = MacMemory.readProcesses()
@@ -4506,6 +4546,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 if installed[bin] == nil { installed[bin] = DeskConfig.which(bin).map(AgentBuild.resolve) }
                 if let path = installed[bin], let b = AgentBuild.check(roots: pids, procs: procs, installed: path) { behind[name] = b }
             }
+            let app = LocalNetwork.responsible(for: getpid())
+            let cut = Set(heldNames.filter { name in
+                Holder.heldPid(desk: name).map { LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: $0), app: app) } ?? false
+            })
             tracker.observe(procs, desks: roots)
             let adrift = tracker.adrift(procs, desks: roots)
             let owners = MacMemory.owners(procs, desks: roots, adopted: adrift)
@@ -4519,6 +4563,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 self.macBusy = false
                 self.leftovers = tracker
                 self.agentBehind = behind.filter { name, _ in self.sessions[name].map { $0.pids == roots[name] } ?? false }
+                self.cutOff = cut.filter { self.sessions[$0]?.started == true }
                 self.applyMacMemory(stats: stats, owners: owners, started: started)
             }
         }

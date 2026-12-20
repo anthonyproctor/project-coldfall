@@ -168,6 +168,10 @@ script that reads a line and prints a reply), never against real desks.
 context menu cannot be captured in an offscreen snapshot, so its order,
 wording and tone are checked there and in the core's tests.
 
+A held desk answers to the Coldfall that started it, and macOS lets its programs on the home network only while
+that Coldfall runs (see `LocalNetwork` in the core: tried 2026-12-20, a kill alone cut a desk off for good). Such a
+desk gets a crossed-out Wi-Fi and Restart Desk; `--cutoff-demo <desk>` snapshots the mark.
+
 `COLDFALL_SNAPSHOT_DEBUG=1` prints measured frames with a snapshot.
 
 A bare build (`.build/release/Coldfall`) runs without a Dock icon (see `DockIcon` in the core): started from a desk's

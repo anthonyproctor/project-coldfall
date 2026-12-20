@@ -8,6 +8,18 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- A held desk started by a Coldfall that has since quit shows an amber crossed-out Wi-Fi beside its name.
+  macOS stops such a desk's programs reaching devices on your home network (adb, a Pi, a printer) once the
+  Coldfall that started it is gone, and a new Coldfall can't give that back. Right-click it and choose
+  Restart Desk to start it again with the network back; it picks the conversation up.
+
+### Changed
+
+- A build stops if the "Project Coldfall Local" certificate is in the keychain but signing with it fails,
+  instead of quietly signing ad hoc (which resets every privacy permission).
+
 ## [0.3.79] - 2026-12-20
 
 Sonnet suggestions for big-model desks, off until you turn them on
