@@ -6102,6 +6102,12 @@ do {
     eq("model: the switched one shows its model", rows.last?.pinned, "sonnet")
     let set = DeskModel.set(desks, "big", to: "sonnet")
     eq("model: Use Sonnet sets only that desk", set.map { $0.model ?? "-" }, ["sonnet", "-", "-", "-", "sonnet", "-", "-", "-"])
+    check("model: Sonnet hints are off until asked for", !UIState().modelHints)
+    check("model: and stay off in an old ui.json", (try? JSONDecoder().decode(UIState.self, from: Data("{}".utf8)))?.modelHints == false)
+    var opusWeek = Tokenomics(); opusWeek.all.turns = 50; opusWeek.all.byModel = ["opus": 100]; opusWeek.all.usd = 100
+    opusWeek.all.output = 1_000_000
+    check("model: no Sonnet note when off", !opusWeek.notes(modelHints: false).contains { $0.kind == .model })
+    check("model: the note when on", opusWeek.notes(modelHints: true).contains { $0.kind == .model })
     eq("model: back to the default", DeskModel.set(set, "big", to: nil).first?.model, nil)
     let dir = NSTemporaryDirectory() + "dm-\(getpid())"
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

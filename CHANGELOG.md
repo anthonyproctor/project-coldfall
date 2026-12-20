@@ -10,9 +10,10 @@ opens this file.
 
 ### Added
 
-- The usage window's "Where it went" lists each Claude desk on Opus or Fable with what the same work would
-  have cost on Sonnet, and a Use Sonnet button (Back to Default to undo). Coldfall can't tell routine work
-  from hard work, so you pick; the switch takes effect the next time the desk starts.
+- Settings ▸ General ▸ Usage: "Suggest desks that could run on Sonnet", off by default. On, the usage window's
+  "Where it went" lists each Claude desk on Opus or Fable with what the same work would have cost on Sonnet,
+  and a Use Sonnet button (Back to Default to undo). Coldfall can't tell routine work from hard work, so you
+  pick; the switch takes effect the next time the desk starts. Off, nothing suggests a smaller model.
 - A Claude desk's `model` now reaches Claude as `--model`, which beats an agent file's `model:` line. A desk
   with its own command gets it as `COLDFALL_CLAUDE_MODEL`, for the command to pass on.
 

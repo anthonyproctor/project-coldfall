@@ -453,6 +453,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             self.inboxServer?.stop()
             self.applyInbox()
         }
+        NotificationCenter.default.addObserver(forName: .coldfallModelHintsChanged, object: nil, queue: .main) {
+            [weak self] n in
+            guard let self, let on = n.object as? Bool else { return }
+            self.ui.modelHints = on
+            self.ui.save()
+        }
         NotificationCenter.default.addObserver(forName: .coldfallFixCommandsChanged, object: nil, queue: .main) {
             [weak self] n in
             guard let self, let on = n.object as? Bool else { return }
@@ -5249,6 +5255,7 @@ extension Notification.Name {
     static let coldfallTerminalChanged = Notification.Name("coldfallTerminalChanged")
     static let coldfallNotifyChanged = Notification.Name("coldfallNotifyChanged")
     static let coldfallFixCommandsChanged = Notification.Name("coldfallFixCommandsChanged")
+    static let coldfallModelHintsChanged = Notification.Name("coldfallModelHintsChanged")
     static let coldfallWatchPRsChanged = Notification.Name("coldfallWatchPRsChanged")
     static let coldfallMemoryHealChanged = Notification.Name("coldfallMemoryHealChanged")
     /// ["desk": name, "model": model or ""] from the usage window.

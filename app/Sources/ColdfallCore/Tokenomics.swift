@@ -355,7 +355,8 @@ extension Tokenomics {
     /// Reading the week back as things to change. `servers` is how many MCP
     /// servers each desk starts, which the app reads from the vendors' files;
     /// without it the advice simply says less.
-    public func notes(servers: [String: Int] = [:], minTurns: Int = 20) -> [Note] {
+    /// `modelHints` adds the note about moving desks to Sonnet (off unless asked for: see UIState).
+    public func notes(servers: [String: Int] = [:], minTurns: Int = 20, modelHints: Bool = true) -> [Note] {
         var out: [Note] = []
         guard all.turns >= minTurns else { return out }
 
@@ -445,7 +446,7 @@ extension Tokenomics {
         }
 
         // 3. Model mix, with the arithmetic for a smaller one.
-        if let top = modelMix.first, top.model == "opus" || top.model == "fable", top.share > 0.5 {
+        if modelHints, let top = modelMix.first, top.model == "opus" || top.model == "fable", top.share > 0.5 {
             let saved = savingsOnSonnet()
             out.append(Note(.model,
                 String(format: "%.0f%% of this week ran on %@.", top.share * 100, top.model),

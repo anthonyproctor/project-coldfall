@@ -126,7 +126,7 @@ case "tokenomics":
              "toolTokens": $0.toolTotal, "subagents": $0.subagents,
              "output": $0.output, "byModel": $0.byModel]
         },
-        "notes": t.notes(servers: counts).map {
+        "notes": t.notes(servers: counts, modelHints: UIState.load().modelHints).map {
             ["kind": $0.kind.rawValue, "finding": $0.finding, "advice": $0.advice, "measured": $0.measured]
         },
     ])

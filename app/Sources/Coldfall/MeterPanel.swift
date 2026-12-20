@@ -389,8 +389,9 @@ final class MeterPanel: NSWindowController {
             }
         }
 
-        let notes = t.notes(servers: servers)
-        guard !notes.isEmpty else { return }
+        let hints = UIState.load().modelHints
+        let notes = t.notes(servers: servers, modelHints: hints)
+        guard !notes.isEmpty else { if hints { drawModels(t) }; return }
         stack.addArrangedSubview(caps("WHAT TO CHANGE"))
         for n in notes {
             let head = NSTextField(wrappingLabelWithString: (n.measured ? "" : "estimate — ") + n.finding)
@@ -404,7 +405,7 @@ final class MeterPanel: NSWindowController {
             body.preferredMaxLayoutWidth = 760
             stack.addArrangedSubview(body)
         }
-        drawModels(t)
+        if hints { drawModels(t) }
     }
 
     /// Each desk on Opus or Fable, what it would have cost on Sonnet, and a button to

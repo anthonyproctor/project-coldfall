@@ -345,6 +345,13 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             note("Mistype gti, cd into a folder spelled wrong, or forget mkdir -p, and the fix shows at the foot "
                + "of the pane: Tab puts it on the line for you to check and run, any other key puts it away. "
                + "Rules on this Mac only, nothing sent. Shells started from now on; zsh only.")]
+        let hintSwitch = NSButton(checkboxWithTitle: "Suggest desks that could run on Sonnet",
+                                  target: self, action: #selector(toggleModelHints(_:)))
+        hintSwitch.state = UIState.load().modelHints ? .on : .off
+        updLines += [caps("USAGE"), hintSwitch,
+            note("Adds a list to the usage window's Where It Went: each desk on Opus or Fable, what the same work "
+               + "would have cost on Sonnet, and a Use Sonnet button. Off by default: you pick which desks, and "
+               + "the big model stays wherever quality matters.")]
         updLines.append(caps("UPDATES"))
         let upd = UpdateState.load()
         let updSwitch = NSButton(checkboxWithTitle: UpdateCheck.switchLabel, target: self,
@@ -935,6 +942,9 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     }
     @objc private func toggleWatchPRs(_ b: NSButton) {
         NotificationCenter.default.post(name: .coldfallWatchPRsChanged, object: b.state == .on)
+    }
+    @objc private func toggleModelHints(_ sender: NSButton) {
+        NotificationCenter.default.post(name: .coldfallModelHintsChanged, object: sender.state == .on)
     }
     @objc private func toggleFixCommands(_ sender: NSButton) {
         NotificationCenter.default.post(name: .coldfallFixCommandsChanged, object: sender.state == .on)

@@ -61,6 +61,9 @@ public struct UIState: Codable {
     public var notifyDesks: Bool = true
     /// A fix under a shell pane when a command fails, for Tab (see CommandFix).
     public var fixCommands: Bool = true
+    /// The usage window's list of big-model desks with Use Sonnet (see DeskModel). Off until asked
+    /// for: quality first, and plenty of room in the plan.
+    public var modelHints: Bool = false
     /// The inbox page over Tailscale (see Inbox). Off until turned on.
     public var inboxOn: Bool = false
     /// Notifications to phones that asked for them from the inbox (see
@@ -144,6 +147,7 @@ public struct UIState: Codable {
         runningDesks = try c.decodeIfPresent([String].self, forKey: .runningDesks) ?? []
         notifyDesks = try c.decodeIfPresent(Bool.self, forKey: .notifyDesks) ?? true
         fixCommands = try c.decodeIfPresent(Bool.self, forKey: .fixCommands) ?? true
+        modelHints = try c.decodeIfPresent(Bool.self, forKey: .modelHints) ?? false
         inboxOn = try c.decodeIfPresent(Bool.self, forKey: .inboxOn) ?? false
         pushOn = try c.decodeIfPresent(Bool.self, forKey: .pushOn) ?? false
         watchPRs = try c.decodeIfPresent(Bool.self, forKey: .watchPRs) ?? false
