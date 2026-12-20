@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.80] - 2026-12-20
+
+Desks cut off from the home network get a mark and Restart Desk
+
 ### Added
 
 - A held desk started by a Coldfall that has since quit shows an amber crossed-out Wi-Fi beside its name.
@@ -1798,7 +1802,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.79...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.80...HEAD
+[0.3.80]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.79...v0.3.80
 [0.3.79]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.78...v0.3.79
 [0.3.78]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.77...v0.3.78
 [0.3.77]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.76...v0.3.77
