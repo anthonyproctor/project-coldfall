@@ -8,6 +8,19 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- The usage window's "Where it went" lists each Claude desk on Opus or Fable with what the same work would
+  have cost on Sonnet, and a Use Sonnet button (Back to Default to undo). Coldfall can't tell routine work
+  from hard work, so you pick; the switch takes effect the next time the desk starts.
+- A Claude desk's `model` now reaches Claude as `--model`, which beats an agent file's `model:` line. A desk
+  with its own command gets it as `COLDFALL_CLAUDE_MODEL`, for the command to pass on.
+
+### Fixed
+
+- Prices for Sonnet 5.5 and Fable 5.2. Sonnet estimates used Sonnet 5's cache price, which made a switch from
+  Opus 5.5 look like a 14% saving instead of about half.
+
 ## [0.3.78] - 2026-12-13
 
 Test copies of Coldfall no longer leave an exec icon in the Dock

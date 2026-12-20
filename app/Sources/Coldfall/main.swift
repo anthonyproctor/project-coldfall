@@ -467,6 +467,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             self.ui.notifyDesks = on
             self.ui.save()
         }
+        // Use Sonnet / Back to Default in the usage window (see DeskModel).
+        NotificationCenter.default.addObserver(forName: .coldfallSetDeskModel, object: nil, queue: nil) {
+            [weak self] n in
+            guard let self, let m = n.object as? [String: String], let name = m["desk"],
+                  let i = self.desks.firstIndex(where: { $0.name == name }) else { return }
+            let model = m["model"].flatMap { $0.isEmpty ? nil : $0 }
+            guard self.desks[i].model != model else { return }
+            self.desks = DeskModel.set(self.desks, name, to: model)
+            if self.persist() { self.sessions[name]?.desk = self.desks[i] }
+        }
         NotificationCenter.default.addObserver(forName: .coldfallMemoryHealChanged, object: nil, queue: .main) {
             [weak self] n in
             guard let self, let m = n.object as? [String: Bool] else { return }
@@ -863,7 +873,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     mv.effectiveAppearance.performAsCurrentDrawingAppearance {
                         mv.layer?.backgroundColor = Theme.ui.editor.cgColor
                     }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                    // A real week can take longer than a few seconds to read: wait for the
+                    // scan (up to a minute) rather than shooting "Scanning…".
+                    func shoot(_ tries: Int) {
+                        if !mw.isScanned, tries > 0 {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { shoot(tries - 1) }
+                            return
+                        }
                         _ = mw
                         mv.layoutSubtreeIfNeeded()
                         // Grow the window to the content's height, then shoot
@@ -881,6 +897,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                         }
                         exit(0)
                     }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { shoot(60) }
                     return
                 }
                 // `--welcome [none|builder|multi|one|local|unused|chat]`: the
@@ -5234,6 +5251,8 @@ extension Notification.Name {
     static let coldfallFixCommandsChanged = Notification.Name("coldfallFixCommandsChanged")
     static let coldfallWatchPRsChanged = Notification.Name("coldfallWatchPRsChanged")
     static let coldfallMemoryHealChanged = Notification.Name("coldfallMemoryHealChanged")
+    /// ["desk": name, "model": model or ""] from the usage window.
+    static let coldfallSetDeskModel = Notification.Name("coldfallSetDeskModel")
     static let coldfallDripChanged = Notification.Name("coldfallDripChanged")
     static let coldfallInboxChanged = Notification.Name("coldfallInboxChanged")
     static let coldfallPushChanged = Notification.Name("coldfallPushChanged")

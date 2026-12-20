@@ -466,6 +466,8 @@ final class Pane {
         // For a desk whose own command starts Claude: the trimmed servers,
         // for it to pass on (see McpTrim). Built-in desks get the flag directly.
         if let s = McpTrim.settingsJSON(off: desk.mcpOff) { env.append("\(McpTrim.envKey)=\(s)") }
+        // The desk's model, the same way (see DeskModel).
+        if let m = DeskModel.env(desk) { env.append(m) }
         // The hook that says when a command failed (see CommandFix): this
         // zsh reads Coldfall's .zshenv first, which hands back to your own.
         if fixesOn, let dir = Pane.fixDir {

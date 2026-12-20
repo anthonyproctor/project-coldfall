@@ -165,6 +165,8 @@ public struct Desk {
             if let a = claudeAccount() { parts = ["CLAUDE_CONFIG_DIR=" + Shell.quote(a.path()), "claude"] }
             // Every value from desks.toml is quoted: see Shell.quote.
             if let a = agent, !a.isEmpty { parts += ["--agent", Shell.quote(a)] }
+            // Beats the agent file's `model:` line, which ANTHROPIC_MODEL doesn't (see DeskModel).
+            if let m = model, DeskModel.valid(m) { parts += ["--model", Shell.quote(m)] }
             // A new conversation carries the title the desk's conversation
             // goes by, so the next start finds it.
             if let s = claudeSession, !s.isEmpty { parts += ["--resume", Shell.quote(s)] } else { parts += ["-n", Shell.quote(conversation ?? name)] }

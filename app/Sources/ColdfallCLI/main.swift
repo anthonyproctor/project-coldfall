@@ -123,7 +123,8 @@ case "tokenomics":
         "modelMix": t.modelMix.map { ["model": $0.model, "pct": Int(($0.share * 100).rounded())] },
         "byDesk": t.byDesk.mapValues {
             ["turns": $0.turns, "perTurn": Int($0.perTurn), "usd": $0.usd, "floor": $0.floor,
-             "toolTokens": $0.toolTotal, "subagents": $0.subagents]
+             "toolTokens": $0.toolTotal, "subagents": $0.subagents,
+             "output": $0.output, "byModel": $0.byModel]
         },
         "notes": t.notes(servers: counts).map {
             ["kind": $0.kind.rawValue, "finding": $0.finding, "advice": $0.advice, "measured": $0.measured]

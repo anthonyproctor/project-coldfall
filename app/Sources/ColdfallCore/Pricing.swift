@@ -13,7 +13,8 @@
 // person to find it wrong knows how old it is.
 //
 // Source: https://platform.claude.com/docs/en/about-claude/pricing
-// Checked: 2026-09-23
+// Checked: 2026-12-20 (Sonnet 5.5 and Fable 5.2 added: Sonnet 5.5 is half of Opus 5.5 on every line,
+// cache reads included, which Sonnet 5's $0.20 read made look like no saving at all)
 
 import Foundation
 
@@ -30,10 +31,11 @@ public enum Pricing {
         }
     }
 
-    public static let checked = "2026-09-23"
+    public static let checked = "2026-12-20"
     public static let source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
     static let models: [String: Model] = [
+        "claude-fable-5-2":  Model(8, 40, cacheRead: 0.025),
         "claude-fable-5-1":  Model(10, 50, cacheRead: 0.025),
         "claude-mythos-5-1": Model(10, 50, cacheRead: 0.025),
         "claude-fable-5":    Model(10, 50),
@@ -43,6 +45,7 @@ public enum Pricing {
         "claude-opus-4-7":   Model(5, 25),
         "claude-opus-4-6":   Model(5, 25),
         "claude-opus-4-5":   Model(5, 25),
+        "claude-sonnet-5-5": Model(2, 10, cacheRead: 0.05),
         "claude-sonnet-5":   Model(2, 10),
         "claude-sonnet-4-6": Model(3, 15),
         "claude-sonnet-4-5": Model(3, 15),
@@ -63,7 +66,7 @@ public enum Pricing {
         }
         // By family, so a Haiku the table hasn't met is not billed as Opus.
         if id.contains("haiku") { return models["claude-haiku-4-5"]! }
-        if id.contains("sonnet") { return models["claude-sonnet-5"]! }
+        if id.contains("sonnet") { return models["claude-sonnet-5-5"]! }
         if id.contains("fable") || id.contains("mythos") { return models["claude-fable-5-1"]! }
         return models["claude-opus-5"]!
     }

@@ -39,6 +39,10 @@ final class MeterPanel: NSWindowController {
     /// rather than reading 800MB of transcripts again.
     private var tokens = Tokenomics()
     private var servers: [String: Int] = [:]
+    /// Claude desks, for the big-model list (see DeskModel).
+    private var claudeDesks: [Desk] = []
+    /// For a snapshot: the week has been read.
+    var isScanned: Bool { scanned }
     private var scanned = false
     /// A pass is under way, so another reload doesn't start a second one.
     private var scanning = false
@@ -170,11 +174,13 @@ final class MeterPanel: NSWindowController {
                 if n > 0 { servers[Reopen.title(of: d)] = n }
             }
             let budgeted = desks.filter { $0.budget != nil }
+            let claude = desks.filter { $0.runtime == "claude" }
             DispatchQueue.main.async {
                 self.report = r
                 self.tokens = t
                 self.servers = servers
                 self.budgetDesks = budgeted
+                self.claudeDesks = claude
                 self.scanned = true
                 self.scanning = false
                 self.scannedAt = Date()
@@ -398,6 +404,61 @@ final class MeterPanel: NSWindowController {
             body.preferredMaxLayoutWidth = 760
             stack.addArrangedSubview(body)
         }
+        drawModels(t)
+    }
+
+    /// Each desk on Opus or Fable, what it would have cost on Sonnet, and a button to
+    /// move it. Coldfall can't tell routine work from hard work; the person can.
+    private func drawModels(_ t: Tokenomics) {
+        let rows = DeskModel.rows(t, desks: claudeDesks)
+        guard !rows.isEmpty else { return }
+        stack.addArrangedSubview(caps("DESKS ON A BIG MODEL  (estimate: the same work on Sonnet)"))
+        for r in rows {
+            let line = NSStackView()
+            line.orientation = .horizontal
+            line.spacing = 12
+            var text = pad(r.desk, 15) + lpad(String(format: "$%.0f", r.usd), 9)
+            if let m = r.pinned {
+                text += "   starts on \(m) now"
+            } else {
+                text += "   " + pad(r.family, 6) + "·  on Sonnet " + lpad(String(format: "$%.0f", r.onSonnet), 6)
+            }
+            line.addArrangedSubview(mono(text))
+            if r.pinned != nil {
+                line.addArrangedSubview(modelButton("Back to Default", desk: r.desk, model: ""))
+            } else if r.canSwitch {
+                line.addArrangedSubview(modelButton("Use Sonnet", desk: r.desk, model: DeskModel.smaller))
+            } else {
+                let why = NSTextField(labelWithString: "its own command sets the model")
+                why.font = .systemFont(ofSize: 11.5); why.textColor = .tertiaryLabelColor
+                line.addArrangedSubview(why)
+            }
+            stack.addArrangedSubview(line)
+        }
+        let note = NSTextField(wrappingLabelWithString:
+            "Keep the big model for desks doing hard work: building, untangling, deciding. A switch takes effect "
+            + "the next time the desk starts, and its conversation carries on; the first turn on the new model "
+            + "rebuilds its cache once.")
+        note.font = .systemFont(ofSize: 12); note.textColor = .secondaryLabelColor
+        note.preferredMaxLayoutWidth = 760
+        stack.addArrangedSubview(note)
+    }
+
+    private func modelButton(_ title: String, desk: String, model: String) -> NSButton {
+        let b = NSButton(title: title, target: self, action: #selector(modelPicked(_:)))
+        b.bezelStyle = .rounded
+        b.controlSize = .small
+        b.identifier = NSUserInterfaceItemIdentifier(desk + "\n" + model)
+        return b
+    }
+
+    @objc private func modelPicked(_ b: NSButton) {
+        guard let id = b.identifier?.rawValue else { return }
+        let parts = id.components(separatedBy: "\n")
+        guard parts.count == 2 else { return }
+        NotificationCenter.default.post(name: .coldfallSetDeskModel, object: ["desk": parts[0], "model": parts[1]])
+        claudeDesks = DeskConfig.load().filter { $0.runtime == "claude" }
+        draw()
     }
 }
 

@@ -149,6 +149,10 @@ screen and shows the fix in grey for Tab. Its tests run the hook in a real zsh w
 `--terminal out.txt --split --fix-demo "git status"` snapshots the hint; `COLDFALL_FIX_DEBUG=1` prints each
 failure and fix. To try it live, give a throwaway desk a mistyped `command`.
 
+A desk's `model` (see `DeskModel` in the core) reaches Claude as `--model`, the one setting that beats an agent
+file's `model:` line (`ANTHROPIC_MODEL` does not); a desk with its own command gets `COLDFALL_CLAUDE_MODEL`.
+`--usage "Where it went"` snapshots the big-model list with Use Sonnet; it reads the real week, so keep it private.
+
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.
 

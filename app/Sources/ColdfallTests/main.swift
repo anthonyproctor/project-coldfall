@@ -6069,6 +6069,49 @@ do {
     eq("new file: needs a name", ReaderEdit.newFile("  ", in: "/srv/demo", exists: { _ in false }).path, nil)
 }
 
+// MARK: - a desk's model, and what the big-model desks would cost on Sonnet (DeskModel)
+do {
+    eq("model: a built-in desk passes --model", Desk(name: "golf", agent: "caddie", model: "sonnet").launchCommand(),
+       "claude --agent caddie --model sonnet -n golf")
+    eq("model: none is no flag", Desk(name: "golf").launchCommand(), "claude -n golf")
+    eq("model: a name that could break the command is dropped", Desk(name: "golf", model: "x; rm").launchCommand(), "claude -n golf")
+    eq("model: an own command gets it as a variable", DeskModel.env(Desk(name: "hub", model: "sonnet", command: "/srv/demo/desk hub")),
+       "COLDFALL_CLAUDE_MODEL=sonnet")
+    eq("model: a built-in desk needs no variable", DeskModel.env(Desk(name: "hub", model: "sonnet")), nil)
+    eq("model: a codex desk gets none", DeskModel.env(Desk(name: "cars", runtime: "codex", model: "sonnet", command: "x")), nil)
+    check("model: a long id is fine", DeskModel.valid("claude-sonnet-5-5[1m]"))
+
+    func stats(_ m: [String: Int], usd: Double) -> Tokenomics.DeskStats {
+        var s = Tokenomics.DeskStats(); s.byModel = m; s.usd = usd
+        s.fresh = 100_000; s.cacheRead = 2_000_000; s.cacheWrite = 200_000; s.output = 50_000; return s
+    }
+    var t = Tokenomics()
+    t.byDesk = ["big": stats(["opus": 10], usd: 400), "small": stats(["opus": 10], usd: 3),
+                "son": stats(["sonnet": 10], usd: 50), "mixed": stats(["opus": 3, "sonnet": 7], usd: 300),
+                "pinned": stats(["opus": 10], usd: 20), "talk": stats(["opus": 10], usd: 200),
+                "fab": stats(["fable": 8, "opus": 2], usd: 500)]
+    let desks = [Desk(name: "big"), Desk(name: "small"), Desk(name: "son"), Desk(name: "mixed"),
+                 Desk(name: "pinned", model: "sonnet"), Desk(name: "cars", runtime: "codex"),
+                 Desk(name: "talk", command: "/srv/demo/plain"), Desk(name: "fab")]
+    let rows = DeskModel.rows(t, desks: desks, honors: { _ in false })
+    eq("model: big desks first by saving, switched ones last", rows.map(\.desk), ["fab", "big", "talk", "pinned"])
+    eq("model: fable named as fable", rows.first?.family, "fable")
+    check("model: the saving is real arithmetic", (rows.first { $0.desk == "big" }?.saving ?? 0) > 100)
+    eq("model: an own command that doesn't pass it on can't switch", rows.first { $0.desk == "talk" }?.canSwitch, false)
+    eq("model: a built-in desk can", rows.first { $0.desk == "big" }?.canSwitch, true)
+    eq("model: the switched one shows its model", rows.last?.pinned, "sonnet")
+    let set = DeskModel.set(desks, "big", to: "sonnet")
+    eq("model: Use Sonnet sets only that desk", set.map { $0.model ?? "-" }, ["sonnet", "-", "-", "-", "sonnet", "-", "-", "-"])
+    eq("model: back to the default", DeskModel.set(set, "big", to: nil).first?.model, nil)
+    let dir = NSTemporaryDirectory() + "dm-\(getpid())"
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    try? "exec claude --model \"$COLDFALL_CLAUDE_MODEL\"\n".write(toFile: dir + "/yes", atomically: true, encoding: .utf8)
+    try? "exec claude\n".write(toFile: dir + "/no", atomically: true, encoding: .utf8)
+    check("model: a script naming the variable passes it on", DeskModel.commandHonors(dir + "/yes hub"))
+    check("model: one that doesn't, doesn't", !DeskModel.commandHonors(dir + "/no hub"))
+    try? FileManager.default.removeItem(atPath: dir)
+}
+
 // MARK: - which runs get a Dock icon (DockIcon)
 do {
     check("dock: the installed app has an icon", DockIcon.shows(bundlePath: "/Applications/Project Coldfall.app", env: [:]))

@@ -451,8 +451,8 @@ extension Tokenomics {
                 String(format: "%.0f%% of this week ran on %@.", top.share * 100, top.model),
                 saved > 1
                     ? String(format: "The same tokens on Sonnet would have cost about $%.0f instead of $%.0f. "
-                             + "Set `model` on the desks doing routine work.", saved, all.usd)
-                    : "Set `model` on the desks doing routine work and keep the big model for the hard ones.",
+                             + "Below, move the desks doing routine work to Sonnet.", saved, all.usd)
+                    : "Below, move the desks doing routine work to Sonnet and keep the big model for the hard ones.",
                 measured: false))
         }
 
@@ -476,7 +476,7 @@ extension Tokenomics {
     /// What this week's tokens would have cost on Sonnet, model for model.
     /// A projection: the same work on a smaller model is not the same work.
     public func savingsOnSonnet() -> Double {
-        Pricing.cost(model: "claude-sonnet-5", fresh: all.fresh, read: all.cacheRead,
+        Pricing.cost(model: "claude-sonnet-5-5", fresh: all.fresh, read: all.cacheRead,
                      write: all.cacheWrite, output: all.output)
     }
 
