@@ -46,8 +46,13 @@ and labelled with their age after 20 minutes — an idle vendor is precisely the
 one with headroom, so hiding stale readings hides the useful answer. A window
 whose `resets_at` has passed is dropped, because that one really is wrong.
 
-Codex needs none of this: it writes quota into its own session rollout and
-Project Coldfall reads it there.
+`weekLabel` is optional: the long window's name when it isn't a week, such as
+`"30-day"`. `weekPct` and `weekResetsAt` describe that window either way.
+
+Coldfall writes `codex.json` and `antigravity.json` itself, asking each one's
+command line tool every ten minutes (`codex app-server`, `agy usage --json`).
+Codex used to write quota into its session rollouts, and stopped in November
+2026; an older rollout that has it is still read.
 
 ## `~/.local/share/coldfall/sessions/<desk>.json`
 
@@ -78,7 +83,7 @@ Not written by Project Coldfall; read from what the CLIs already keep.
 | vendor | path | record |
 |---|---|---|
 | Claude | `~/.claude/projects/<proj>/<session>.jsonl` | `message.usage`; **deduplicate on `message.id`** |
-| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `type: token_usage_record`, and `payload.rate_limits` for quota |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | `type: token_usage_record`, and `payload.rate_limits` for quota (until November 2026) |
 
 The dedupe is not optional. A streamed reply is written to the Claude
 transcript more than once; counting every record roughly doubles the total.

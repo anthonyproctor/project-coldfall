@@ -18,7 +18,7 @@ macOS 13 or later · Swift · MIT licensed · early, but it runs
 
 ### Why it exists
 
-- **The meter.** Live quota for Claude and Codex, side by side, with the week's reset time. When one vendor is far ahead of the other, it says so and names where to send the next task. Click the strip for quota bars, which desk used what, and fourteen days of history. Copilot shows tokens and premium requests but no quota, and Antigravity shows nothing yet.
+- **The meter.** Live quota for Claude, Codex and Antigravity, side by side, with reset times. When one vendor is far ahead of the other, it says so and names where to send the next task. Click the strip for quota bars, which desk used what, and fourteen days of history. Copilot shows tokens and premium requests but no quota.
 - **Desks, not threads.** One desk per specialist. Switch desks and the others keep running. A green dot tells you which one has finished answering; an amber *Needs you*, which one is waiting on you, with the reason beside its name.
 - **Answer and review without opening each one.** One window lists every waiting desk with its question and its choices as buttons. Another shows what a desk changed, and sends your comments on it back to the agent.
 - **Your own agents, untouched.** Project Coldfall launches the vendor's real CLI in a real terminal, so your agent definitions, hooks, memory files and model pins all still apply. It never reimplements an agent.
@@ -56,7 +56,11 @@ An agent can say it has finished or needs you, through Coldfall's done hook (Cla
 
 **Groups, tabs, and a list that follows them.** The desk list opens with your groups: a coloured letter, how many of the group's desks are running, and one mark for all of them. Click a group and the list under it shows that group's desks; the desk you are in stays on screen until you pick another (double-click a group to go straight to the desk you used last in it). The tabs over the terminal are every running desk, from every group, so an agent you started is always one click away. Drag a tab to put the row in your own order, and right-click one to keep a few together as a tab group, the way a browser does: a coloured label in front of them that folds them away with a click. Drag a desk onto a group to move it there. The button beside **Desks** flips the list to **By priority** — every running desk from every group under Needs you, Done, Working and Idle, longest wait first — and once more to **All desks**: every desk with its group beside it, the running ones first and then the ones you used last, for when you can't remember where one lives. `opt-cmd-down` / `opt-cmd-up` walk whichever order is showing. Rows only re-sort while the pointer is away from the list, so nothing moves out from under a click.
 
-**Answer waiting desks from one window.** Click *needs you* at the bottom of the window (`opt-cmd-0`) and every desk stopped on a question is listed with the question, what it is about, and its choices as buttons. The choices are read off the desk's own screen, and a button presses its key only if that choice is still there when you click: a prompt that has changed is never answered blind. A desk whose question cannot be read offers *Go to Desk* instead of a guess. Vendors redraw their prompts now and then, so Coldfall keeps a note of which version of each agent it last read choices from, and says when a desk is on one it hasn't.
+**Answer waiting desks from one window.** Click *needs you* at the bottom of the window (`opt-cmd-0`) and every desk stopped on a question is listed with the question, what it is about, and its choices as buttons. The choices are read off the desk's own screen, and a button presses its key only if the same question is still there when you click: a prompt that has changed is never answered blind. A desk whose question cannot be read offers *Go to Desk* instead of a guess. Vendors redraw their prompts now and then, so Coldfall keeps a note of which version of each agent it last read choices from, and says when a desk is on one it hasn't.
+
+**See everything at once.** *Activity* (`opt-cmd-a`) takes the reader's place on the right: desks waiting on you with their choices as buttons, desks at work and what each is on, helper agents, and what is left of each plan. Press it again, or open a file, and the reader is back.
+
+**Watch a desk's helpers work.** When a Claude desk hands work to subagents, its pane says "2 helpers working". Click it for each one's task and state, and every step it takes as it takes it.
 
 **Read what a desk changed, and send comments back.** *Changes* (`cmd-shift-g`) lists the files changed in the desk's folder since the last commit, each with its diff. Select lines, write a comment, add as many as you like across files, and send: the agent gets them as one message, each with its file, line and the code it is about. Project Coldfall only reads the repository — nothing is staged, committed or reverted from here. Beside *Uncommitted*, **Last turn** lists only what the agent changed since your last prompt, which is the question for a desk that has run for weeks. When the branch has a pull request, the top of the window says "PR #12 · 2 checks failing", and *Send Failing Checks* asks the agent to find the cause and fix it without pushing; it asks your own `gh`, and only when you open or refresh the window. Turn on *Tell me when a desk's pull request fails a check* (Settings, Agents) and Coldfall asks for you every five minutes, for running desks only: a failing check or a review asking for changes becomes a card in Needs You and a banner, with the failing checks one press from the desk. Dismissed, it stays away until a new commit fails or a review asks again.
 
@@ -72,7 +76,7 @@ An agent can say it has finished or needs you, through Coldfall's done hook (Cla
 
 **Notifications that mean something.** When a desk you are not looking at finishes or needs you, Coldfall sends a notification if it is in the background and plays a sound if it is in front. Only on the agent's own word, never a guess from output, nothing from the conversation in the banner, and one alert per finished turn however much the desk prints afterwards. A desk that needs something only you can do (an Allow dialog, a permission prompt, a sign-in) can say so with `coldfall-cli notify --from <desk> "…"`: its words show in Needs You, on the phone page and in the Mac's banner, which it wrote for you to read; a phone's notification still says only that a desk needs you.
 
-**Desks that outlive a quit.** Turn on *Keep desks running when Coldfall quits* (Settings, Desks), or set `keep_running = true` on one desk, and its agent carries on while Coldfall is closed, updating or crashed. Coldfall picks it back up when it opens, with its screen as it was. Quitting asks whether to keep them or end them. A small `coldfall-holder` process holds each one; it starts outside the app's process tree, so nothing that ends Coldfall ends the desks. Off by default.
+**Desks that outlive a quit.** Turn on *Keep desks running when Coldfall quits* (Settings, Desks), or set `keep_running = true` on one desk, and its agent carries on while Coldfall is closed, updating or crashed. Coldfall picks it back up when it opens, with its screen as it was. Quitting asks whether to keep them or end them. A small `coldfall-holder` process holds each one; it starts outside the app's process tree, so nothing that ends Coldfall ends the desks. One catch: once the Coldfall that started a desk has quit, macOS stops that desk's programs reaching devices on your home network (the internet still works). Such a desk shows a crossed-out Wi-Fi, and *Restart Desk* in its right-click menu fixes it. Off by default.
 
 **A held desk in any terminal.** `coldfall-cli attach <desk>` shows a desk that is being kept running in whatever terminal you're in: Terminal, Ghostty, iTerm, or an SSH session from another machine, such as a phone's SSH app over Tailscale. Coldfall's window keeps showing it too; you can type in either, and the agent draws for whichever you typed in last. `Ctrl-\` leaves and the desk carries on. It works for your own account only, the same as the holder itself. A desk kept running from before this version can only be watched this way until it's restarted.
 
@@ -100,7 +104,7 @@ An agent can say it has finished or needs you, through Coldfall's done hook (Cla
 codex wk 19% → mon 8pm · 5h 0%     claude wk 3% → sat 11am · 5h 3%
 ```
 
-Each vendor gives this up differently, so Project Coldfall meets each where it is. **Codex** writes quota into its own session rollout, so it needs nothing. **Claude** tells only its statusline, so Project Coldfall offers to *be* that statusline — a recorder captures the numbers and then chains to whatever statusline you already had, printing its output unchanged. **Anything else** can join by dropping `~/.local/share/coldfall/limits/<vendor>.json`; no code change needed.
+Each vendor gives this up differently, so Project Coldfall meets each where it is. **Codex** and **Antigravity** are asked every ten minutes through their own command line tools (`codex app-server`, `agy usage --json`), which costs no tokens and needs nothing set up. **Claude** tells only its statusline, so Project Coldfall offers to *be* that statusline — a recorder captures the numbers and then chains to whatever statusline you already had, printing its output unchanged. **Anything else** can join by dropping `~/.local/share/coldfall/limits/<vendor>.json`; no code change needed.
 
 With real quota on both sides the router stops guessing from token share and says the actionable thing: *"claude 84% used, codex only 19% — send the next one to codex."* It stays quiet when there is no real gap.
 
@@ -284,6 +288,7 @@ A font that is not installed falls back to the next one that is, and an unrecogn
 | `cmd-1` … `cmd-9` | jump to a desk |
 | `cmd-0` | the desk that has waited longest |
 | `opt-cmd-0` | Needs You: answer waiting desks from one window |
+| `opt-cmd-a` | Activity on the right, or back to the reader |
 | `opt-cmd-down` / `opt-cmd-up` | next / previous desk, in the order shown |
 | `ctrl-cmd-left` / `ctrl-cmd-right` | back / forward through the desks you have been on |
 | `ctrl-cmd-u` | Not This One Yet: this desk to the back of the waiting queue |
@@ -358,13 +363,13 @@ Threads land in `~/.local/share/coldfall/mail/`. If you already have a handoff s
 
 It runs and it is useful. It is also early.
 
-Working: desks that resume their conversation, groups and tabs, the priority list, up to twelve desks side by side, answering waiting desks from one window, a changes view with comments back to the agent, desks that keep running after a quit, schedules, conversation search, sleep for idle desks, the folder tree, the reader, the bridge, the cross-vendor meter, per-desk MCP servers, settings, first run.
+Working: desks that resume their conversation, groups and tabs, the priority list, up to twelve desks side by side, answering waiting desks from one window, one view of everything going on, watching a desk's helper agents, a changes view with comments back to the agent, desks that keep running after a quit, schedules, conversation search, sleep for idle desks, the folder tree, the reader, the bridge, the cross-vendor meter, per-desk MCP servers, settings, first run.
 
 Not built yet:
 
 - The changes view is read-only: no staging, committing or reverting from it.
 - No syntax highlighting.
-- Live quota works for Claude and Codex. Copilot shows tokens and premium requests but no quota. Antigravity shows nothing yet.
+- Live quota works for Claude, Codex and Antigravity. Copilot shows tokens and premium requests but no quota.
 
 ## Updating
 
@@ -389,6 +394,8 @@ It never sends your desks, their names, paths, files, conversations or anything 
 It's on by default. A new install describes it on the Welcome screen, with a switch, before the first check. Turn it off any time in **Settings ▸ Updates**; off means no request at all.
 
 If you turn on *Tell me when a desk's pull request fails a check*, Coldfall runs your own `gh pr view` in each running desk's folder every five minutes. That is GitHub's own command line tool, signed in as you, asking GitHub about that branch, exactly as if you had typed it; Coldfall adds nothing to it. Off, it never runs.
+
+If Codex or Antigravity is installed, Coldfall runs its command line tool every ten minutes to ask how much of your plan is left. The tool, signed in as you, asks its own vendor; Coldfall adds nothing to the question and keeps the answer on your Mac.
 
 Phone notifications are the only other thing that leaves your Mac, and they are off until you turn them on in **Settings ▸ General**. With them on, Coldfall sends each notification to the push service your phone's browser named when you subscribed (Apple's, Google's, Mozilla's or Microsoft's, and no other address). The message is encrypted for that phone, so the service carrying it can't read it, and it holds only the words it shows (a desk needs you, or a desk is done), the inbox link for that desk, and how many desks are waiting. Nothing goes through a server of this project.
 
