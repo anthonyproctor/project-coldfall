@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.83] - 2026-12-21
+
+Update asks about unsaved edits instead of dropping them
+
 ### Fixed
 
 - Updating asks about files edited in the reader and not saved, as quitting does. It used to drop the changes
@@ -1845,7 +1849,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.82...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.83...HEAD
+[0.3.83]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.82...v0.3.83
 [0.3.82]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.81...v0.3.82
 [0.3.81]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.80...v0.3.81
 [0.3.80]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.79...v0.3.80
