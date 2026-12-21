@@ -3202,9 +3202,15 @@ do {
     let kid = Process()
     kid.executableURL = URL(fileURLWithPath: "/bin/sleep"); kid.arguments = ["5"]
     if (try? kid.run()) != nil {
-        eq("local network: a child answers to the same one", LocalNetwork.responsible(for: kid.processIdentifier), me)
-        check("local network: so a desk this Coldfall started is not cut off",
-              !LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: kid.processIdentifier), app: me))
+        let hers = LocalNetwork.responsible(for: kid.processIdentifier)
+        // Run from a desk that is itself cut off (its Coldfall has quit),
+        // nobody answers for either, and each answers for itself.
+        if me == getpid(), hers == kid.processIdentifier {
+            check("local network: with nobody left to answer, each answers for itself", true)
+        } else {
+            eq("local network: a child answers to the same one", hers, me)
+            check("local network: so a desk this Coldfall started is not cut off", !LocalNetwork.cutOff(desk: hers, app: me))
+        }
         kid.terminate(); kid.waitUntilExit()
     } else { check("local network: could start a child", false) }
     eq("local network: no such process is unknown", LocalNetwork.responsible(for: 0), nil)

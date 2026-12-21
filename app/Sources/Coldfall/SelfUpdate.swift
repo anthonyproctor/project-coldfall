@@ -74,6 +74,10 @@ enum SelfUpdate {
     /// window does not reach back into the app to ask.
     static var runningDesks: () -> [String] = { [] }
 
+    /// Ask about files edited in the reader and not saved. False if the
+    /// person cancelled. Set by the controller, like `runningDesks`.
+    static var settleEdits: () -> Bool = { true }
+
     /// Replace the running app with the one just built.
     ///
     /// Relaunching has to outlive this process, so it is handed to a detached
@@ -133,6 +137,8 @@ final class UpdateWindow: NSWindowController {
     private let pullToggle = NSButton(checkboxWithTitle: "Pull latest changes first", target: nil, action: nil)
     private var root: String
     private var busy = false
+    /// Built, and only the relaunch is left: it was cancelled over unsaved edits.
+    private var built = false
 
     init(root: String) {
         self.root = root
@@ -215,8 +221,28 @@ final class UpdateWindow: NSWindowController {
         log.scrollToEndOfDocument(nil)
     }
 
+    /// The build is ready: relaunch, unless there are edits to keep. Asked
+    /// here because relaunch() hands over to a shell that waits for this app
+    /// to exit, and past that point there is no way to cancel.
+    private func finish() {
+        guard SelfUpdate.settleEdits() else {
+            built = true
+            busy = false
+            goBtn.title = "Relaunch"
+            goBtn.isEnabled = true
+            status.stringValue = "ready when you are"
+            say("\nNot relaunched: you have changes to save. The new version is built. Press Relaunch when you're ready.")
+            return
+        }
+        SelfUpdate.relaunch(root: root)
+    }
+
     @objc private func go() {
         guard !busy else { return }
+        // Before the build, so nobody comes back to a question that has held
+        // it up. Asked again before the relaunch, for edits made meanwhile.
+        guard SelfUpdate.settleEdits() else { return }
+        if built { SelfUpdate.relaunch(root: root); return }
         busy = true; goBtn.isEnabled = false
         log.string = ""
 
@@ -228,7 +254,7 @@ final class UpdateWindow: NSWindowController {
             guard i < steps.count else {
                 status.stringValue = "relaunching"
                 say("\nrelaunching…")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { SelfUpdate.relaunch(root: self.root) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.finish() }
                 return
             }
             let (label, argv) = steps[i]

@@ -8,6 +8,11 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Updating asks about files edited in the reader and not saved, as quitting does. It used to drop the changes
+  without a word. Cancel, and the new version waits, built, until you press Relaunch.
+
 ## [0.3.82] - 2026-12-21
 
 Activity, helper agents, Antigravity and Codex quota, and safer answer buttons

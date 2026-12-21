@@ -1432,6 +1432,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         watchNewAgents()
         // The update sheet names what a relaunch is about to end. Only the
         // controller knows which desks have live processes.
+        SelfUpdate.settleEdits = { [weak self] in self?.reader.settleEdits() ?? true }
         SelfUpdate.runningDesks = { [weak self] in
             // A held desk carries on through the relaunch, so it isn't named.
             (self?.sessions.filter { $0.value.started && !$0.value.isHeld }.map(\.key)) ?? []
