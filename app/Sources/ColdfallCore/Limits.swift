@@ -25,6 +25,9 @@ public struct VendorLimits: Codable {
     public var fiveHourResetsAt: Double?
     public var planType: String?
     public var at: Double = 0
+    /// The long window's name when it isn't a week ("30-day" on Codex's
+    /// free plan); nil is a week. `weekPct` holds that window either way.
+    public var weekLabel: String?
 
     public init(vendor: String, weekPct: Double? = nil, weekResetsAt: Double? = nil,
                 fiveHourPct: Double? = nil, fiveHourResetsAt: Double? = nil,
@@ -35,6 +38,11 @@ public struct VendorLimits: Codable {
     }
 
     public var age: TimeInterval { Date().timeIntervalSince1970 - at }
+
+    /// The long window, for the meter: "week", or e.g. "30-day".
+    public var windowName: String { weekLabel ?? "week" }
+    /// The same, short, for the menu bar: "wk", or e.g. "30d".
+    public var windowShort: String { weekLabel.map { $0.replacingOccurrences(of: "-day", with: "d") } ?? "wk" }
 
     /// A vendor you have not touched in hours is precisely the one with room,
     /// so an old reading is still worth showing — the weekly number barely
@@ -75,7 +83,11 @@ public enum Limits {
     public static func all() -> [VendorLimits] {
         var out: [VendorLimits] = []
         if let c = fromDroppedFile("claude") ?? legacyClaudeFile() { out.append(c) }
-        if let x = fromCodexRollouts() { out.append(x) }
+        // Codex: its session logs, or what its app-server said (QuotaProbe),
+        // whichever is newer. Its logs stopped carrying quota in 2026-11.
+        if let x = [fromCodexRollouts(), fromDroppedFile("codex")].compactMap({ $0 }).max(by: { $0.at < $1.at }) {
+            out.append(x)
+        }
         for v in ["antigravity", "copilot"] {
             if let g = fromDroppedFile(v) { out.append(g) }
         }
@@ -184,10 +196,8 @@ public enum Limits {
         for key in ["primary", "secondary"] {
             guard let w = rl[key] as? [String: Any],
                   let mins = (w["window_minutes"] as? NSNumber)?.intValue else { continue }
-            let pct = (w["used_percent"] as? NSNumber)?.doubleValue
-            let reset = (w["resets_at"] as? NSNumber)?.doubleValue
-            if mins >= 7 * 24 * 60 - 60 { v.weekPct = pct; v.weekResetsAt = reset }
-            else { v.fiveHourPct = pct; v.fiveHourResetsAt = reset }
+            guard let pct = (w["used_percent"] as? NSNumber)?.doubleValue else { continue }
+            QuotaProbe.place(&v, minutes: mins, pct: pct, reset: (w["resets_at"] as? NSNumber)?.doubleValue)
         }
         if let ts = o["timestamp"] as? String {
             v.at = (Usage.iso(ts) ?? Date()).timeIntervalSince1970

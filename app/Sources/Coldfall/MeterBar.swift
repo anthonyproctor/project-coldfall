@@ -160,7 +160,7 @@ final class MeterBar: NSView {
         for l in limits.sorted(by: { ($0.liveWeekPct ?? 0) > ($1.liveWeekPct ?? 0) }) {
             var s = l.vendor
             if let w = l.liveWeekPct {
-                s += String(format: " wk %.0f%%", w)
+                s += " \(l.windowShort)" + String(format: " %.0f%%", w)
                 if let ra = l.weekResetsAt {
                     let f = DateFormatter(); f.dateFormat = "EEE h a"
                     s += "→" + f.string(from: Date(timeIntervalSince1970: ra)).lowercased()
@@ -217,11 +217,11 @@ final class MeterBar: NSView {
     /// With real quota on both sides the router stops guessing from token share
     /// and says the actionable thing: who is nearly out, who has room.
     static func routerCall(_ ls: [VendorLimits]) -> String? {
-        let withWeek = ls.compactMap { l -> (String, Double)? in l.liveWeekPct.map { (l.vendor, $0) } }
+        let withWeek = ls.compactMap { l -> (String, Double, String)? in l.liveWeekPct.map { (l.vendor, $0, l.windowName) } }
         guard withWeek.count >= 2 else {
             // The pace line says more (when it runs out), so it speaks instead.
             if let one = withWeek.first, one.1 >= 75, paceCall(ls) == nil {
-                return String(format: "%@ has used %.0f%% of its week.", one.0, one.1)
+                return String(format: "%@ has used %.0f%% of its %@.", one.0, one.1, one.2)
             }
             return nil
         }
@@ -240,7 +240,8 @@ final class MeterBar: NSView {
     /// The vendor running out soonest before its reset, if any is (WeekPace).
     static func paceCall(_ ls: [VendorLimits]) -> String? {
         let readings = ls.compactMap { l -> (String, WeekPace.Reading)? in
-            guard let w = l.liveWeekPct, let r = l.weekResetsAt,
+            // The pace is a week's; a 30-day window would read wrongly.
+            guard l.weekLabel == nil, let w = l.liveWeekPct, let r = l.weekResetsAt,
                   let p = WeekPace.assess(usedPct: w, resetsAt: Date(timeIntervalSince1970: r)) else { return nil }
             return (l.vendor, p)
         }

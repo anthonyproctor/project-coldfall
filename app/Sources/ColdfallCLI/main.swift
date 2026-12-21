@@ -155,12 +155,15 @@ case "versions":
     }
 
 case "limits":
+    // --refresh asks agy and Codex first, as the app does every ten minutes.
+    if args.contains("--refresh") { QuotaProbe.refresh() }
     out(Limits.all().map { l -> [String: Any] in
         var o: [String: Any] = ["vendor": l.vendor, "ageSeconds": Int(l.age)]
         if let w = l.liveWeekPct { o["weekPct"] = w }
         if let r = l.weekResetsAt { o["weekResetsAt"] = r }
         if let h = l.liveFiveHourPct { o["fiveHourPct"] = h }
         if let p = l.planType { o["plan"] = p }
+        if let w = l.weekLabel { o["window"] = w }
         return o
     })
 

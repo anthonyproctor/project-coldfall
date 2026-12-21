@@ -3630,7 +3630,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 st.unreachable = self.hostAnswers[h] == false
                 map[d.name] = st
             } }
-            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing() }
+            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota() }
             self.sidebar.tick &+= 1
             // Context and branch move slowly: every five seconds or so.
             if self.sidebar.tick % 14 == 0 { self.visible?.refreshHeaders() }
@@ -4348,6 +4348,22 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
+        }
+    }
+
+    // MARK: - Antigravity's and Codex's quota (QuotaProbe)
+
+    var quotaBusy = false
+    var quotaLast = Date.distantPast
+    /// Asks each installed CLI for its quota every ten minutes, in the
+    /// background, never twice at once; the meter reads the files it saves.
+    func probeQuota() {
+        guard !CommandLine.arguments.contains("--snapshot"), !quotaBusy, Date().timeIntervalSince(quotaLast) >= 600 else { return }
+        quotaBusy = true
+        quotaLast = Date()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            QuotaProbe.refresh()
+            DispatchQueue.main.async { self?.quotaBusy = false }
         }
     }
 

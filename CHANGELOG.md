@@ -8,6 +8,17 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- The usage meter shows Antigravity's quota (Gemini's weekly and five-hour limits) beside Claude's, asked of
+  `agy usage --json` every ten minutes. It costs no tokens.
+
+### Fixed
+
+- Codex's quota was missing from the meter since mid-November: Codex stopped writing it into its session logs.
+  Coldfall now asks Codex's app-server every ten minutes, and a 30-day window (the free plan) is labelled as
+  one rather than as a week. `coldfall-cli limits --refresh` asks both straight away.
+
 ## [0.3.80] - 2026-12-20
 
 Desks cut off from the home network get a mark and Restart Desk

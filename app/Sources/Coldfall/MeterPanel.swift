@@ -214,6 +214,7 @@ final class MeterPanel: NSWindowController {
     /// What is left of each plan: the number that changes what you do next.
     private func drawPlans() {
         let df = DateFormatter(); df.dateFormat = "EEE h a"
+        let monthDay = DateFormatter(); monthDay.dateFormat = "MMM d"
         stack.addArrangedSubview(caps("PLAN REMAINING"))
         let limits = Limits.all()
         if limits.isEmpty {
@@ -222,9 +223,12 @@ final class MeterPanel: NSWindowController {
         for l in limits.sorted(by: { ($0.liveWeekPct ?? 0) > ($1.liveWeekPct ?? 0) }) {
             var line = pad(l.vendor, 15)
             if let w = l.liveWeekPct {
-                line += "week  \(bar(w))  " + String(format: "%5.1f%%", w)
+                line += pad(l.windowName, 7) + "\(bar(w))  " + String(format: "%5.1f%%", w)
                 if let r = l.weekResetsAt {
-                    line += "  resets " + df.string(from: Date(timeIntervalSince1970: r)).lowercased()
+                    // More than a week off, the weekday alone would mislead: the date.
+                    let far = r - Date().timeIntervalSince1970 > 6.5 * 86_400
+                    line += "  resets " + (far ? "on " + monthDay.string(from: Date(timeIntervalSince1970: r))
+                                                : df.string(from: Date(timeIntervalSince1970: r)).lowercased())
                 }
             }
             if l.liveWeekPct == nil && l.liveFiveHourPct == nil {
@@ -234,7 +238,7 @@ final class MeterPanel: NSWindowController {
             if let a = l.ageLabel { line += "   \(a)" }
             stack.addArrangedSubview(mono(line, 12, .medium))
             if let h = l.liveFiveHourPct {
-                var s = pad("", 9) + "5h    \(bar(h))  " + lpad(String(format: "%.1f%%", h), 6)
+                var s = pad("", 9) + "5h     \(bar(h))  " + lpad(String(format: "%.1f%%", h), 6)
                 if let r = l.fiveHourResetsAt {
                     let m = Int(max(0, Date(timeIntervalSince1970: r).timeIntervalSinceNow) / 60)
                     s += "  \(m / 60)h\(String(format: "%02d", m % 60))m"
@@ -249,8 +253,8 @@ final class MeterPanel: NSWindowController {
             stack.addArrangedSubview(c)
         }
         let note = NSTextField(wrappingLabelWithString:
-            "Claude and Codex report what is left of a plan; the other vendors keep it on their own "
-          + "side, so they appear under This week as consumption only.")
+            "Claude, Codex and Antigravity report what is left of a plan (Codex and Antigravity are asked "
+          + "every ten minutes); the other vendors keep it on their own side, so they appear under This week as consumption only.")
         note.font = .systemFont(ofSize: 11)
         note.textColor = .tertiaryLabelColor
         note.preferredMaxLayoutWidth = 700

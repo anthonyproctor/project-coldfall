@@ -90,6 +90,10 @@ plus the Memory window to shot-memory.png; with `--terminal out.txt --feed`, Nee
 started is remembered by pid and start time (`Leftovers`), so a stopped desk's emulator can be named and ended; never
 try Stop What It Started, Sleep or the self-healing switches against real desks.
 
+`coldfall-cli limits` prints each vendor's quota as the meter reads it; `--refresh` first asks `agy usage --json` and
+Codex's app-server (`account/rateLimits/read`; see `QuotaProbe` in the core), as the app does every ten minutes. Codex
+stopped writing quota into its session logs in 2026-11. Neither costs a token; never call anything that redeems a credit.
+
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.
 

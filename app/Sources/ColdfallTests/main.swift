@@ -3029,6 +3029,39 @@ do {
           fresh.first?.title.contains("(2)") == true && fresh.first?.subtitle?.contains("clears") == true)
     eq("menu: and it is offered once", fresh.filter { $0.action == .inventory }.count, 1)
 
+    // Antigravity's and Codex's quota (QuotaProbe).
+    let agyOut = Data(#"{"status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t70%\t2026-12-28T18:33:55Z\nGemini Models\tFive Hour Limit Remaining\t100%\t2026-12-21T23:33:55Z\nClaude Models\tWeekly Limit Remaining\t40%\t2026-12-27T10:00:00Z\n"}"#.utf8)
+    let ag = QuotaProbe.antigravity(json: agyOut)
+    eq("quota: agy's weekly is the most used group's", ag?.weekPct, 60)
+    eq("quota: and its reset", ag?.weekResetsAt, ISO8601DateFormatter().date(from: "2026-12-27T10:00:00Z")?.timeIntervalSince1970)
+    eq("quota: agy's five hours, as used", ag?.fiveHourPct, 0)
+    eq("quota: agy failing is nothing", QuotaProbe.antigravity(json: Data(#"{"status":"ERROR","response":""}"#.utf8))?.vendor, nil)
+    let cxLine = Data(#"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":43200,"resetsAt":1800422744},"secondary":null,"planType":"free"}}}"#.utf8)
+    let cx = QuotaProbe.codex(line: cxLine)
+    eq("quota: codex's 30-day window sits in the long slot", cx?.weekPct, 100)
+    eq("quota: and says how long it is", cx?.weekLabel, "30-day")
+    eq("quota: short, for the menu bar", cx?.windowShort, "30d")
+    eq("quota: and the plan", cx?.planType, "free")
+    let cxWeek = QuotaProbe.codex(line: Data(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1},"secondary":{"usedPercent":37,"windowDurationMins":10080,"resetsAt":2}}}}"#.utf8))
+    check("quota: a week is just a week", cxWeek?.weekPct == 37 && cxWeek?.weekLabel == nil && cxWeek?.windowName == "week")
+    eq("quota: five hours by length, not position", cxWeek?.fiveHourPct, 12)
+    eq("quota: another reply is not the answer", QuotaProbe.codex(line: Data(#"{"id":1,"result":{}}"#.utf8))?.vendor, nil)
+    let qdir = NSTemporaryDirectory() + "cf-quota-\(getpid())"
+    QuotaProbe.save(cx!, dir: qdir)
+    let savedQ = (try? Data(contentsOf: URL(fileURLWithPath: qdir + "/codex.json"))).flatMap { try? JSONDecoder().decode(VendorLimits.self, from: $0) }
+    eq("quota: saved where the meter reads, label and all", savedQ?.weekLabel, "30-day")
+    try? FileManager.default.removeItem(atPath: qdir)
+    let qsh = qdir + "-sh"
+    try? FileManager.default.createDirectory(atPath: qsh, withIntermediateDirectories: true)
+    let fake = qsh + "/fake"
+    try? "#!/bin/sh\nread a; read b; read c; echo '{\"id\":1,\"result\":{}}'; echo '{\"id\":2,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":5,\"windowDurationMins\":10080,\"resetsAt\":9}}}}'; sleep 30\n".write(toFile: fake, atomically: true, encoding: .utf8)
+    chmod(fake, 0o755)
+    let t0 = Date()
+    let got = QuotaProbe.run(fake, [], input: QuotaProbe.codexRequest, timeout: 10, until: { QuotaProbe.codex(line: $0) != nil })
+    eq("quota: an app-server's answer is read off its output", got.flatMap { QuotaProbe.codex(line: $0) }?.weekPct, 5)
+    check("quota: and it is ended rather than waited for", Date().timeIntervalSince(t0) < 5)
+    try? FileManager.default.removeItem(atPath: qsh)
+
     // A held desk cut off from the home network (LocalNetwork).
     let me = LocalNetwork.responsible(for: getpid())
     check("local network: this process has someone responsible for it", me != nil)
