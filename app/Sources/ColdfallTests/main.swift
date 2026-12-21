@@ -3029,6 +3029,25 @@ do {
           fresh.first?.title.contains("(2)") == true && fresh.first?.subtitle?.contains("clears") == true)
     eq("menu: and it is offered once", fresh.filter { $0.action == .inventory }.count, 1)
 
+    // A quota card's words (QuotaRow).
+    var qcal = Calendar(identifier: .gregorian); qcal.timeZone = TimeZone(identifier: "UTC")!
+    let qnow = Date(timeIntervalSince1970: 1_800_000_000)   // Friday 15 January 2027, 08:00 UTC
+    let ql = VendorLimits(vendor: "claude", weekPct: 49, weekResetsAt: 1_800_000_000 + 3 * 86_400 + 8 * 3600,
+                          fiveHourPct: 70, fiveHourResetsAt: 1_800_000_000 + 2 * 3600 + 40 * 60, at: 1_800_000_000)
+    let qrows = ql.rows(now: qnow, calendar: qcal)
+    eq("quota card: five hours first, then the week", qrows.map(\.label), ["5-hour limit", "Weekly"])
+    eq("quota card: a reset within a day is hours and minutes", qrows.first?.resets, "Resets in 2h 40m")
+    eq("quota card: within the week, a weekday and time", qrows.last?.resets, "Resets Mon 4:00 PM")
+    eq("quota card: how full, in words", qrows.first?.used, "70% used")
+    check("quota card: orange from 60%, red from 85%",
+          QuotaRow(label: "", resets: nil, pct: 59).level == .fine && qrows.first?.level == .warm
+            && QuotaRow(label: "", resets: nil, pct: 85).level == .hot)
+    let q30 = VendorLimits(vendor: "codex", weekPct: 0, weekResetsAt: 1_800_000_000 + 29 * 86_400, planType: "free", at: 1_800_000_000)
+    var q30l = q30; q30l.weekLabel = "30-day"
+    eq("quota card: a 30-day window says so, with a date", q30l.rows(now: qnow, calendar: qcal).first.map { "\($0.label)|\($0.resets ?? "")" }, "30-day|Resets Feb 13")
+    eq("quota card: the vendor's name", q30l.title, "Codex")
+    check("quota card: the plan and the age beside it", q30l.byline.hasPrefix("free · "))
+
     // A desk's helper agents (Helpers).
     let hroot = NSTemporaryDirectory() + "cf-helpers-\(getpid())"
     let hsess = hroot + "/sessions", hproj = hroot + "/projects"

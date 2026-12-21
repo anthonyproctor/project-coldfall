@@ -98,6 +98,8 @@ stopped writing quota into its session logs in 2026-11. Neither costs a token; n
 desk's session from `~/.claude/sessions/<pid>.json`, named after the desk; each helper's file under
 `<session>/subagents/`, read from where the last pass stopped). `--counts` leaves out tasks and steps.
 `--terminal out.txt --helpers-demo` snapshots the pane's button and the window, to shot-helpers.png.
+`--activity-demo` snapshots a mock of an Activity panel (needs you, desks at work, helpers, quota cards) to
+shot-activity.png; `ActivityPanel` isn't wired to anything yet.
 
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.

@@ -213,39 +213,20 @@ final class MeterPanel: NSWindowController {
 
     /// What is left of each plan: the number that changes what you do next.
     private func drawPlans() {
-        let df = DateFormatter(); df.dateFormat = "EEE h a"
-        let monthDay = DateFormatter(); monthDay.dateFormat = "MMM d"
         stack.addArrangedSubview(caps("PLAN REMAINING"))
         let limits = Limits.all()
         if limits.isEmpty {
             stack.addArrangedSubview(mono("no live quota — turn it on in Settings"))
         }
-        for l in limits.sorted(by: { ($0.liveWeekPct ?? 0) > ($1.liveWeekPct ?? 0) }) {
-            var line = pad(l.vendor, 15)
-            if let w = l.liveWeekPct {
-                line += pad(l.windowName, 7) + "\(bar(w))  " + String(format: "%5.1f%%", w)
-                if let r = l.weekResetsAt {
-                    // More than a week off, the weekday alone would mislead: the date.
-                    let far = r - Date().timeIntervalSince1970 > 6.5 * 86_400
-                    line += "  resets " + (far ? "on " + monthDay.string(from: Date(timeIntervalSince1970: r))
-                                                : df.string(from: Date(timeIntervalSince1970: r)).lowercased())
-                }
-            }
-            if l.liveWeekPct == nil && l.liveFiveHourPct == nil {
-                line += "no live window — reading is from a cycle that has reset"
-            }
-            if let p = l.planType { line += "   (\(p))" }
-            if let a = l.ageLabel { line += "   \(a)" }
-            stack.addArrangedSubview(mono(line, 12, .medium))
-            if let h = l.liveFiveHourPct {
-                var s = pad("", 9) + "5h     \(bar(h))  " + lpad(String(format: "%.1f%%", h), 6)
-                if let r = l.fiveHourResetsAt {
-                    let m = Int(max(0, Date(timeIntervalSince1970: r).timeIntervalSinceNow) / 60)
-                    s += "  \(m / 60)h\(String(format: "%02d", m % 60))m"
-                }
-                let f = mono(s); f.textColor = .secondaryLabelColor
-                stack.addArrangedSubview(f)
-            }
+        // Two cards a row, the fullest first.
+        let sorted = limits.sorted(by: { ($0.liveWeekPct ?? 0) > ($1.liveWeekPct ?? 0) })
+        for k in stride(from: 0, to: sorted.count, by: 2) {
+            let row = NSStackView(views: sorted[k..<min(k + 2, sorted.count)].map { QuotaCard($0, width: 360) as NSView })
+            row.orientation = .horizontal
+            row.alignment = .top
+            row.spacing = 28
+            stack.addArrangedSubview(row)
+            stack.setCustomSpacing(20, after: row)
         }
         if let call = MeterBar.routerCall(limits) {
             let c = NSTextField(labelWithString: "→ " + call)

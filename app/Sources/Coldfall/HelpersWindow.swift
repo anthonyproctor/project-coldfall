@@ -35,7 +35,7 @@ final class HelpersWindow: NSWindowController, NSWindowDelegate {
         guard let v = window?.contentView else { return }
         list.orientation = .vertical
         list.alignment = .leading
-        list.spacing = 2
+        list.spacing = 8
         list.translatesAutoresizingMaskIntoConstraints = false
         let flip = FlippedView()
         flip.translatesAutoresizingMaskIntoConstraints = false
@@ -135,54 +135,89 @@ final class HelpersWindow: NSWindowController, NSWindowDelegate {
     }
 }
 
-/// One helper in the list: a dot for its state, its kind, and its task.
-private final class HelperRow: NSView {
+/// One helper as a card: its kind and a WORKING or DONE tag, how long ago
+/// it last wrote, its task, and its latest step in small type.
+final class HelperRow: NSView {
     var onClick: (() -> Void)?
+    static let height: CGFloat = 70
 
     init(_ h: Helpers.Helper, now: Double, chosen: Bool) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 7
-        layer?.backgroundColor = chosen ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.25).cgColor : nil
+        layer?.cornerRadius = 9
         let working = h.working(now: now)
-        let dot = NSView()
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 4
-        dot.layer?.backgroundColor = (working ? NSColor.systemGreen : NSColor.tertiaryLabelColor).cgColor
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(chosen ? 0.09 : 0.04).cgColor
+        layer?.borderWidth = chosen ? 1.5 : 1
+        layer?.borderColor = (chosen ? NSColor.controlAccentColor
+                              : (working ? NSColor.systemGreen.withAlphaComponent(0.45) : NSColor.separatorColor)).cgColor
         let kind = NSTextField(labelWithString: h.kind)
         kind.font = .systemFont(ofSize: 12.5, weight: .semibold)
         kind.lineBreakMode = .byTruncatingTail
-        let state = NSTextField(labelWithString: "\(Helpers.state(h, now: now)) · \(h.steps.count) steps")
-        state.font = .systemFont(ofSize: 11)
-        state.textColor = .secondaryLabelColor
+        let tag = HelperTag(working ? "WORKING" : (h.finished ? "DONE" : "QUIET"),
+                            color: working ? .systemGreen : .secondaryLabelColor)
+        let ago = NSTextField(labelWithString: Self.ago(now - h.lastAt))
+        ago.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        ago.textColor = .tertiaryLabelColor
         let task = NSTextField(labelWithString: h.task.isEmpty ? "—" : h.task)
         task.font = .systemFont(ofSize: 11.5)
         task.textColor = .secondaryLabelColor
         task.lineBreakMode = .byTruncatingTail
-        for v in [dot, kind, state, task] {
+        let last = NSTextField(labelWithString: h.steps.last ?? "Starting…")
+        last.font = .monospacedSystemFont(ofSize: 10.5, weight: .regular)
+        last.textColor = .tertiaryLabelColor
+        last.lineBreakMode = .byTruncatingTail
+        for v in [kind, tag, ago, task, last] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
-        kind.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        task.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for v in [kind, task, last] { v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 48),
-            dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8),
-            dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            dot.centerYAnchor.constraint(equalTo: kind.centerYAnchor),
-            kind.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
-            kind.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            state.leadingAnchor.constraint(greaterThanOrEqualTo: kind.trailingAnchor, constant: 6),
-            state.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            state.firstBaselineAnchor.constraint(equalTo: kind.firstBaselineAnchor),
+            heightAnchor.constraint(equalToConstant: Self.height),
+            kind.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            kind.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            tag.leadingAnchor.constraint(equalTo: kind.trailingAnchor, constant: 7),
+            tag.centerYAnchor.constraint(equalTo: kind.centerYAnchor),
+            ago.leadingAnchor.constraint(greaterThanOrEqualTo: tag.trailingAnchor, constant: 6),
+            ago.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            ago.firstBaselineAnchor.constraint(equalTo: kind.firstBaselineAnchor),
             task.leadingAnchor.constraint(equalTo: kind.leadingAnchor),
-            task.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
-            task.topAnchor.constraint(equalTo: kind.bottomAnchor, constant: 3),
+            task.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            task.topAnchor.constraint(equalTo: kind.bottomAnchor, constant: 4),
+            last.leadingAnchor.constraint(equalTo: kind.leadingAnchor),
+            last.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            last.topAnchor.constraint(equalTo: task.bottomAnchor, constant: 4),
         ])
         toolTip = h.task
     }
     required init?(coder: NSCoder) { nil }
+
+    static func ago(_ s: Double) -> String {
+        let s = Int(max(0, s))
+        return s < 60 ? "\(s)s" : (s < 3600 ? "\(s / 60)m" : "\(s / 3600)h")
+    }
     override func mouseDown(with e: NSEvent) { onClick?() }
+}
+
+/// A small capsule of capitals: WORKING in green, DONE in grey.
+final class HelperTag: NSView {
+    init(_ text: String, color: NSColor) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        layer?.backgroundColor = color.withAlphaComponent(0.16).cgColor
+        let l = NSTextField(labelWithString: text)
+        l.font = .systemFont(ofSize: 9, weight: .bold)
+        l.textColor = color
+        l.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(l)
+        NSLayoutConstraint.activate([
+            l.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+            l.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            l.topAnchor.constraint(equalTo: topAnchor, constant: 1.5),
+            l.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1.5),
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
 }
 

@@ -835,6 +835,36 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     do { try png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-drip.png")) } catch { exit(1) }
                     exit(0)
                 }
+                // `--activity-demo`: a mock of the Activity panel with made-up desks, to <out>-activity.png.
+                if CommandLine.arguments.contains("--activity-demo") {
+                    let now = Date().timeIntervalSince1970
+                    let lim = [
+                        VendorLimits(vendor: "claude", weekPct: 49, weekResetsAt: now + 3.2 * 86_400, fiveHourPct: 70, fiveHourResetsAt: now + 2 * 3600 + 40 * 60, at: now),
+                        VendorLimits(vendor: "antigravity", weekPct: 9, weekResetsAt: now + 1.5 * 86_400, fiveHourPct: 83, fiveHourResetsAt: now + 3 * 3600, at: now - 60),
+                    ]
+                    let panel = ActivityPanel(
+                        needs: [.init(desk: "api", what: "Wants to run Bash: git push origin retry-fix", ago: "20s")],
+                        busy: [.init(desk: "docs", doing: "Editing guides/rate-limits.md", helpers: 0, model: "Sonnet 5.5", ago: "4s"),
+                               .init(desk: "review", doing: "Running the test suite", helpers: 2, model: "Opus 5.5", ago: "12s")],
+                        helpers: [Helpers.Helper(id: "h1", kind: "general-purpose", task: "Find every caller of the old client",
+                                                 steps: ["Grep · LegacyClient(", "Three callers left: users, billing, export."], lastAt: now - 6, finished: false)],
+                        limits: lim, now: now)
+                    let host = NSView(frame: NSRect(x: 0, y: 0, width: ActivityPanel.width, height: 1000))
+                    host.wantsLayer = true
+                    host.addSubview(panel)
+                    NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: host.topAnchor), panel.leadingAnchor.constraint(equalTo: host.leadingAnchor)])
+                    host.layoutSubtreeIfNeeded()
+                    host.frame.size.height = panel.fittingSize.height
+                    host.layoutSubtreeIfNeeded()
+                    host.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        host.layer?.backgroundColor = Theme.ui.sidebar.cgColor
+                    }
+                    guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
+                    host.cacheDisplay(in: host.bounds, to: r)
+                    guard let png = r.representation(using: .png, properties: [:]),
+                          (try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-activity.png"))) != nil else { exit(1) }
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--helpers-demo") {
                     let hw = HelpersWindow(desk: "api")
                     let now = Date().timeIntervalSince1970

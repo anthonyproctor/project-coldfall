@@ -14,6 +14,11 @@ opens this file.
   "2 helpers working"; click it for a window listing each helper's kind, task and state, and every step the
   chosen one has taken, as it happens. `coldfall-cli helpers <desk>` prints the same.
 
+### Changed
+
+- The usage window's Plans tab shows each vendor as a card: the 5-hour and long windows as thin bars
+  (green, orange from 60%, red from 85%) with "Resets Fri 4:00 PM · 49% used" above each.
+
 - The usage meter shows Antigravity's quota (Gemini's weekly and five-hour limits) beside Claude's, asked of
   `agy usage --json` every ten minutes. It costs no tokens.
 

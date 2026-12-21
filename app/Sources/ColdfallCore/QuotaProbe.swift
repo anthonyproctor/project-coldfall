@@ -156,3 +156,58 @@ public enum QuotaProbe {
         return timedOut || p.terminationStatus != 0 ? nil : buf
     }
 }
+
+/// One window of a vendor's quota as a card shows it: "Weekly",
+/// "Resets Fri 4:00 PM", 49% used, and how worried to look.
+public struct QuotaRow: Equatable {
+    public enum Level: Equatable { case fine, warm, hot }
+    public let label: String
+    public let resets: String?
+    public let pct: Double
+    public var level: Level { pct >= 85 ? .hot : (pct >= 60 ? .warm : .fine) }
+    public var used: String { String(format: "%.0f%% used", pct) }
+    public init(label: String, resets: String?, pct: Double) { self.label = label; self.resets = resets; self.pct = pct }
+}
+
+extension VendorLimits {
+    /// The vendor's name as a card heads it.
+    public var title: String {
+        switch vendor {
+        case "claude": return "Claude"
+        case "codex": return "Codex"
+        case "antigravity": return "Antigravity"
+        case "copilot": return "Copilot"
+        default: return vendor.prefix(1).uppercased() + vendor.dropFirst()
+        }
+    }
+
+    /// The live windows, shortest first: five hours, then the long one.
+    /// A reset more than a week off is a date; within a day, hours and minutes.
+    public func rows(now: Date = Date(), calendar: Calendar = .current, locale: Locale = Locale(identifier: "en_US")) -> [QuotaRow] {
+        func reset(_ r: Double?) -> String? {
+            guard let r else { return nil }
+            let left = r - now.timeIntervalSince1970
+            if left < 86_400 {
+                let m = Int(max(0, left) / 60)
+                return m < 60 ? "Resets in \(m)m" : "Resets in \(m / 60)h \(String(format: "%02d", m % 60))m"
+            }
+            let f = DateFormatter(); f.locale = locale; f.calendar = calendar; f.timeZone = calendar.timeZone
+            f.dateFormat = left > 6.5 * 86_400 ? "MMM d" : "EEE h:mm a"
+            return "Resets " + f.string(from: Date(timeIntervalSince1970: r))
+        }
+        var out: [QuotaRow] = []
+        if let h = liveFiveHourPct { out.append(QuotaRow(label: "5-hour limit", resets: reset(fiveHourResetsAt), pct: h)) }
+        if let w = liveWeekPct {
+            out.append(QuotaRow(label: weekLabel.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Weekly",
+                                resets: reset(weekResetsAt), pct: w))
+        }
+        return out
+    }
+
+    /// The line beside the vendor's name: the plan, and how old the reading is.
+    public var byline: String {
+        let age = Int(age)
+        let when = age < 90 ? "just now" : (age < 3600 ? "\(age / 60)m ago" : "\(age / 3600)h ago")
+        return [planType, when].compactMap { $0 }.joined(separator: " · ")
+    }
+}
