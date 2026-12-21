@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.82] - 2026-12-21
+
+Activity, helper agents, Antigravity and Codex quota, and safer answer buttons
+
 0.3.81 was tagged but never released: a review found the first bugs below, and everything in it is here.
 
 ### Added
@@ -1836,7 +1840,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.81...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.82...HEAD
+[0.3.82]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.81...v0.3.82
 [0.3.81]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.80...v0.3.81
 [0.3.80]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.79...v0.3.80
 [0.3.79]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.78...v0.3.79
