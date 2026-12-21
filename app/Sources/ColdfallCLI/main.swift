@@ -321,6 +321,18 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "helpers":
+    // A desk's helper agents as its pane shows them (see Helpers): kind, task,
+    // state, steps. `--counts` leaves out the tasks and steps.
+    guard let name = args.dropFirst().first(where: { !$0.hasPrefix("--") }) else { print("usage: coldfall-cli helpers <desk> [--counts]"); exit(2) }
+    guard let s = Helpers.session(desk: name) else { print("No running Claude session named \(name)."); exit(1) }
+    let hs = Helpers.Reader().read(folder: Helpers.folder(session: s.id, cwd: s.cwd), recent: 86_400 * 7)
+    if hs.isEmpty { print("\(name) has no helpers this week.") }
+    for h in hs {
+        if args.contains("--counts") { print("\(h.kind)  \(Helpers.state(h))  \(h.steps.count) steps") }
+        else { print("\(h.kind) · \(h.task) · \(Helpers.state(h)) · \(h.steps.count) steps\n    last: \(h.steps.last ?? "-")") }
+    }
+
 case "chat":
     // A desk's conversation as the phone shows it, read from its transcript
     // (see Chat). `--roles` prints only who said what and how long, for

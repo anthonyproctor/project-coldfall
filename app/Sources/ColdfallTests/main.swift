@@ -3029,6 +3029,46 @@ do {
           fresh.first?.title.contains("(2)") == true && fresh.first?.subtitle?.contains("clears") == true)
     eq("menu: and it is offered once", fresh.filter { $0.action == .inventory }.count, 1)
 
+    // A desk's helper agents (Helpers).
+    let hroot = NSTemporaryDirectory() + "cf-helpers-\(getpid())"
+    let hsess = hroot + "/sessions", hproj = hroot + "/projects"
+    try? FileManager.default.createDirectory(atPath: hsess, withIntermediateDirectories: true)
+    try? #"{"pid":111,"sessionId":"old-one","cwd":"/srv/demo/api","name":"api","updatedAt":5}"#.write(toFile: hsess + "/111.json", atomically: true, encoding: .utf8)
+    try? #"{"pid":222,"sessionId":"live-one","cwd":"/srv/demo/api","name":"api","updatedAt":9}"#.write(toFile: hsess + "/222.json", atomically: true, encoding: .utf8)
+    try? #"{"pid":333,"sessionId":"other","cwd":"/srv/demo/api","name":"docs","updatedAt":99}"#.write(toFile: hsess + "/333.json", atomically: true, encoding: .utf8)
+    eq("helpers: the desk's own live session, the newest of its name",
+       Helpers.session(desk: "api", root: hsess, alive: { $0 != 999 })?.id, "live-one")
+    eq("helpers: a session whose process has gone is skipped",
+       Helpers.session(desk: "api", root: hsess, alive: { $0 == 111 })?.id, "old-one")
+    eq("helpers: no session by that name, none", Helpers.session(desk: "nope", root: hsess, alive: { _ in true })?.id, nil)
+    let hfolder = Helpers.folder(session: "live-one", cwd: "/srv/demo/api", projects: hproj)
+    eq("helpers: their folder sits beside the conversation", hfolder, hproj + "/-srv-demo-api/live-one/subagents")
+    try? FileManager.default.createDirectory(atPath: hfolder, withIntermediateDirectories: true)
+    try? #"{"agentType":"web-fetch","description":"Read the docs"}"#.write(toFile: hfolder + "/agent-a1.meta.json", atomically: true, encoding: .utf8)
+    let l1 = #"{"type":"user","isSidechain":true,"message":{"role":"user","content":"Read the docs at example.com"}}"#
+    let l2 = #"{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"tool_use","name":"WebFetch","input":{"url":"https://example.com/docs"}}]}}"#
+    try? (l1 + "\n" + l2 + "\n").write(toFile: hfolder + "/agent-a1.jsonl", atomically: true, encoding: .utf8)
+    try? "".write(toFile: hfolder + "/agent-old.jsonl", atomically: true, encoding: .utf8)
+    try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: hfolder + "/agent-old.jsonl")
+    let hr = Helpers.Reader()
+    var hs = hr.read(folder: hfolder)
+    eq("helpers: only ones that changed lately", hs.map(\.id), ["a1"])
+    eq("helpers: its kind and task from its meta file", hs.first.map { "\($0.kind)|\($0.task)" }, "web-fetch|Read the docs")
+    eq("helpers: a tool step says what it was pointed at", hs.first?.steps, ["WebFetch · https://example.com/docs"])
+    check("helpers: just written, it is working", hs.first?.working(now: Date().timeIntervalSince1970) == true)
+    eq("helpers: the button says so", Helpers.label(hs), "1 helper working")
+    let l3 = #"{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"text","text":"The limit is per key.\nMore detail."},{"type":"tool_use","name":"SubagentHandback","input":{"message":"done"}}]}}"#
+    if let fh = FileHandle(forWritingAtPath: hfolder + "/agent-a1.jsonl") { fh.seekToEndOfFile(); fh.write(Data((l3 + "\n").utf8)); try? fh.close() }
+    hs = hr.read(folder: hfolder)
+    eq("helpers: the next pass adds only what it wrote since", hs.first?.steps.count, 3)
+    eq("helpers: a line it wrote, its first line", hs.first?.steps[1], "The limit is per key.")
+    check("helpers: handing back finishes it", hs.first?.finished == true && hs.first?.working(now: Date().timeIntervalSince1970) == false)
+    eq("helpers: and the button says done", Helpers.label(hs), "1 helper done")
+    eq("helpers: none, no button", Helpers.label([]), nil)
+    let quiet = Helpers.Helper(id: "q", kind: "k", task: "", steps: [], lastAt: 1000, finished: false)
+    eq("helpers: quiet a while is said as such", Helpers.state(quiet, now: 1000 + 600), "quiet 10m")
+    try? FileManager.default.removeItem(atPath: hroot)
+
     // Antigravity's and Codex's quota (QuotaProbe).
     let agyOut = Data(#"{"status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t70%\t2026-12-28T18:33:55Z\nGemini Models\tFive Hour Limit Remaining\t100%\t2026-12-21T23:33:55Z\nClaude Models\tWeekly Limit Remaining\t40%\t2026-12-27T10:00:00Z\n"}"#.utf8)
     let ag = QuotaProbe.antigravity(json: agyOut)

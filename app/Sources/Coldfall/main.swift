@@ -267,6 +267,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             case .splitDown: self.splitDown()
             case .close: self.closePane()
             case .zoom: self.zoomPane()
+            case .helpers: self.showHelpers(s.desk.name)
             }
         }
         sidebar.onBesideDesk = { [weak self] i in self?.openBeside(i) }
@@ -662,6 +663,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 if let k = CommandLine.arguments.firstIndex(of: "--fix-demo"), k + 1 < CommandLine.arguments.count {
                     s.panes.last?.box.showFix(CommandLine.arguments[k + 1])
                 }
+                // `--helpers-demo`: made-up helpers on the pane, and their window to <out>-helpers.png.
+                if CommandLine.arguments.contains("--helpers-demo") { s.setHelpers("2 helpers working", working: true) }
             }
             // `--open <file>`: that file in the reader.
             if let k = CommandLine.arguments.firstIndex(of: "--open"), k + 1 < CommandLine.arguments.count {
@@ -830,6 +833,32 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 if CommandLine.arguments.contains("--drip") {
                     guard let png = DripView.sheet().representation(using: .png, properties: [:]) else { exit(1) }
                     do { try png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-drip.png")) } catch { exit(1) }
+                    exit(0)
+                }
+                if CommandLine.arguments.contains("--helpers-demo") {
+                    let hw = HelpersWindow(desk: "api")
+                    let now = Date().timeIntervalSince1970
+                    hw.update([
+                        Helpers.Helper(id: "a1", kind: "web-fetch", task: "Read the rate-limit docs", steps: [
+                            "WebFetch · https://example.com/docs/rate-limits", "The limit is per key, 60 requests a minute."],
+                            lastAt: now - 4, finished: false),
+                        Helpers.Helper(id: "b2", kind: "general-purpose", task: "Find every caller of the old client", steps: [
+                            "Grep · LegacyClient(", "Read · /srv/demo/api/routes/users.ts", "Read · /srv/demo/api/routes/billing.ts",
+                            "Bash · git log --oneline -5 -- routes/", "Three callers left: users, billing, export."],
+                            lastAt: now - 20, finished: false),
+                        Helpers.Helper(id: "c3", kind: "code-reviewer", task: "Review the retry change", steps: [
+                            "Read · /srv/demo/api/lib/retry.ts", "Handed its report back"], lastAt: now - 400, finished: true),
+                    ], now: now)
+                    guard let hv = hw.window?.contentView else { exit(1) }
+                    hv.wantsLayer = true
+                    hv.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        hv.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                    }
+                    hv.layoutSubtreeIfNeeded()
+                    guard let hr = hv.bitmapImageRepForCachingDisplay(in: hv.bounds) else { exit(1) }
+                    hv.cacheDisplay(in: hv.bounds, to: hr)
+                    guard let png = hr.representation(using: .png, properties: [:]),
+                          (try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-helpers.png"))) != nil else { exit(1) }
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--prompt-helper") {
@@ -3631,6 +3660,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 map[d.name] = st
             } }
             if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota() }
+            if self.sidebar.tick % 6 == 0, !CommandLine.arguments.contains("--snapshot") { self.readHelpers() }
             self.sidebar.tick &+= 1
             // Context and branch move slowly: every five seconds or so.
             if self.sidebar.tick % 14 == 0 { self.visible?.refreshHeaders() }
@@ -4349,6 +4379,61 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
         }
+    }
+
+    // MARK: - helper agents (Helpers)
+
+    var helperReaders: [String: Helpers.Reader] = [:]
+    var helperLists: [String: [Helpers.Helper]] = [:]
+    var helpersWindows: [String: HelpersWindow] = [:]
+    var helpersBusy = false
+
+    /// Every couple of seconds: the helpers of each Claude desk on screen, or
+    /// with its helpers window open, read in the background, never twice at once.
+    func readHelpers() {
+        guard !helpersBusy else { return }
+        var names = Set(slots.compactMap { $0.session?.desk }.filter { $0.runtime == "claude" }.map(\.name))
+        if let v = visible, v.desk.runtime == "claude" { names.insert(v.desk.name) }
+        names.formUnion(helpersWindows.keys)
+        names = names.filter { sessions[$0]?.started == true || helpersWindows[$0] != nil }
+        // Desks no longer looked at: their button goes, their reader is let go.
+        for n in helperLists.keys where !names.contains(n) {
+            helperLists.removeValue(forKey: n); helperReaders.removeValue(forKey: n)
+            sessions[n]?.setHelpers(nil, working: false)
+        }
+        guard !names.isEmpty else { return }
+        helpersBusy = true
+        let readers = Dictionary(uniqueKeysWithValues: names.map { n in (n, helperReaders[n] ?? Helpers.Reader()) })
+        for (n, r) in readers { helperReaders[n] = r }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var got: [String: [Helpers.Helper]] = [:]
+            for (n, r) in readers {
+                guard let s = Helpers.session(desk: n) else { got[n] = []; continue }
+                got[n] = r.read(folder: Helpers.folder(session: s.id, cwd: s.cwd))
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.helpersBusy = false
+                let now = Date().timeIntervalSince1970
+                for (n, hs) in got {
+                    self.helperLists[n] = hs
+                    self.sessions[n]?.setHelpers(Helpers.label(hs, now: now), working: hs.contains { $0.working(now: now) })
+                    self.helpersWindows[n]?.update(hs, now: now)
+                }
+            }
+        }
+    }
+
+    /// A desk's helpers window, opened or brought forward.
+    func showHelpers(_ desk: String) {
+        let w = helpersWindows[desk] ?? HelpersWindow(desk: desk)
+        w.onClose = { [weak self] in self?.helpersWindows.removeValue(forKey: desk) }
+        helpersWindows[desk] = w
+        w.update(helperLists[desk] ?? [])
+        if w.window?.isVisible != true { w.window?.center() }
+        w.showWindow(nil)
+        w.window?.makeKeyAndOrderFront(nil)
+        readHelpers()
     }
 
     // MARK: - Antigravity's and Codex's quota (QuotaProbe)

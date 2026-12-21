@@ -482,7 +482,7 @@ final class Pane {
 
 /// What a pane header's buttons ask for. The controller does the work, on
 /// the pane the button belongs to (it takes focus first).
-enum PaneAction { case splitRight, splitDown, zoom, close }
+enum PaneAction { case splitRight, splitDown, zoom, close, helpers }
 
 /// A pane's own header, as Herdr heads each pane:
 ///
@@ -503,6 +503,9 @@ final class PaneHeader: NSView {
     private let zoom = PaneHeader.button("arrow.up.left.and.arrow.down.right", tip: "Zoom this pane  ⇧⌘↩")
     /// How full the conversation is ("ctx 62%"), from 60% up.
     private let gauge = NSTextField(labelWithString: "")
+    /// "2 helpers working": the desk's helper agents (Helpers), to open.
+    private let helpersButton = NSButton(title: "", target: nil, action: nil)
+    private var info = NSStackView()
     private var buttons = NSStackView()
     /// The buttons show while the pointer is over the card (Herdr's rule):
     /// a row of icons on every pane, all the time, is noise.
@@ -518,6 +521,17 @@ final class PaneHeader: NSView {
         zoom.target = self; zoom.action = #selector(zoomP)
         gauge.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
         gauge.setContentCompressionResistancePriority(.required, for: .horizontal)
+        helpersButton.isBordered = false
+        helpersButton.font = .systemFont(ofSize: 11, weight: .medium)
+        helpersButton.imagePosition = .imageLeading
+        helpersButton.imageHugsTitle = true
+        helpersButton.target = self; helpersButton.action = #selector(helpersP)
+        helpersButton.isHidden = true
+        helpersButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        info = NSStackView(views: [helpersButton, gauge])
+        info.orientation = .horizontal
+        info.spacing = 8
+        info.detachesHiddenViews = true
         title.lineBreakMode = .byTruncatingTail
         sub.lineBreakMode = .byTruncatingMiddle
         title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
@@ -526,7 +540,7 @@ final class PaneHeader: NSView {
         buttons.orientation = .horizontal
         buttons.spacing = 0
         buttons.alphaValue = 0
-        for v in [iconView, title, sub, gauge, mark, buttons] as [NSView] {
+        for v in [iconView, title, sub, info, mark, buttons] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
@@ -540,9 +554,9 @@ final class PaneHeader: NSView {
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
             sub.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 8),
             sub.firstBaselineAnchor.constraint(equalTo: title.firstBaselineAnchor),
-            gauge.leadingAnchor.constraint(greaterThanOrEqualTo: sub.trailingAnchor, constant: 8),
-            gauge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            mark.leadingAnchor.constraint(equalTo: gauge.trailingAnchor, constant: 8),
+            info.leadingAnchor.constraint(greaterThanOrEqualTo: sub.trailingAnchor, constant: 8),
+            info.centerYAnchor.constraint(equalTo: centerYAnchor),
+            mark.leadingAnchor.constraint(equalTo: info.trailingAnchor, constant: 8),
             mark.centerYAnchor.constraint(equalTo: centerYAnchor),
             buttons.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 8),
             buttons.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
@@ -632,6 +646,19 @@ final class PaneHeader: NSView {
     @objc private func splitD() { onAction?(.splitDown) }
     @objc private func closeP() { onAction?(.close) }
     @objc private func zoomP() { onAction?(.zoom) }
+    @objc private func helpersP() { onAction?(.helpers) }
+
+    /// The helpers button: its words, and whether one is still working; nil hides it.
+    func setHelpers(_ label: String?, working: Bool) {
+        guard let label else { helpersButton.isHidden = true; return }
+        let tint: NSColor = working ? .systemGreen : .secondaryLabelColor
+        helpersButton.image = NSImage(systemSymbolName: working ? "person.2.fill" : "person.2", accessibilityDescription: "helpers")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium).applying(.init(paletteColors: [tint])))
+        helpersButton.attributedTitle = NSAttributedString(string: " " + label, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: working ? NSColor.labelColor : NSColor.secondaryLabelColor])
+        helpersButton.toolTip = "The helper agents this desk handed work to. Click to watch what each is doing."
+        helpersButton.isHidden = false
+    }
 
     private static func button(_ symbol: String, tip: String) -> NSButton {
         let b = NSButton()
@@ -1312,6 +1339,12 @@ final class DeskSession {
                 p.box.header.mark.mark = .none
             }
         }
+    }
+
+    /// The agent pane's helpers button (Helpers); nil hides it.
+    func setHelpers(_ label: String?, working: Bool) {
+        guard let p = panes.first, p.isAgent, desk.runtime != "shell" else { return }
+        p.box.header.setHelpers(label, working: working)
     }
 
     /// The agent pane's state mark, from the same status as the desk list.

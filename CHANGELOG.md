@@ -10,6 +10,10 @@ opens this file.
 
 ### Added
 
+- Watch a desk's helper agents work. When a Claude desk hands work to helpers (its subagents), its pane says
+  "2 helpers working"; click it for a window listing each helper's kind, task and state, and every step the
+  chosen one has taken, as it happens. `coldfall-cli helpers <desk>` prints the same.
+
 - The usage meter shows Antigravity's quota (Gemini's weekly and five-hour limits) beside Claude's, asked of
   `agy usage --json` every ten minutes. It costs no tokens.
 

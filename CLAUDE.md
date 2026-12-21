@@ -94,6 +94,11 @@ try Stop What It Started, Sleep or the self-healing switches against real desks.
 Codex's app-server (`account/rateLimits/read`; see `QuotaProbe` in the core), as the app does every ten minutes. Codex
 stopped writing quota into its session logs in 2026-11. Neither costs a token; never call anything that redeems a credit.
 
+`coldfall-cli helpers <desk>` prints a Claude desk's helper agents as its pane shows them (see `Helpers` in the core: the
+desk's session from `~/.claude/sessions/<pid>.json`, named after the desk; each helper's file under
+`<session>/subagents/`, read from where the last pass stopped). `--counts` leaves out tasks and steps.
+`--terminal out.txt --helpers-demo` snapshots the pane's button and the window, to shot-helpers.png.
+
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.
 
