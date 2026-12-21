@@ -51,7 +51,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 TODAY="$(date +%Y-%m-%d)"
 SITE="https://project-coldfall.vercel.app/"
-TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+TRAILER="Co-Authored-By: Claude Code <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01Mcgo7ufTDwjrTogDtnVcfd"
 
 # ---------------------------------------------------------------- 1. preflight

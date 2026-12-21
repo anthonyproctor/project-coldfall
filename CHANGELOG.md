@@ -8,8 +8,30 @@ opens this file.
 
 ## [Unreleased]
 
+0.3.81 was tagged but never released: a review found the first bugs below, and everything in it is here.
+
+### Added
+
+- Activity, in the right-hand column in place of the reader (View ▸ Show Activity or Reader, ⌥⌘A, or the new
+  button beside the reader's): desks waiting on you with their answers as buttons, desks at work with what
+  they're on and Open, helpers working on any desk, and each vendor's quota as cards. Opening a file brings the
+  reader back.
+- Watch a desk's helper agents work. When a Claude desk hands work to helpers (its subagents), its pane says
+  "2 helpers working"; click it for a window listing each helper's kind, task and state, and every step the
+  chosen one has taken, as it happens. `coldfall-cli helpers <desk>` prints the same.
+- The usage meter shows Antigravity's quota (Gemini's weekly and five-hour limits) beside Claude's, asked of
+  `agy usage --json` every ten minutes. It costs no tokens.
+
+### Changed
+
+- The usage window's Plans tab shows each vendor as a card: the 5-hour and long windows as thin bars
+  (green, orange from 60%, red from 85%) with "Resets Fri 4:00 PM · 49% used" above each.
+
 ### Fixed
 
+- Codex's quota was missing from the meter since mid-November: Codex stopped writing it into its session logs.
+  Coldfall now asks Codex's app-server every ten minutes, and a 30-day window (the free plan) is labelled as
+  one rather than as a week. `coldfall-cli limits --refresh` asks both straight away.
 - An answer button in Needs You or Activity presses only while the desk still shows the same question. "Yes" is the
   same on every permission prompt, and a click just as one gave way to the next could have answered the wrong one.
 - Restart Desk waits until the old desk has really gone, and puts the desk back where it was (beside others, in its
@@ -19,35 +41,6 @@ opens this file.
 - Activity and the reader no longer end up in the column together, or leave it empty, when the reader has its own window.
 - Asking Codex or Antigravity for its quota can't hang, or end Coldfall, when the program misbehaves.
 - Opus 5.6 is priced as itself ($4 and $20 per million tokens) instead of as Opus 5.
-
-## [0.3.81] - 2026-12-21
-
-Activity, helper agents, Antigravity and Codex quota
-
-### Added
-
-- Activity, in the right-hand column in place of the reader (View ▸ Show Activity or Reader, ⌥⌘A, or the new
-  button beside the reader's): desks waiting on you with their answers as buttons, desks at work with what
-  they're on and Open, helpers working on any desk, and each vendor's quota as cards. Opening a file brings the
-  reader back.
-
-- Watch a desk's helper agents work. When a Claude desk hands work to helpers (its subagents), its pane says
-  "2 helpers working"; click it for a window listing each helper's kind, task and state, and every step the
-  chosen one has taken, as it happens. `coldfall-cli helpers <desk>` prints the same.
-
-### Changed
-
-- The usage window's Plans tab shows each vendor as a card: the 5-hour and long windows as thin bars
-  (green, orange from 60%, red from 85%) with "Resets Fri 4:00 PM · 49% used" above each.
-
-- The usage meter shows Antigravity's quota (Gemini's weekly and five-hour limits) beside Claude's, asked of
-  `agy usage --json` every ten minutes. It costs no tokens.
-
-### Fixed
-
-- Codex's quota was missing from the meter since mid-November: Codex stopped writing it into its session logs.
-  Coldfall now asks Codex's app-server every ten minutes, and a 30-day window (the free plan) is labelled as
-  one rather than as a week. `coldfall-cli limits --refresh` asks both straight away.
 
 ## [0.3.80] - 2026-12-20
 
