@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.81] - 2026-12-21
+
+Activity, helper agents, Antigravity and Codex quota
+
 ### Added
 
 - Activity, in the right-hand column in place of the reader (View ▸ Show Activity or Reader, ⌥⌘A, or the new
@@ -1827,7 +1831,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.80...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.81...HEAD
+[0.3.81]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.80...v0.3.81
 [0.3.80]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.79...v0.3.80
 [0.3.79]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.78...v0.3.79
 [0.3.78]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.77...v0.3.78
