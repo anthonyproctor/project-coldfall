@@ -64,6 +64,8 @@ public struct UIState: Codable {
     /// The usage window's list of big-model desks with Use Sonnet (see DeskModel). Off until asked
     /// for: quality first, and plenty of room in the plan.
     public var modelHints: Bool = false
+    /// The right-hand column shows Activity instead of the reader.
+    public var activityShown: Bool = false
     /// The inbox page over Tailscale (see Inbox). Off until turned on.
     public var inboxOn: Bool = false
     /// Notifications to phones that asked for them from the inbox (see
@@ -148,6 +150,7 @@ public struct UIState: Codable {
         notifyDesks = try c.decodeIfPresent(Bool.self, forKey: .notifyDesks) ?? true
         fixCommands = try c.decodeIfPresent(Bool.self, forKey: .fixCommands) ?? true
         modelHints = try c.decodeIfPresent(Bool.self, forKey: .modelHints) ?? false
+        activityShown = try c.decodeIfPresent(Bool.self, forKey: .activityShown) ?? false
         inboxOn = try c.decodeIfPresent(Bool.self, forKey: .inboxOn) ?? false
         pushOn = try c.decodeIfPresent(Bool.self, forKey: .pushOn) ?? false
         watchPRs = try c.decodeIfPresent(Bool.self, forKey: .watchPRs) ?? false

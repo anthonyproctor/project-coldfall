@@ -135,6 +135,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // `--snapshot ... --reader-hidden`: as if the reader were toggled off.
         // Not saved; snapshots never write the user's layout.
         if args.contains("--snapshot"), args.contains("--reader-hidden") { ui.readerHidden = true }
+        // `--activity`: the right-hand column showing Activity.
+        if args.contains("--snapshot") {
+            ui.activityShown = args.contains("--activity")
+            if ui.activityShown { ui.readerHidden = false; ui.readerPoppedOut = false }
+        }
         // `--desks-on-top` and `--meter-hidden`, for pictures of made-up
         // desks: the rail's desks above the tree, and no real usage numbers.
         if args.contains("--snapshot"), args.contains("--desks-on-top") { ui.treeOnTop = false }
@@ -256,6 +261,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         strip.onToggleRail = { [weak self] in self?.toggleRail() }
         strip.onToggleReader = { [weak self] in self?.toggleReader() }
         strip.onToggleMeter = { [weak self] in self?.toggleMeter() }
+        strip.onToggleActivity = { [weak self] in self?.toggleActivity() }
+        activity.onAnswer = { [weak self] n, o in self?.answer(desk: n, with: o) }
+        activity.onOpen = { [weak self] n in self?.showDesk(named: n) }
+        activity.onNeedsYou = { [weak self] in self?.openFeed() }
+        activity.onHelpers = { [weak self] n in self?.showHelpers(n) }
         strip.onUpdate = { [weak self] in self?.updates.openRelease() }
         DeskSession.onHeaderDrag = { [weak self] s, pt, dropped in self?.headerDragged(s, to: pt, dropped: dropped) }
         DeskSession.onPaneAction = { [weak self] s, a in
@@ -835,32 +845,26 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     do { try png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-drip.png")) } catch { exit(1) }
                     exit(0)
                 }
-                // `--activity-demo`: a mock of the Activity panel with made-up desks, to <out>-activity.png.
+                // `--activity-demo`: the Activity panel with made-up desks, to <out>-activity.png.
                 if CommandLine.arguments.contains("--activity-demo") {
                     let now = Date().timeIntervalSince1970
                     let lim = [
                         VendorLimits(vendor: "claude", weekPct: 49, weekResetsAt: now + 3.2 * 86_400, fiveHourPct: 70, fiveHourResetsAt: now + 2 * 3600 + 40 * 60, at: now),
                         VendorLimits(vendor: "antigravity", weekPct: 9, weekResetsAt: now + 1.5 * 86_400, fiveHourPct: 83, fiveHourResetsAt: now + 3 * 3600, at: now - 60),
                     ]
-                    let panel = ActivityPanel(
-                        needs: [.init(desk: "api", what: "Wants to run Bash: git push origin retry-fix", ago: "20s")],
-                        busy: [.init(desk: "docs", doing: "Editing guides/rate-limits.md", helpers: 0, model: "Sonnet 5.5", ago: "4s"),
-                               .init(desk: "review", doing: "Running the test suite", helpers: 2, model: "Opus 5.5", ago: "12s")],
-                        helpers: [Helpers.Helper(id: "h1", kind: "general-purpose", task: "Find every caller of the old client",
+                    let av = ActivityView(frame: NSRect(x: 0, y: 0, width: 360, height: 1300))
+                    av.update(
+                        needs: [.init(desk: "api", what: "Do you want to run this command?\ngit push origin retry-fix",
+                                      options: [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for git push"),
+                                                .init(key: "3", label: "No, and tell Claude what to do differently")], since: now - 20)],
+                        busy: [.init(desk: "docs", doing: "Editing guides/rate-limits.md", model: "Sonnet 5.5", helpers: 0, since: now - 4),
+                               .init(desk: "review", doing: "Running the test suite", model: "Opus 5.5", helpers: 2, since: now - 12)],
+                        helpers: [Helpers.Helper(id: "h1", kind: "review · general-purpose", task: "Find every caller of the old client",
                                                  steps: ["Grep · LegacyClient(", "Three callers left: users, billing, export."], lastAt: now - 6, finished: false)],
                         limits: lim, now: now)
-                    let host = NSView(frame: NSRect(x: 0, y: 0, width: ActivityPanel.width, height: 1000))
-                    host.wantsLayer = true
-                    host.addSubview(panel)
-                    NSLayoutConstraint.activate([panel.topAnchor.constraint(equalTo: host.topAnchor), panel.leadingAnchor.constraint(equalTo: host.leadingAnchor)])
-                    host.layoutSubtreeIfNeeded()
-                    host.frame.size.height = panel.fittingSize.height
-                    host.layoutSubtreeIfNeeded()
-                    host.effectiveAppearance.performAsCurrentDrawingAppearance {
-                        host.layer?.backgroundColor = Theme.ui.sidebar.cgColor
-                    }
-                    guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
-                    host.cacheDisplay(in: host.bounds, to: r)
+                    av.layoutSubtreeIfNeeded()
+                    guard let r = av.bitmapImageRepForCachingDisplay(in: av.bounds) else { exit(1) }
+                    av.cacheDisplay(in: av.bounds, to: r)
                     guard let png = r.representation(using: .png, properties: [:]),
                           (try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-activity.png"))) != nil else { exit(1) }
                     exit(0)
@@ -1640,6 +1644,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         viewMenu.addItem(.separator())
         add(viewMenu, "Show or Hide Rail", #selector(toggleRail), "b")
         add(viewMenu, "Show or Hide Reader", #selector(toggleReader), "b", [.command, .option])
+        add(viewMenu, "Show Activity or Reader", #selector(toggleActivity), "a", [.command, .option])
         add(viewMenu, "Show or Hide Usage Meter", #selector(toggleMeter), "j")
         viewMenu.addItem(.separator())
         add(viewMenu, "Pop Out or Dock Reader", #selector(popOutOrDock), "")
@@ -3691,6 +3696,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             } }
             if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota() }
             if self.sidebar.tick % 6 == 0, !CommandLine.arguments.contains("--snapshot") { self.readHelpers() }
+            if self.sidebar.tick % 3 == 0 { self.refreshActivity() }
             self.sidebar.tick &+= 1
             // Context and branch move slowly: every five seconds or so.
             if self.sidebar.tick % 14 == 0 { self.visible?.refreshHeaders() }
@@ -4425,6 +4431,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         var names = Set(slots.compactMap { $0.session?.desk }.filter { $0.runtime == "claude" }.map(\.name))
         if let v = visible, v.desk.runtime == "claude" { names.insert(v.desk.name) }
         names.formUnion(helpersWindows.keys)
+        if activityShowing { names.formUnion(sessions.filter { $0.value.started && $0.value.desk.runtime == "claude" }.map(\.key)) }
         names = names.filter { sessions[$0]?.started == true || helpersWindows[$0] != nil }
         // Desks no longer looked at: their button goes, their reader is let go.
         for n in helperLists.keys where !names.contains(n) {
@@ -4437,8 +4444,9 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         for (n, r) in readers { helperReaders[n] = r }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var got: [String: [Helpers.Helper]] = [:]
+            let live = Helpers.sessions()
             for (n, r) in readers {
-                guard let s = Helpers.session(desk: n) else { got[n] = []; continue }
+                guard let s = live[n] else { got[n] = []; continue }
                 got[n] = r.read(folder: Helpers.folder(session: s.id, cwd: s.cwd))
             }
             DispatchQueue.main.async {
@@ -5078,6 +5086,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     }
 
     func openReader(_ url: URL, line: Int? = nil) {
+        // Opening a file means the reader, not Activity.
+        if ui.activityShown { ui.activityShown = false; ui.save(); applyRightPane() }
         reader.open(url, line: line)
         if reader.poppedOut {
             ensureReaderWindow()
@@ -5096,6 +5106,76 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         split.adjustSubviews()
         split.needsDisplay = true
         refreshToggles()
+    }
+
+    // MARK: - Activity, in the reader's column (ActivityView)
+
+    let activity = ActivityView()
+    var activityLimits: [VendorLimits] = []
+    var activityLimitsAt = Date.distantPast
+    var activityLimitsBusy = false
+
+    /// Activity or the reader on the right. Shown, it brings the column back
+    /// if it was hidden; off, the reader returns as it was.
+    @objc func toggleActivity() {
+        ui.activityShown.toggle()
+        ui.save()
+        applyRightPane()
+        if ui.activityShown, readerPane.isHidden { setReaderPaneHidden(false) }
+    }
+
+    /// Put Activity or the reader in the right-hand column.
+    func applyRightPane() {
+        if ui.activityShown {
+            if !reader.poppedOut { reader.removeFromSuperview() }
+            mount(activity, in: readerPane)
+            activity.restyle()
+            refreshActivity()
+        } else {
+            activity.removeFromSuperview()
+            if !reader.poppedOut { mount(reader, in: readerPane) }
+        }
+        strip.setActivity(ui.activityShown)
+    }
+
+    var activityShowing: Bool { ui.activityShown && activity.superview != nil && !readerPane.isHidden && !ui.simple }
+
+    /// Fresh values for Activity, from what the controller already holds.
+    /// Quota is read off the main thread every half minute.
+    func refreshActivity() {
+        guard activityShowing else { return }
+        let now = Date().timeIntervalSince1970
+        let needs: [ActivityModel.Need] = feedItems().map { it in
+            let since = sessions[it.desk]?.lastOutput?.timeIntervalSince1970
+            if let p = it.prompt {
+                let what = ([p.question] + p.context.prefix(2)).filter { !$0.isEmpty }.joined(separator: "\n")
+                return ActivityModel.Need(desk: it.desk, what: what, options: ActivityModel.options(p), since: since)
+            }
+            let first = it.tail.split(separator: "\n", omittingEmptySubsequences: true).last.map(String.init) ?? ""
+            let what = [it.reason, first].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            return ActivityModel.Need(desk: it.desk, what: what.isEmpty ? "Waiting on you" : what, options: [], since: since)
+        }
+        let waiting = Set(needs.map(\.desk))
+        let busy: [ActivityModel.Busy] = desks.compactMap { d in
+            guard !d.hidden, !waiting.contains(d.name), let s = sessions[d.name], s.started,
+                  lastActivity[d.name] == .working else { return nil }
+            let working = helperLists[d.name]?.filter { $0.working(now: now) }.count ?? 0
+            return ActivityModel.Busy(desk: d.name, doing: s.detailLine ?? "Working", model: DeskState.load(d.name)?.model,
+                                      helpers: working, since: s.lastOutput?.timeIntervalSince1970)
+        }
+        let helpers = ActivityModel.helpers(helperLists, now: now)
+        if !activityLimitsBusy, Date().timeIntervalSince(activityLimitsAt) > 30 {
+            activityLimitsBusy = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let l = Limits.all().sorted { ($0.liveWeekPct ?? 0) > ($1.liveWeekPct ?? 0) }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.activityLimits = l; self.activityLimitsAt = Date(); self.activityLimitsBusy = false
+                    self.refreshActivity()
+                }
+            }
+        }
+        activity.update(needs: needs, busy: busy, helpers: helpers, limits: activityLimits, now: now)
     }
 
     @objc func toggleReader() {
@@ -5163,6 +5243,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         meter.isHidden = ui.meterHidden
         meterZero.isActive = ui.meterHidden
         mount(reader, in: readerPane)
+        if ui.activityShown { applyRightPane() } else { strip.setActivity(false) }
         if ui.readerPoppedOut, !ui.simple {
             popOutReader()
         } else {

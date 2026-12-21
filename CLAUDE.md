@@ -98,8 +98,10 @@ stopped writing quota into its session logs in 2026-11. Neither costs a token; n
 desk's session from `~/.claude/sessions/<pid>.json`, named after the desk; each helper's file under
 `<session>/subagents/`, read from where the last pass stopped). `--counts` leaves out tasks and steps.
 `--terminal out.txt --helpers-demo` snapshots the pane's button and the window, to shot-helpers.png.
-`--activity-demo` snapshots a mock of an Activity panel (needs you, desks at work, helpers, quota cards) to
-shot-activity.png; `ActivityPanel` isn't wired to anything yet.
+Activity (`ActivityView`; its values are `ActivityModel` in the core) shows in the reader's column while
+`ui.activityShown`: Needs You items with a prompt's answers as buttons (through the same `answer(desk:with:)`),
+desks working, helpers on any Claude desk, quota. `--activity` snapshots the window with it; `--activity-demo`
+renders it with made-up desks to shot-activity.png.
 
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.

@@ -10,6 +10,11 @@ opens this file.
 
 ### Added
 
+- Activity, in the right-hand column in place of the reader (View ▸ Show Activity or Reader, ⌥⌘A, or the new
+  button beside the reader's): desks waiting on you with their answers as buttons, desks at work with what
+  they're on and Open, helpers working on any desk, and each vendor's quota as cards. Opening a file brings the
+  reader back.
+
 - Watch a desk's helper agents work. When a Claude desk hands work to helpers (its subagents), its pane says
   "2 helpers working"; click it for a window listing each helper's kind, task and state, and every step the
   chosen one has taken, as it happens. `coldfall-cli helpers <desk>` prints the same.

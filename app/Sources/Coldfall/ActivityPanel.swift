@@ -1,66 +1,117 @@
 import AppKit
 import ColdfallCore
 
-/// A MOCK, for a picture only (`--activity-demo`): what the right-hand
-/// column could show in place of the reader. What needs you, with Answer;
-/// the desks at work and their helpers; and what is left of each plan. Not
-/// wired to anything yet: it draws whatever it is handed.
-final class ActivityPanel: NSView {
-    struct Need { let desk: String; let what: String; let ago: String }
-    struct Busy { let desk: String; let doing: String; let helpers: Int; let model: String; let ago: String }
+/// Activity, in the right-hand column in place of the reader (View ▸ Show
+/// Activity, ⌥⌘A): what needs you, with its answers as buttons; the desks at
+/// work; helpers working on any desk; and what is left of each plan. The
+/// controller hands it fresh values about once a second while it shows
+/// (see ActivityModel in the core); it keeps its scroll position.
+final class ActivityView: NSView {
+    var onAnswer: ((String, Prompt.Option) -> String?)?
+    var onOpen: ((String) -> Void)?
+    var onNeedsYou: (() -> Void)?
+    var onHelpers: ((String) -> Void)?
 
-    static let width: CGFloat = 340
+    private let scroll = NSScrollView()
+    private let doc = FlippedView()
+    private let stack = NSStackView()
 
-    init(needs: [Need], busy: [Busy], helpers: [Helpers.Helper], limits: [VendorLimits], now: Double) {
-        super.init(frame: .zero)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
-        let inner = Self.width - 28
-        var views: [NSView] = []
-
-        let title = NSTextField(labelWithString: "Activity")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        let sum = NSTextField(labelWithString: "\(needs.count) needs you · \(busy.count) working")
-        sum.font = .systemFont(ofSize: 11.5); sum.textColor = needs.isEmpty ? .secondaryLabelColor : .systemOrange
-        views += [title, sum]
-
-        if !needs.isEmpty {
-            views.append(Self.heading("Needs you", count: needs.count))
-            for n in needs { views.append(NeedCard(n, width: inner)) }
-        }
-        if !busy.isEmpty {
-            views.append(Self.heading("Working", count: busy.count))
-            for b in busy { views.append(BusyCard(b, width: inner)) }
-        }
-        if !helpers.isEmpty {
-            views.append(Self.heading("Helpers", count: helpers.count))
-            for h in helpers {
-                let c = HelperRow(h, now: now, chosen: false)
-                c.widthAnchor.constraint(equalToConstant: inner).isActive = true
-                views.append(c)
-            }
-        }
-        if !limits.isEmpty {
-            views.append(Self.heading("Quota", count: nil))
-            for l in limits { views.append(QuotaCard(l, width: inner)) }
-        }
-        let s = NSStackView(views: views)
-        s.orientation = .vertical
-        s.alignment = .leading
-        s.spacing = 8
-        s.setCustomSpacing(2, after: title)
-        s.setCustomSpacing(14, after: sum)
-        for v in views where v is QuotaCard { s.setCustomSpacing(16, after: v) }
-        s.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(s)
+        wantsLayer = true
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(stack)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.documentView = doc
+        addSubview(scroll)
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: Self.width),
-            s.topAnchor.constraint(equalTo: topAnchor, constant: 16),
-            s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            s.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -16),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            doc.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -14),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -16),
         ])
+        restyle()
     }
     required init?(coder: NSCoder) { nil }
+
+    func restyle() { layer?.backgroundColor = Theme.ui.sidebar.cgColor }
+
+    func update(needs: [ActivityModel.Need], busy: [ActivityModel.Busy], helpers: [Helpers.Helper],
+                limits: [VendorLimits], now: Double = Date().timeIntervalSince1970) {
+        for v in stack.arrangedSubviews { v.removeFromSuperview() }
+        func add(_ v: NSView, fill: Bool = true) {
+            stack.addArrangedSubview(v)
+            if fill { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        }
+        let title = NSTextField(labelWithString: "Activity")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        let sum = NSTextField(labelWithString: ActivityModel.summary(needs: needs.count, busy: busy.count))
+        sum.font = .systemFont(ofSize: 11.5)
+        sum.textColor = needs.isEmpty ? .secondaryLabelColor : .systemOrange
+        add(title, fill: false); add(sum, fill: false)
+        stack.setCustomSpacing(2, after: title)
+        stack.setCustomSpacing(10, after: sum)
+
+        if !needs.isEmpty {
+            add(Self.heading("Needs you", count: needs.count))
+            for n in needs {
+                let c = NeedCard(n, now: now)
+                c.onOption = { [weak self] o in
+                    if let why = self?.onAnswer?(n.desk, o) { NSSound.beep(); _ = why; self?.onNeedsYou?() }
+                }
+                c.onOpen = { [weak self] in self?.onOpen?(n.desk) }
+                c.onNeedsYou = { [weak self] in self?.onNeedsYou?() }
+                add(c)
+            }
+        }
+        if !busy.isEmpty {
+            add(Self.heading("Working", count: busy.count))
+            for b in busy {
+                let c = BusyCard(b, now: now)
+                c.onOpen = { [weak self] in self?.onOpen?(b.desk) }
+                c.onHelpers = b.helpers > 0 ? { [weak self] in self?.onHelpers?(b.desk) } : nil
+                add(c)
+            }
+        }
+        if !helpers.isEmpty {
+            add(Self.heading("Helpers", count: helpers.count))
+            for h in helpers {
+                let c = HelperRow(h, now: now, chosen: false)
+                let desk = h.kind.components(separatedBy: " · ").first ?? ""
+                c.onClick = { [weak self] in self?.onHelpers?(desk) }
+                add(c)
+            }
+        }
+        if needs.isEmpty && busy.isEmpty {
+            let quiet = NSTextField(wrappingLabelWithString: "When a desk stops on a question it shows here with its answers, and desks at work show what they're on.")
+            quiet.font = .systemFont(ofSize: 11.5)
+            quiet.textColor = .tertiaryLabelColor
+            add(quiet)
+        }
+        if !limits.isEmpty {
+            add(Self.heading("Quota", count: nil))
+            for l in limits {
+                let q = QuotaCard(l, width: nil)
+                add(q)
+                stack.setCustomSpacing(16, after: q)
+            }
+        }
+    }
 
     static func heading(_ s: String, count: Int?) -> NSView {
         let l = NSTextField(labelWithString: s.uppercased() + (count.map { "  \($0)" } ?? ""))
@@ -85,72 +136,104 @@ final class ActivityPanel: NSView {
         v.layer?.backgroundColor = wash.cgColor
     }
 
-    static func button(_ title: String, primary: Bool) -> NSButton {
-        let b = NSButton(title: title, target: nil, action: nil)
+    static func button(_ title: String, primary: Bool, target: AnyObject, action: Selector) -> NSButton {
+        let b = NSButton(title: title.count > 44 ? String(title.prefix(43)) + "…" : title, target: target, action: action)
         b.bezelStyle = .rounded
         b.controlSize = .small
         b.font = .systemFont(ofSize: 11.5, weight: primary ? .semibold : .regular)
-        if primary { b.keyEquivalent = "\r" }
+        b.toolTip = title
         return b
+    }
+
+    static func label(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor, mono: Bool = false) -> NSTextField {
+        let l = NSTextField(labelWithString: s)
+        l.font = mono ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
+        l.textColor = color
+        l.lineBreakMode = .byTruncatingTail
+        l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return l
     }
 }
 
-/// A desk waiting on you: orange, with Answer and Open Desk.
+/// A desk waiting on you: orange; its answers as buttons when there are few
+/// enough, then Open Desk. Anything else waiting points at Needs You.
 private final class NeedCard: NSView {
-    init(_ n: ActivityPanel.Need, width: CGFloat) {
+    var onOption: ((Prompt.Option) -> Void)?
+    var onOpen: (() -> Void)?
+    var onNeedsYou: (() -> Void)?
+    private var options: [Prompt.Option] = []
+
+    init(_ n: ActivityModel.Need, now: Double) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        ActivityPanel.card(self, border: NSColor.systemOrange.withAlphaComponent(0.7), wash: NSColor.systemOrange.withAlphaComponent(0.07))
-        let name = NSTextField(labelWithString: n.desk); name.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        options = n.options
+        ActivityView.card(self, border: NSColor.systemOrange.withAlphaComponent(0.7), wash: NSColor.systemOrange.withAlphaComponent(0.07))
+        let name = ActivityView.label(n.desk, size: 12.5, weight: .semibold)
         let tag = HelperTag("NEEDS YOU", color: .systemOrange)
-        let ago = NSTextField(labelWithString: n.ago); ago.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular); ago.textColor = .tertiaryLabelColor
-        let what = NSTextField(wrappingLabelWithString: n.what); what.font = .systemFont(ofSize: 11.5); what.textColor = .labelColor
-        what.preferredMaxLayoutWidth = width - 24
-        let answer = ActivityPanel.button("Answer", primary: true)
-        let open = ActivityPanel.button("Open Desk", primary: false)
-        let buttons = NSStackView(views: [answer, open]); buttons.spacing = 6
+        let ago = ActivityView.label(ActivityModel.ago(n.since, now: now), size: 10.5, color: .tertiaryLabelColor)
+        let what = NSTextField(wrappingLabelWithString: n.what)
+        what.font = .systemFont(ofSize: 11.5)
+        what.maximumNumberOfLines = 4
+        what.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var buttons: [NSView] = []
+        for (i, o) in n.options.enumerated() {
+            let b = ActivityView.button(o.label, primary: i == 0, target: self, action: #selector(pick(_:)))
+            b.tag = i
+            buttons.append(b)
+        }
+        if n.options.isEmpty { buttons.append(ActivityView.button("Open Needs You", primary: true, target: self, action: #selector(needsYou))) }
+        buttons.append(ActivityView.button("Open Desk", primary: false, target: self, action: #selector(open)))
+        let row = NSStackView(views: buttons); row.spacing = 6
+        // Long answers go one under another rather than off the edge.
+        if n.options.count > 1 { row.orientation = .vertical; row.alignment = .leading }
         let top = NSStackView(views: [name, tag, NSView(), ago]); top.spacing = 7
-        let s = NSStackView(views: [top, what, buttons]); s.orientation = .vertical; s.alignment = .leading; s.spacing = 7
+        let s = NSStackView(views: [top, what, row]); s.orientation = .vertical; s.alignment = .leading; s.spacing = 7
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
         top.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true
+        what.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: width),
             s.topAnchor.constraint(equalTo: topAnchor, constant: 10), s.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
             s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
         ])
     }
     required init?(coder: NSCoder) { nil }
+    @objc private func pick(_ b: NSButton) { if options.indices.contains(b.tag) { onOption?(options[b.tag]) } }
+    @objc private func open() { onOpen?() }
+    @objc private func needsYou() { onNeedsYou?() }
 }
 
-/// A desk at work: what it says it's doing, its helpers and model, and Open.
+/// A desk at work: what it says it's doing, its model and helpers, and Open.
 private final class BusyCard: NSView {
-    init(_ b: ActivityPanel.Busy, width: CGFloat) {
+    var onOpen: (() -> Void)?
+    var onHelpers: (() -> Void)?
+
+    init(_ b: ActivityModel.Busy, now: Double) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        ActivityPanel.card(self, border: NSColor.separatorColor, wash: NSColor.labelColor.withAlphaComponent(0.04))
-        let name = NSTextField(labelWithString: b.desk); name.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        ActivityView.card(self, border: NSColor.separatorColor, wash: NSColor.labelColor.withAlphaComponent(0.04))
+        let name = ActivityView.label(b.desk, size: 12.5, weight: .semibold)
         let tag = HelperTag("WORKING", color: .systemGreen)
-        let ago = NSTextField(labelWithString: b.ago); ago.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular); ago.textColor = .tertiaryLabelColor
-        let doing = NSTextField(labelWithString: b.doing); doing.font = .monospacedSystemFont(ofSize: 10.5, weight: .regular)
-        doing.textColor = .secondaryLabelColor; doing.lineBreakMode = .byTruncatingTail
-        doing.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let meta = NSTextField(labelWithString: [b.model, b.helpers > 0 ? "\(b.helpers) helpers" : nil].compactMap { $0 }.joined(separator: " · "))
-        meta.font = .systemFont(ofSize: 11); meta.textColor = .tertiaryLabelColor
-        let open = ActivityPanel.button("Open", primary: false)
-        let foot = NSStackView(views: [meta, NSView(), open])
+        let ago = ActivityView.label(ActivityModel.ago(b.since, now: now), size: 10.5, color: .tertiaryLabelColor)
+        let doing = ActivityView.label(b.doing, size: 10.5, color: .secondaryLabelColor, mono: true)
+        let meta = ActivityView.label([b.model, b.helpers > 0 ? (b.helpers == 1 ? "1 helper" : "\(b.helpers) helpers") : nil]
+                                        .compactMap { $0 }.joined(separator: " · "), size: 11, color: .tertiaryLabelColor)
+        var right: [NSView] = []
+        if b.helpers > 0 { right.append(ActivityView.button("Helpers", primary: false, target: self, action: #selector(helpers))) }
+        right.append(ActivityView.button("Open", primary: false, target: self, action: #selector(open)))
+        let foot = NSStackView(views: [meta, NSView()] + right); foot.spacing = 6
         let top = NSStackView(views: [name, tag, NSView(), ago]); top.spacing = 7
         let s = NSStackView(views: [top, doing, foot]); s.orientation = .vertical; s.alignment = .leading; s.spacing = 6
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
-        for v in [top, doing, foot] { v.widthAnchor.constraint(lessThanOrEqualTo: s.widthAnchor).isActive = true }
-        top.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true
-        foot.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true
+        for v in [top, foot] { v.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }
+        doing.widthAnchor.constraint(lessThanOrEqualTo: s.widthAnchor).isActive = true
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: width),
             s.topAnchor.constraint(equalTo: topAnchor, constant: 10), s.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
             s.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12), s.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
         ])
     }
     required init?(coder: NSCoder) { nil }
+    @objc private func open() { onOpen?() }
+    @objc private func helpers() { onHelpers?() }
 }

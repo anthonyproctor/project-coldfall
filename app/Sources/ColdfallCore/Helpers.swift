@@ -54,18 +54,24 @@ public enum Helpers {
     /// process has gone is skipped; of several, the most recently updated.
     public static func session(desk: String, root: String = sessionsRoot,
                                alive: (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM }) -> (id: String, cwd: String)? {
-        guard let files = try? FileManager.default.contentsOfDirectory(atPath: root) else { return nil }
-        var best: (id: String, cwd: String, at: Double)?
+        sessions(root: root, alive: alive)[desk]
+    }
+
+    /// Every live named session, by name, in one read of the folder.
+    public static func sessions(root: String = sessionsRoot,
+                                alive: (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM }) -> [String: (id: String, cwd: String)] {
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: root) else { return [:] }
+        var best: [String: (id: String, cwd: String, at: Double)] = [:]
         for f in files where f.hasSuffix(".json") {
             guard let d = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent(f)),
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-                  o["name"] as? String == desk,
+                  let name = o["name"] as? String,
                   let id = o["sessionId"] as? String, let cwd = o["cwd"] as? String,
                   let pid = (o["pid"] as? NSNumber)?.int32Value, alive(pid) else { continue }
             let at = (o["updatedAt"] as? NSNumber)?.doubleValue ?? 0
-            if best == nil || at > best!.at { best = (id, cwd, at) }
+            if best[name] == nil || at > best[name]!.at { best[name] = (id, cwd, at) }
         }
-        return best.map { ($0.id, $0.cwd) }
+        return best.mapValues { ($0.id, $0.cwd) }
     }
 
     /// Where that conversation's helpers write.

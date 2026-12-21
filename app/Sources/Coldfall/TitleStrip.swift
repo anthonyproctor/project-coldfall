@@ -23,11 +23,13 @@ final class TitleStrip: NSView {
     var onToggleRail: (() -> Void)?
     var onToggleReader: (() -> Void)?
     var onToggleMeter: (() -> Void)?
+    var onToggleActivity: (() -> Void)?
     var onUpdate: (() -> Void)?
 
     private let pill = SearchPill()
     private let railBtn = TitleStrip.toggle("sidebar.left", tip: "Show or hide the rail  ⌘B")
     private let readerBtn = TitleStrip.toggle("sidebar.right", tip: "Show or hide the reader  ⌥⌘B")
+    private let activityBtn = TitleStrip.toggle("bolt.horizontal.circle", tip: "Show Activity or the reader on the right  ⌥⌘A")
     private let meterBtn = TitleStrip.toggle("rectangle.bottomthird.inset.filled",
                                              tip: "Show or hide the usage meter  ⌘J")
 
@@ -45,13 +47,14 @@ final class TitleStrip: NSView {
         railBtn.target = self;   railBtn.action = #selector(rail)
         readerBtn.target = self; readerBtn.action = #selector(reader)
         meterBtn.target = self;  meterBtn.action = #selector(meter)
+        activityBtn.target = self; activityBtn.action = #selector(activity)
 
         updateBtn.isBordered = false
         updateBtn.isHidden = true
         updateBtn.target = self; updateBtn.action = #selector(update)
         updateBtn.toolTip = "Open the release page"
 
-        let toggles = NSStackView(views: [updateBtn, railBtn, meterBtn, readerBtn])
+        let toggles = NSStackView(views: [updateBtn, railBtn, meterBtn, activityBtn, readerBtn])
         toggles.orientation = .horizontal
         toggles.spacing = 2
         toggles.translatesAutoresizingMaskIntoConstraints = false
@@ -77,7 +80,7 @@ final class TitleStrip: NSView {
 
     /// The layout buttons go in the simple window; the update notice stays.
     func setSimple(_ on: Bool) {
-        for b in [railBtn, meterBtn, readerBtn] { b.isHidden = on }
+        for b in [railBtn, meterBtn, readerBtn, activityBtn] { b.isHidden = on }
     }
 
     /// Show "<version> is out", or nothing.
@@ -127,6 +130,12 @@ final class TitleStrip: NSView {
     @objc private func rail() { onToggleRail?() }
     @objc private func reader() { onToggleReader?() }
     @objc private func meter() { onToggleMeter?() }
+    @objc private func activity() { onToggleActivity?() }
+
+    /// Lit while Activity is what the right-hand column shows.
+    func setActivity(_ on: Bool) {
+        activityBtn.contentTintColor = on ? Theme.ui.text : Theme.ui.dimText.withAlphaComponent(0.55)
+    }
 
     /// The frame to go back to after filling the screen.
     private var beforeFill: Frame?

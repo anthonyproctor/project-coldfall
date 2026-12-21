@@ -1,0 +1,68 @@
+import Foundation
+
+/// What the Activity panel shows, worked out from what Coldfall already
+/// knows: desks waiting on you, desks at work, helpers working across desks,
+/// and each vendor's quota. A value, so the panel redraws only when it changes.
+public enum ActivityModel {
+
+    public struct Need: Equatable {
+        public let desk: String
+        /// The question, or what the card is about.
+        public let what: String
+        /// Answers that can be pressed from here: a prompt's options. Empty
+        /// for anything else (a notice, a pull request): Needs You has those.
+        public let options: [Prompt.Option]
+        public let since: Double?
+        public init(desk: String, what: String, options: [Prompt.Option], since: Double?) {
+            self.desk = desk; self.what = what; self.options = options; self.since = since
+        }
+    }
+
+    public struct Busy: Equatable {
+        public let desk: String
+        public let doing: String
+        public let model: String?
+        public let helpers: Int
+        public let since: Double?
+        public init(desk: String, doing: String, model: String?, helpers: Int, since: Double?) {
+            self.desk = desk; self.doing = doing; self.model = model; self.helpers = helpers; self.since = since
+        }
+    }
+
+    /// The most option buttons a card has room for; past that, Open Desk.
+    public static let maxOptions = 3
+
+    /// A prompt's options as buttons: kept only when they fit.
+    public static func options(_ p: Prompt?) -> [Prompt.Option] {
+        guard let p, p.options.count <= maxOptions else { return [] }
+        return p.options
+    }
+
+    /// Helpers working on any desk, newest first, named with their desk.
+    public static func helpers(_ byDesk: [String: [Helpers.Helper]], now: Double, limit: Int = 6) -> [Helpers.Helper] {
+        var out: [Helpers.Helper] = []
+        for (desk, hs) in byDesk {
+            for h in hs where h.working(now: now) {
+                var c = h; c.kind = "\(desk) · \(h.kind)"
+                out.append(c)
+            }
+        }
+        return Array(out.sorted { $0.lastAt > $1.lastAt }.prefix(limit))
+    }
+
+    /// The line under "Activity": "1 needs you · 2 working", or that all is quiet.
+    public static func summary(needs: Int, busy: Int) -> String {
+        if needs == 0 && busy == 0 { return "Nothing waiting, nothing working" }
+        var parts: [String] = []
+        if needs > 0 { parts.append("\(needs) needs you") }
+        if busy > 0 { parts.append("\(busy) working") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// "20s", "4m", "2h" since a moment.
+    public static func ago(_ t: Double?, now: Double) -> String {
+        guard let t else { return "" }
+        let s = Int(max(0, now - t))
+        return s < 60 ? "\(s)s" : (s < 3600 ? "\(s / 60)m" : "\(s / 3600)h")
+    }
+}

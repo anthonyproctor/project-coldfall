@@ -7,7 +7,7 @@ import ColdfallCore
 final class QuotaCard: NSView {
     static let width: CGFloat = 340
 
-    init(_ l: VendorLimits, width: CGFloat = QuotaCard.width) {
+    init(_ l: VendorLimits, width: CGFloat? = QuotaCard.width) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         let name = NSTextField(labelWithString: l.title)
@@ -49,8 +49,8 @@ final class QuotaCard: NSView {
         s.translatesAutoresizingMaskIntoConstraints = false
         addSubview(s)
         for v in views { v.widthAnchor.constraint(equalTo: s.widthAnchor).isActive = true }
+        if let width { widthAnchor.constraint(equalToConstant: width).isActive = true }
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: width),
             s.topAnchor.constraint(equalTo: topAnchor),
             s.bottomAnchor.constraint(equalTo: bottomAnchor),
             s.leadingAnchor.constraint(equalTo: leadingAnchor),

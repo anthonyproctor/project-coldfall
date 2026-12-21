@@ -3029,6 +3029,24 @@ do {
           fresh.first?.title.contains("(2)") == true && fresh.first?.subtitle?.contains("clears") == true)
     eq("menu: and it is offered once", fresh.filter { $0.action == .inventory }.count, 1)
 
+    // The Activity panel's values (ActivityModel).
+    let three = Prompt(question: "Run it?", context: [], options: [.init(key: "1", label: "Yes"), .init(key: "2", label: "Always"), .init(key: "3", label: "No")])
+    let four = Prompt(question: "Pick", context: [], options: (1...4).map { .init(key: "\($0)", label: "Option \($0)") })
+    eq("activity: a prompt's answers become buttons", ActivityModel.options(three).map(\.key), ["1", "2", "3"])
+    eq("activity: too many to fit, none (Open Desk instead)", ActivityModel.options(four).count, 0)
+    eq("activity: no prompt, no buttons", ActivityModel.options(nil).count, 0)
+    let hnow = 10_000.0
+    let byDesk: [String: [Helpers.Helper]] = [
+        "api": [Helpers.Helper(id: "1", kind: "web-fetch", task: "t", steps: [], lastAt: hnow - 5, finished: false),
+                Helpers.Helper(id: "2", kind: "general-purpose", task: "t", steps: [], lastAt: hnow - 5, finished: true)],
+        "docs": [Helpers.Helper(id: "3", kind: "general-purpose", task: "t", steps: [], lastAt: hnow - 1, finished: false)],
+    ]
+    eq("activity: helpers working on any desk, newest first, named with their desk",
+       ActivityModel.helpers(byDesk, now: hnow).map(\.kind), ["docs · general-purpose", "api · web-fetch"])
+    eq("activity: the summary", ActivityModel.summary(needs: 1, busy: 2), "1 needs you · 2 working")
+    eq("activity: and when all is quiet", ActivityModel.summary(needs: 0, busy: 0), "Nothing waiting, nothing working")
+    eq("activity: time since, short", [ActivityModel.ago(hnow - 20, now: hnow), ActivityModel.ago(hnow - 300, now: hnow), ActivityModel.ago(nil, now: hnow)], ["20s", "5m", ""])
+
     // A quota card's words (QuotaRow).
     var qcal = Calendar(identifier: .gregorian); qcal.timeZone = TimeZone(identifier: "UTC")!
     let qnow = Date(timeIntervalSince1970: 1_800_000_000)   // Friday 15 January 2027, 08:00 UTC
@@ -3060,6 +3078,8 @@ do {
     eq("helpers: a session whose process has gone is skipped",
        Helpers.session(desk: "api", root: hsess, alive: { $0 == 111 })?.id, "old-one")
     eq("helpers: no session by that name, none", Helpers.session(desk: "nope", root: hsess, alive: { _ in true })?.id, nil)
+    eq("helpers: every live session in one read, by name",
+       Helpers.sessions(root: hsess, alive: { _ in true }).mapValues(\.id), ["api": "live-one", "docs": "other"])
     let hfolder = Helpers.folder(session: "live-one", cwd: "/srv/demo/api", projects: hproj)
     eq("helpers: their folder sits beside the conversation", hfolder, hproj + "/-srv-demo-api/live-one/subagents")
     try? FileManager.default.createDirectory(atPath: hfolder, withIntermediateDirectories: true)
