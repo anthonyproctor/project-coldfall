@@ -26,11 +26,14 @@ public enum Helpers {
         public var steps: [String]
         /// When its file last changed.
         public var lastAt: Double
-        /// It handed its report back.
+        /// It handed its report back, and hasn't been given more to do since.
         public var finished: Bool
+        /// Every step it took, including early ones no longer in `steps`.
+        public var total: Int
 
-        public init(id: String, kind: String, task: String, steps: [String], lastAt: Double, finished: Bool) {
+        public init(id: String, kind: String, task: String, steps: [String], lastAt: Double, finished: Bool, total: Int? = nil) {
             self.id = id; self.kind = kind; self.task = task; self.steps = steps; self.lastAt = lastAt; self.finished = finished
+            self.total = total ?? steps.count
         }
 
         /// Still at it: not handed back, and wrote something in the last two minutes.
@@ -41,6 +44,7 @@ public enum Helpers {
     struct Progress {
         var steps: [String] = []
         var finished = false
+        var total = 0
     }
 
     /// The most steps kept for one helper; the earliest go first.
@@ -89,11 +93,15 @@ public enum Helpers {
               o["type"] as? String == "assistant",
               let m = o["message"] as? [String: Any],
               let content = m["content"] as? [[String: Any]] else { return }
+        let before = p.steps.count
         for c in content {
             switch c["type"] as? String {
             case "tool_use":
                 let name = c["name"] as? String ?? "tool"
                 if name == "SubagentHandback" { p.finished = true; p.steps.append("Handed its report back"); continue }
+                // Back at its tools after handing back: sent on with more. A
+                // closing remark alone isn't (one helper in twenty makes one).
+                p.finished = false
                 p.steps.append(Chat.tool(name, c["input"] as? [String: Any] ?? [:]))
             case "text":
                 guard let s = c["text"] as? String,
@@ -103,6 +111,8 @@ public enum Helpers {
             default: break
             }
         }
+        if m["stop_reason"] as? String == "end_turn" { p.finished = true }
+        p.total += p.steps.count - before
         if p.steps.count > maxSteps { p.steps.removeFirst(p.steps.count - maxSteps) }
     }
 
@@ -147,7 +157,7 @@ public enum Helpers {
                 meta[path] = info
                 let p = tail.read(path, tag: "", fresh: { Progress() }) { line, p in Helpers.add(line, to: &p) } ?? Progress()
                 out.append(Helper(id: id, kind: info.kind, task: info.task, steps: p.steps,
-                                  lastAt: m.timeIntervalSince1970, finished: p.finished))
+                                  lastAt: m.timeIntervalSince1970, finished: p.finished, total: p.total))
             }
             tail.keep(live)
             meta = meta.filter { live.contains($0.key) }
@@ -172,6 +182,9 @@ public enum Helpers {
         guard !hs.isEmpty else { return nil }
         let working = hs.filter { $0.working(now: now) }.count
         if working > 0 { return working == 1 ? "1 helper working" : "\(working) helpers working" }
+        // Neither working nor done: in a long build, or stopped. Not "done".
+        let quiet = hs.filter { !$0.finished }.count
+        if quiet > 0 { return quiet == 1 ? "1 helper quiet" : "\(quiet) helpers quiet" }
         return hs.count == 1 ? "1 helper done" : "\(hs.count) helpers done"
     }
 

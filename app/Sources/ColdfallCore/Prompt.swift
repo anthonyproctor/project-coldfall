@@ -87,10 +87,12 @@ public struct Prompt: Equatable {
         return nil
     }
 
-    /// The key to press for an option, only if that option is still what the
-    /// screen offers under that key.
-    public static func key(for option: Option, on screen: String) -> [UInt8]? {
-        guard let now = parse(screen: screen), now.options.contains(option) else { return nil }
+    /// The key to press for an option, only if the screen still shows the
+    /// question it was read from. The option alone isn't enough: "1. Yes" is
+    /// the same on every permission prompt, and a click meant for one command
+    /// must never approve the next.
+    public static func key(for option: Option, of asked: Prompt, on screen: String) -> [UInt8]? {
+        guard let now = parse(screen: screen), now == asked, now.options.contains(option) else { return nil }
         return Array(option.key.utf8)
     }
 

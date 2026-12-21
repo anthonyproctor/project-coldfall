@@ -192,7 +192,7 @@ shell it shares that desk's process group, and the Dock kept a stale "exec" icon
 `COLDFALL_DOCK=1` gives it one.
 
 `scripts/soak.py` runs the built app for a while in a throwaway home (stand-in desks opened through
-`coldfall-cli open`, a fake Claude conversation of about 150MB growing every second) and fails if memory
+`coldfall-cli open`, Activity showing, a fake Claude conversation of about 150MB and its helper growing every second) and fails if memory
 grows after warm-up, the status file goes 5 seconds without a write, or CPU stays high. Run it (10 minutes
 is the default) before a release that touches anything periodic: timers, scans, watchers, the activity tick.
 It never touches a running Coldfall.

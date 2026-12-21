@@ -150,6 +150,19 @@ public enum Holder {
         isAlive(socketPath(desk: desk, root: root))
     }
 
+    /// Whether a holder for this desk is still there, answering or not: it
+    /// keeps its lock until it exits. One that is ending its desk accepts
+    /// nobody, so `isHeld` can say no seconds too early. For waiting until it
+    /// has gone, not for polling: this takes the lock for an instant.
+    public static func isPresent(desk: String, root: String = Holder.root) -> Bool {
+        let fd = open(lockPath(socket: socketPath(desk: desk, root: root)), O_RDONLY | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        if flock(fd, LOCK_SH | LOCK_NB) != 0 { return errno == EWOULDBLOCK }
+        flock(fd, LOCK_UN)
+        return false
+    }
+
     /// Desks with a live holder, by the name recorded beside each socket.
     /// Dead sockets (a holder that was killed) are cleared on the way.
     public static func held(root: String = Holder.root) -> [String] {

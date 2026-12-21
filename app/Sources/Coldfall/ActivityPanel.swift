@@ -7,7 +7,7 @@ import ColdfallCore
 /// controller hands it fresh values about once a second while it shows
 /// (see ActivityModel in the core); it keeps its scroll position.
 final class ActivityView: NSView {
-    var onAnswer: ((String, Prompt.Option) -> String?)?
+    var onAnswer: ((String, Prompt, Prompt.Option) -> String?)?
     var onOpen: ((String) -> Void)?
     var onNeedsYou: (() -> Void)?
     var onHelpers: ((String) -> Void)?
@@ -15,6 +15,9 @@ final class ActivityView: NSView {
     private let scroll = NSScrollView()
     private let doc = FlippedView()
     private let stack = NSStackView()
+    private var drawn: ActivityModel.Drawn?
+    /// The "20s" labels, in the order drawn: needs, busy, helpers.
+    private var times: [NSTextField] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -53,6 +56,17 @@ final class ActivityView: NSView {
 
     func update(needs: [ActivityModel.Need], busy: [ActivityModel.Busy], helpers: [Helpers.Helper],
                 limits: [VendorLimits], now: Double = Date().timeIntervalSince1970) {
+        let next = ActivityModel.Drawn(needs: needs, busy: busy, helpers: helpers, limits: limits, now: now)
+        let ago = (needs.map(\.since) + busy.map(\.since) + helpers.map { Optional($0.lastAt) }).map { ActivityModel.ago($0, now: now) }
+        if next == drawn {
+            for (l, t) in zip(times, ago) where l.stringValue != t { l.stringValue = t }
+            return
+        }
+        // Not under a press: the button would go before it was let go of.
+        // The next second draws it.
+        if drawn != nil, NSEvent.pressedMouseButtons != 0 { return }
+        drawn = next
+        times = []
         for v in stack.arrangedSubviews { v.removeFromSuperview() }
         func add(_ v: NSView, fill: Bool = true) {
             stack.addArrangedSubview(v)
@@ -71,8 +85,11 @@ final class ActivityView: NSView {
             add(Self.heading("Needs you", count: needs.count))
             for n in needs {
                 let c = NeedCard(n, now: now)
+                times.append(c.ago)
                 c.onOption = { [weak self] o in
-                    if let why = self?.onAnswer?(n.desk, o) { NSSound.beep(); _ = why; self?.onNeedsYou?() }
+                    guard let asked = n.prompt else { return }
+                    // Couldn't be pressed (it has moved on): Needs You has what it asks now.
+                    if self?.onAnswer?(n.desk, asked, o) != nil { NSSound.beep(); self?.onNeedsYou?() }
                 }
                 c.onOpen = { [weak self] in self?.onOpen?(n.desk) }
                 c.onNeedsYou = { [weak self] in self?.onNeedsYou?() }
@@ -83,6 +100,7 @@ final class ActivityView: NSView {
             add(Self.heading("Working", count: busy.count))
             for b in busy {
                 let c = BusyCard(b, now: now)
+                times.append(c.ago)
                 c.onOpen = { [weak self] in self?.onOpen?(b.desk) }
                 c.onHelpers = b.helpers > 0 ? { [weak self] in self?.onHelpers?(b.desk) } : nil
                 add(c)
@@ -92,6 +110,7 @@ final class ActivityView: NSView {
             add(Self.heading("Helpers", count: helpers.count))
             for h in helpers {
                 let c = HelperRow(h, now: now, chosen: false)
+                times.append(c.ago)
                 let desk = h.kind.components(separatedBy: " · ").first ?? ""
                 c.onClick = { [weak self] in self?.onHelpers?(desk) }
                 add(c)
@@ -162,6 +181,7 @@ private final class NeedCard: NSView {
     var onOpen: (() -> Void)?
     var onNeedsYou: (() -> Void)?
     private var options: [Prompt.Option] = []
+    let ago = ActivityView.label("", size: 10.5, color: .tertiaryLabelColor)
 
     init(_ n: ActivityModel.Need, now: Double) {
         super.init(frame: .zero)
@@ -170,7 +190,7 @@ private final class NeedCard: NSView {
         ActivityView.card(self, border: NSColor.systemOrange.withAlphaComponent(0.7), wash: NSColor.systemOrange.withAlphaComponent(0.07))
         let name = ActivityView.label(n.desk, size: 12.5, weight: .semibold)
         let tag = HelperTag("NEEDS YOU", color: .systemOrange)
-        let ago = ActivityView.label(ActivityModel.ago(n.since, now: now), size: 10.5, color: .tertiaryLabelColor)
+        ago.stringValue = ActivityModel.ago(n.since, now: now)
         let what = NSTextField(wrappingLabelWithString: n.what)
         what.font = .systemFont(ofSize: 11.5)
         what.maximumNumberOfLines = 4
@@ -207,6 +227,7 @@ private final class NeedCard: NSView {
 private final class BusyCard: NSView {
     var onOpen: (() -> Void)?
     var onHelpers: (() -> Void)?
+    let ago = ActivityView.label("", size: 10.5, color: .tertiaryLabelColor)
 
     init(_ b: ActivityModel.Busy, now: Double) {
         super.init(frame: .zero)
@@ -214,7 +235,7 @@ private final class BusyCard: NSView {
         ActivityView.card(self, border: NSColor.separatorColor, wash: NSColor.labelColor.withAlphaComponent(0.04))
         let name = ActivityView.label(b.desk, size: 12.5, weight: .semibold)
         let tag = HelperTag("WORKING", color: .systemGreen)
-        let ago = ActivityView.label(ActivityModel.ago(b.since, now: now), size: 10.5, color: .tertiaryLabelColor)
+        ago.stringValue = ActivityModel.ago(b.since, now: now)
         let doing = ActivityView.label(b.doing, size: 10.5, color: .secondaryLabelColor, mono: true)
         let meta = ActivityView.label([b.model, b.helpers > 0 ? (b.helpers == 1 ? "1 helper" : "\(b.helpers) helpers") : nil]
                                         .compactMap { $0 }.joined(separator: " · "), size: 11, color: .tertiaryLabelColor)

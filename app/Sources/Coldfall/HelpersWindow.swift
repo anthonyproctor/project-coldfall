@@ -14,7 +14,7 @@ final class HelpersWindow: NSWindowController, NSWindowDelegate {
     private let stepsScroll = NSScrollView()
     private let heading = NSTextField(labelWithString: "")
     private let empty = NSTextField(wrappingLabelWithString: "")
-    private var shownSteps: (id: String, count: Int)?
+    private var shownSteps: (id: String, total: Int)?
 
     init(desk: String) {
         self.desk = desk
@@ -115,14 +115,14 @@ final class HelpersWindow: NSWindowController, NSWindowDelegate {
     private func showSteps(now: Double) {
         guard let h = helpers.first(where: { $0.id == selected }) else { steps.string = ""; shownSteps = nil; return }
         heading.stringValue = h.task.isEmpty ? h.kind : "\(h.kind): \(h.task)"
-        if shownSteps?.id == h.id, shownSteps?.count == h.steps.count { return }
+        if shownSteps?.id == h.id, shownSteps?.total == h.total { return }
         // Follows the end while you're at the end; leaves you be when you scrolled up.
         let clip = stepsScroll.contentView
         let atEnd = shownSteps?.id != h.id || clip.bounds.maxY >= steps.frame.height - 24
         let mono = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
         let t = NSMutableAttributedString()
         for (i, s) in h.steps.enumerated() {
-            t.append(NSAttributedString(string: String(format: "%4d  ", i + 1),
+            t.append(NSAttributedString(string: String(format: "%4d  ", h.total - h.steps.count + i + 1),
                                         attributes: [.font: mono, .foregroundColor: NSColor.tertiaryLabelColor]))
             t.append(NSAttributedString(string: s + "\n", attributes: [.font: mono, .foregroundColor: NSColor.labelColor]))
         }
@@ -130,7 +130,7 @@ final class HelpersWindow: NSWindowController, NSWindowDelegate {
             t.append(NSAttributedString(string: "Starting…", attributes: [.font: mono, .foregroundColor: NSColor.secondaryLabelColor]))
         }
         steps.textStorage?.setAttributedString(t)
-        shownSteps = (h.id, h.steps.count)
+        shownSteps = (h.id, h.total)
         if atEnd { steps.scrollToEndOfDocument(nil) }
     }
 }
@@ -139,9 +139,11 @@ final class HelpersWindow: NSWindowController, NSWindowDelegate {
 /// it last wrote, its task, and its latest step in small type.
 final class HelperRow: NSView {
     var onClick: (() -> Void)?
+    let ago: NSTextField
     static let height: CGFloat = 70
 
     init(_ h: Helpers.Helper, now: Double, chosen: Bool) {
+        ago = NSTextField(labelWithString: Self.ago(now - h.lastAt))
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
@@ -156,7 +158,6 @@ final class HelperRow: NSView {
         kind.lineBreakMode = .byTruncatingTail
         let tag = HelperTag(working ? "WORKING" : (h.finished ? "DONE" : "QUIET"),
                             color: working ? .systemGreen : .secondaryLabelColor)
-        let ago = NSTextField(labelWithString: Self.ago(now - h.lastAt))
         ago.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
         ago.textColor = .tertiaryLabelColor
         let task = NSTextField(labelWithString: h.task.isEmpty ? "—" : h.task)

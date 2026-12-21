@@ -1732,8 +1732,14 @@ do {
            Prompt.parse(screen: "steps:\n2. build\n3. ship\n"), nil)
         eq("prompt: one line isn't a choice", Prompt.parse(screen: "1. only\n"), nil)
         let yes = Prompt.Option(key: "1", label: "Yes")
-        eq("prompt: an option still on screen is pressed by its key", Prompt.key(for: yes, on: screen), [49])
-        eq("prompt: one that has gone is not", Prompt.key(for: yes, on: "Which file?\n1. a.txt\n2. b.txt\n"), nil)
+        eq("prompt: an option still on screen is pressed by its key", Prompt.key(for: yes, of: p!, on: screen), [49])
+        eq("prompt: one that has gone is not", Prompt.key(for: yes, of: p!, on: "Which file?\n1. a.txt\n2. b.txt\n"), nil)
+        // The same "1. Yes" on the next prompt is a different question.
+        let first = "rm old.txt\nDo you want to proceed?\n1. Yes\n2. No\n", next = "git push\nDo you want to proceed?\n1. Yes\n2. No\n"
+        let asked = Prompt.parse(screen: first)
+        eq("prompt: the question it was read from is answered", asked.flatMap { Prompt.key(for: yes, of: $0, on: first) }, [49])
+        check("prompt: Yes to one command never answers the next", asked != nil && Prompt.parse(screen: next)?.options.contains(yes) == true
+              && Prompt.key(for: yes, of: asked!, on: next) == nil)
         eq("prompt: button labels drop the key hint", Prompt.short("No, and tell Claude what to do (esc)"), "No, and tell Claude what to do")
     }
     do {
@@ -3104,6 +3110,19 @@ do {
     check("helpers: handing back finishes it", hs.first?.finished == true && hs.first?.working(now: Date().timeIntervalSince1970) == false)
     eq("helpers: and the button says done", Helpers.label(hs), "1 helper done")
     eq("helpers: none, no button", Helpers.label([]), nil)
+    let bye = #"{"type":"assistant","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"All done."}]}}"#
+    if let fh = FileHandle(forWritingAtPath: hfolder + "/agent-a1.jsonl") { fh.seekToEndOfFile(); fh.write(Data((bye + "\n").utf8)); try? fh.close() }
+    eq("helpers: a closing remark after handing back is still done", hr.read(folder: hfolder).first?.finished, true)
+    if let fh = FileHandle(forWritingAtPath: hfolder + "/agent-a1.jsonl") { fh.seekToEndOfFile(); fh.write(Data((l2 + "\n").utf8)); try? fh.close() }
+    hs = hr.read(folder: hfolder)
+    check("helpers: sent on with more after handing back, it is working again",
+          hs.first?.finished == false && hs.first?.working(now: Date().timeIntervalSince1970) == true)
+    if let fh = FileHandle(forWritingAtPath: hfolder + "/agent-a1.jsonl") {
+        fh.seekToEndOfFile(); fh.write(Data(String(repeating: l2 + "\n", count: Helpers.maxSteps + 5).utf8)); try? fh.close()
+    }
+    hs = hr.read(folder: hfolder)
+    check("helpers: past the most it keeps, the count goes on", hs.first?.steps.count == Helpers.maxSteps && hs.first?.total == Helpers.maxSteps + 10)
+    eq("helpers: quiet isn't done", Helpers.label([Helpers.Helper(id: "q", kind: "k", task: "", steps: [], lastAt: 0, finished: false)], now: 9999), "1 helper quiet")
     let quiet = Helpers.Helper(id: "q", kind: "k", task: "", steps: [], lastAt: 1000, finished: false)
     eq("helpers: quiet a while is said as such", Helpers.state(quiet, now: 1000 + 600), "quiet 10m")
     try? FileManager.default.removeItem(atPath: hroot)
@@ -3139,7 +3158,43 @@ do {
     let got = QuotaProbe.run(fake, [], input: QuotaProbe.codexRequest, timeout: 10, until: { QuotaProbe.codex(line: $0) != nil })
     eq("quota: an app-server's answer is read off its output", got.flatMap { QuotaProbe.codex(line: $0) }?.weekPct, 5)
     check("quota: and it is ended rather than waited for", Date().timeIntervalSince(t0) < 5)
+    // Programs that misbehave: none may hold the reading, or end Coldfall.
+    func script(_ name: String, _ body: String) -> String {
+        let p = qsh + "/" + name
+        try? ("#!/bin/sh\n" + body + "\n").write(toFile: p, atomically: true, encoding: .utf8); chmod(p, 0o755); return p
+    }
+    var t1 = Date()
+    let stubborn = QuotaProbe.run(script("stubborn", "trap '' TERM\nwhile :; do sleep 1; done"), [], input: "x\n", timeout: 0.5, until: { _ in false })
+    check("quota: one that ignores being stopped is made to", stubborn == nil && Date().timeIntervalSince(t1) < 8)
+    t1 = Date()
+    let big = String(repeating: "x", count: 400_000)
+    check("quota: one that exits before reading its input is an error, not a crash",
+          QuotaProbe.run(script("gone", "exit 0"), [], input: big, timeout: 5, until: { _ in false }) == nil && Date().timeIntervalSince(t1) < 4)
+    t1 = Date()
+    let left = QuotaProbe.run(script("leaves", "echo hello; sleep 20 &"), [], timeout: 10, until: nil)
+    check("quota: a child left holding the output doesn't lose the answer",
+          left.map { String(decoding: $0, as: UTF8.self) } == "hello\n" && Date().timeIntervalSince(t1) < 5)
+    eq("quota: a one-shot's whole output", QuotaProbe.run(script("ok", "echo a; echo b"), [], timeout: 5, until: nil).map { String(decoding: $0, as: UTF8.self) }, "a\nb\n")
+    eq("quota: a failed one is nothing", QuotaProbe.run(script("bad", "echo a; exit 3"), [], timeout: 5, until: nil), nil)
     try? FileManager.default.removeItem(atPath: qsh)
+
+    // A holder that is ending answers nobody but still has its lock.
+    let lroot = NSTemporaryDirectory() + "cf-lock-\(getpid())"
+    Holder.ensureRoot(lroot)
+    eq("holder: none was ever there", Holder.isPresent(desk: "api", root: lroot), false)
+    let lk = open(Holder.lockPath(socket: Holder.socketPath(desk: "api", root: lroot)), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    flock(lk, LOCK_EX)
+    check("holder: not answering, but still present", !Holder.isHeld(desk: "api", root: lroot) && Holder.isPresent(desk: "api", root: lroot))
+    close(lk)
+    eq("holder: gone once its lock is", Holder.isPresent(desk: "api", root: lroot), false)
+    try? FileManager.default.removeItem(atPath: lroot)
+
+    // What makes Activity redraw (ActivityModel.Drawn).
+    func drawn(_ doing: String, _ at: Double, now: Double) -> ActivityModel.Drawn {
+        .init(needs: [], busy: [.init(desk: "api", doing: doing, model: nil, helpers: 0, since: at)], helpers: [], limits: [], now: now)
+    }
+    check("activity: time passing alone redraws nothing", drawn("a", 1, now: 5) == drawn("a", 4, now: 9))
+    check("activity: a desk on something else does", drawn("a", 1, now: 5) != drawn("b", 1, now: 5))
 
     // A held desk cut off from the home network (LocalNetwork).
     let me = LocalNetwork.responsible(for: getpid())

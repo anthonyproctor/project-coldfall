@@ -13,8 +13,11 @@ public enum ActivityModel {
         /// for anything else (a notice, a pull request): Needs You has those.
         public let options: [Prompt.Option]
         public let since: Double?
-        public init(desk: String, what: String, options: [Prompt.Option], since: Double?) {
-            self.desk = desk; self.what = what; self.options = options; self.since = since
+        /// The question the options were read from: an answer is pressed
+        /// only while the desk still shows it.
+        public let prompt: Prompt?
+        public init(desk: String, what: String, options: [Prompt.Option], since: Double?, prompt: Prompt? = nil) {
+            self.desk = desk; self.what = what; self.options = options; self.since = since; self.prompt = prompt
         }
     }
 
@@ -57,6 +60,24 @@ public enum ActivityModel {
         if needs > 0 { parts.append("\(needs) needs you") }
         if busy > 0 { parts.append("\(busy) working") }
         return parts.joined(separator: " · ")
+    }
+
+    /// Everything the panel draws except how long ago each thing was. While
+    /// this stays the same only the times are rewritten, so a button isn't
+    /// replaced under the pointer every second.
+    public struct Drawn: Equatable {
+        let needs: [Need], busy: [Busy], helpers: [Helpers.Helper], quota: [String]
+        public init(needs: [Need], busy: [Busy], helpers: [Helpers.Helper], limits: [VendorLimits], now: Double) {
+            self.needs = needs.map { Need(desk: $0.desk, what: $0.what, options: $0.options, since: nil, prompt: $0.prompt) }
+            self.busy = busy.map { Busy(desk: $0.desk, doing: $0.doing, model: $0.model, helpers: $0.helpers, since: nil) }
+            self.helpers = helpers.map {
+                Helpers.Helper(id: $0.id, kind: $0.kind, task: $0.task, steps: Array($0.steps.suffix(1)),
+                               lastAt: 0, finished: $0.finished, total: 0)
+            }
+            quota = limits.map { l in
+                l.title + l.byline + l.rows(now: Date(timeIntervalSince1970: now)).map { "\($0.label)\($0.resets ?? "")\($0.used)" }.joined()
+            }
+        }
     }
 
     /// "20s", "4m", "2h" since a moment.

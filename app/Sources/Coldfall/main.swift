@@ -138,7 +138,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // `--activity`: the right-hand column showing Activity.
         if args.contains("--snapshot") {
             ui.activityShown = args.contains("--activity")
-            if ui.activityShown { ui.readerHidden = false; ui.readerPoppedOut = false }
+            // The reader's own window would be saved to the real layout.
+            if ui.readerPoppedOut { ui.readerPoppedOut = false; ui.readerHidden = true }
         }
         // `--desks-on-top` and `--meter-hidden`, for pictures of made-up
         // desks: the rail's desks above the tree, and no real usage numbers.
@@ -262,7 +263,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         strip.onToggleReader = { [weak self] in self?.toggleReader() }
         strip.onToggleMeter = { [weak self] in self?.toggleMeter() }
         strip.onToggleActivity = { [weak self] in self?.toggleActivity() }
-        activity.onAnswer = { [weak self] n, o in self?.answer(desk: n, with: o) }
+        activity.onAnswer = { [weak self] n, p, o in self?.answer(desk: n, asked: p, with: o) }
         activity.onOpen = { [weak self] n in self?.showDesk(named: n) }
         activity.onNeedsYou = { [weak self] in self?.openFeed() }
         activity.onHelpers = { [weak self] n in self?.showHelpers(n) }
@@ -343,7 +344,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         feed.onRelay = { [weak self] id, c in self?.relayChoice(id, c) }
         meter.onMac = { [weak self] in self?.openMemory() }
         memoryWindow.onAction = { [weak self] a in self?.memoryAction(a) }
-        feed.onAnswer = { [weak self] n, o in self?.answer(desk: n, with: o) }
+        feed.onAnswer = { [weak self] n, p, o in self?.answer(desk: n, asked: p, with: o) }
         feed.onDismiss = { [weak self] n in
             // The memory card stays down until the Mac recovers and runs short again.
             if n == MemoryWindow.card { self?.memoryCardDismissed = true; return }
@@ -2252,17 +2253,33 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         a.addButton(withTitle: "Restart")
         a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn, sessions[d.name] === s else { return }
+        // Where it is now, to put it back there without taking the keys from
+        // a desk you moved on to meanwhile.
+        let window = deskWindows[d.name] != nil
+        let beside = slots.count > 1 && slotIndex(of: s) != nil
+        let hadKeys = visible === s
         endDesk(d)
         cutOff.remove(d.name)
         var tries = 0
         func startWhenGone() {
             tries += 1
-            if Holder.isHeld(desk: d.name) && tries < 40 {
+            if Holder.isPresent(desk: d.name) {
+                // Still ending after ten seconds: leave it stopped, with its
+                // Start button, rather than start one that can't take over.
+                guard tries < 40 else { NSSound.beep(); return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { startWhenGone() }
                 return
             }
-            guard sessions[d.name] == nil, let k = desks.firstIndex(where: { $0.name == d.name }) else { return }
-            show(k)
+            guard sessions[d.name] == nil, let k = deskIndex(d.name) else { return }
+            if waitingName == d.name { show(k); return }
+            openRemotely(d.name, show: false)
+            if window {
+                popOut(d.name)
+            } else if beside, visible != nil, DeskGrid.canAdd(d.name, onScreen: onScreen.map(\.desk.name)) {
+                let keys = visible
+                openBeside(k)
+                if !hadKeys, let keys, let back = slotIndex(of: keys) { focusSlot(back) }
+            }
         }
         startWhenGone()
     }
@@ -4477,7 +4494,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     // MARK: - Antigravity's and Codex's quota (QuotaProbe)
 
     var quotaBusy = false
-    var quotaLast = Date.distantPast
+    /// First asked half a minute in, once the login shell's PATH is known.
+    var quotaLast = Date().addingTimeInterval(-570)
     /// Asks each installed CLI for its quota every ten minutes, in the
     /// background, never twice at once; the meter reads the files it saves.
     func probeQuota() {
@@ -4542,15 +4560,22 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// Press an option in a waiting desk. Only while it is still asking,
     /// its agent is there, and that option is still what its screen offers.
     /// Nil when pressed; otherwise why not.
-    func answer(desk name: String, with option: Prompt.Option) -> String? {
+    func answer(desk name: String, asked: Prompt, with option: Prompt.Option) -> String? {
         guard let s = sessions[name], s.agentAlive() else { return "\(name) isn't running." }
         guard s.isBlocked else { return "\(name) isn't asking anything now." }
-        guard let key = Prompt.key(for: option, on: s.screenText(lines: 60)) else {
+        guard let key = Prompt.key(for: option, of: asked, on: s.screenText(lines: 60)) else {
             return "Its question has changed. Open the desk to answer."
         }
+        // The screen takes a moment to move on. A second click in that moment
+        // would type into whatever comes next, so it does nothing.
+        if let l = lastAnswer[name], l.asked == asked, Date().timeIntervalSince(l.at) < 3 { return nil }
+        lastAnswer[name] = (asked, Date())
         s.typeOnBehalf(key)
         return nil
     }
+
+    /// The question last answered from a card, per desk.
+    var lastAnswer: [String: (asked: Prompt, at: Date)] = [:]
 
     /// Memory per desk, sampled every five seconds from one `ps` call off the
     /// main thread. Cheap enough to leave on, and it answers "which desk is
@@ -4674,7 +4699,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // build than the one installed (AgentBuild).
         let bins = sessions.compactMapValues { $0.started ? PromptCheck.bin(for: $0.desk) : nil }
         // Held desks started by an earlier Coldfall: cut off from the home network (LocalNetwork).
-        let heldNames = sessions.filter { $0.value.started }.map(\.key)
+        let heldNames = sessions.filter { $0.value.started && $0.value.desk.host == nil }.map(\.key)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let stats = MacMemory.read()
             let procs = MacMemory.readProcesses()
@@ -4702,7 +4727,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 self.macBusy = false
                 self.leftovers = tracker
                 self.agentBehind = behind.filter { name, _ in self.sessions[name].map { $0.pids == roots[name] } ?? false }
-                self.cutOff = cut.filter { self.sessions[$0]?.started == true }
+                // Restarted since this reading: it says nothing about the new one.
+                self.cutOff = cut.filter { n in self.sessions[n].map { $0.started && $0.pids == roots[n] } ?? false }
                 self.applyMacMemory(stats: stats, owners: owners, started: started)
             }
         }
@@ -5056,11 +5082,15 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     /// Put the reader back in the pane beside the terminal.
     func dockReader(show: Bool) {
-        mount(reader, in: readerPane)
         reader.poppedOut = false
         readerWindow?.orderOut(nil)       // orderOut, not close: close would re-enter here
         ui.readerPoppedOut = false
-        setReaderPaneHidden(!show)
+        // Asked for, it takes the column back from Activity. Its window merely
+        // closed, Activity stays where it is.
+        if show { ui.activityShown = false }
+        ui.readerHidden = !show
+        ui.save()
+        applyRightPane()
     }
 
     /// Move the reader into its own window — for a second screen.
@@ -5069,11 +5099,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         mount(reader, in: readerWindowBox)
         reader.poppedOut = true
         ui.readerPoppedOut = true
-        // The pane collapses, but the user's hidden/shown preference is left
+        // The pane collapses (unless Activity is in it), but the user's hidden/shown preference is left
         // alone so docking back restores it.
-        placeReaderPane(shown: false)
         ui.save()
-        refreshToggles()
+        applyRightPane()
         readerWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -5115,27 +5144,34 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var activityLimitsAt = Date.distantPast
     var activityLimitsBusy = false
 
-    /// Activity or the reader on the right. Shown, it brings the column back
-    /// if it was hidden; off, the reader returns as it was.
+    /// Activity on the right, or off again: then the reader is as it was,
+    /// docked, hidden or in its own window.
     @objc func toggleActivity() {
         ui.activityShown.toggle()
         ui.save()
         applyRightPane()
-        if ui.activityShown, readerPane.isHidden { setReaderPaneHidden(false) }
     }
 
-    /// Put Activity or the reader in the right-hand column.
+    /// Whether the right-hand column has anything to show.
+    var rightPaneShown: Bool {
+        !ui.simple && (ui.activityShown || (!ui.readerHidden && !reader.poppedOut))
+    }
+
+    /// Put Activity or the reader in the right-hand column, or take the
+    /// column away. Everything that changes either goes through here.
     func applyRightPane() {
         if ui.activityShown {
             if !reader.poppedOut { reader.removeFromSuperview() }
-            mount(activity, in: readerPane)
+            if activity.superview !== readerPane { mount(activity, in: readerPane) }
             activity.restyle()
-            refreshActivity()
         } else {
             activity.removeFromSuperview()
-            if !reader.poppedOut { mount(reader, in: readerPane) }
+            if !reader.poppedOut, reader.superview !== readerPane { mount(reader, in: readerPane) }
         }
+        placeReaderPane(shown: rightPaneShown)
         strip.setActivity(ui.activityShown)
+        refreshToggles()
+        refreshActivity()
     }
 
     var activityShowing: Bool { ui.activityShown && activity.superview != nil && !readerPane.isHidden && !ui.simple }
@@ -5149,7 +5185,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             let since = sessions[it.desk]?.lastOutput?.timeIntervalSince1970
             if let p = it.prompt {
                 let what = ([p.question] + p.context.prefix(2)).filter { !$0.isEmpty }.joined(separator: "\n")
-                return ActivityModel.Need(desk: it.desk, what: what, options: ActivityModel.options(p), since: since)
+                return ActivityModel.Need(desk: it.desk, what: what, options: ActivityModel.options(p), since: since, prompt: p)
             }
             let first = it.tail.split(separator: "\n", omittingEmptySubsequences: true).last.map(String.init) ?? ""
             let what = [it.reason, first].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
@@ -5180,14 +5216,15 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     @objc func toggleReader() {
         if reader.poppedOut { dockReader(show: true); return }
-        setReaderPaneHidden(!readerPane.isHidden)
+        // With Activity in the column, the reader isn't showing: show it.
+        if ui.activityShown { ui.activityShown = false; setReaderPaneHidden(false); return }
+        setReaderPaneHidden(!ui.readerHidden)
     }
 
     func setReaderPaneHidden(_ h: Bool) {
-        placeReaderPane(shown: !h)
         ui.readerHidden = h
         ui.save()
-        refreshToggles()
+        applyRightPane()
     }
 
     /// The reader's width when it was last on screen, to put it back at.
@@ -5233,7 +5270,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     func refreshToggles() {
         strip.setShowing(rail: !rail.isHidden,
-                         reader: reader.poppedOut || !readerPane.isHidden,
+                         reader: reader.poppedOut || (!readerPane.isHidden && !ui.activityShown),
                          meter: !meter.isHidden)
     }
 
@@ -5242,13 +5279,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         rail.isHidden = ui.railHidden
         meter.isHidden = ui.meterHidden
         meterZero.isActive = ui.meterHidden
-        mount(reader, in: readerPane)
-        if ui.activityShown { applyRightPane() } else { strip.setActivity(false) }
-        if ui.readerPoppedOut, !ui.simple {
-            popOutReader()
-        } else {
-            placeReaderPane(shown: !ui.readerHidden && !ui.simple)
-        }
+        if ui.readerPoppedOut, !ui.simple { popOutReader() } else { applyRightPane() }
         applySimple()
         split.adjustSubviews()
         refreshToggles()
@@ -5282,8 +5313,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     /// Lay the window out for `ui.simple` as it now stands.
     func toggleSimpleApplied() {
-        if ui.simple { placeReaderPane(shown: false) }
-        else if !ui.readerPoppedOut { placeReaderPane(shown: !ui.readerHidden) }
+        applyRightPane()
         applySimple()
         split.adjustSubviews()
         refreshToggles()

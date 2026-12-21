@@ -8,6 +8,18 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- An answer button in Needs You or Activity presses only while the desk still shows the same question. "Yes" is the
+  same on every permission prompt, and a click just as one gave way to the next could have answered the wrong one.
+- Restart Desk waits until the old desk has really gone, and puts the desk back where it was (beside others, in its
+  own window, or off screen) without taking the keyboard.
+- A helper sent on with more work after reporting back shows as working again, one that has gone quiet isn't called
+  done, and the helpers window keeps up past 300 steps.
+- Activity and the reader no longer end up in the column together, or leave it empty, when the reader has its own window.
+- Asking Codex or Antigravity for its quota can't hang, or end Coldfall, when the program misbehaves.
+- Opus 5.6 is priced as itself ($4 and $20 per million tokens) instead of as Opus 5.
+
 ## [0.3.81] - 2026-12-21
 
 Activity, helper agents, Antigravity and Codex quota

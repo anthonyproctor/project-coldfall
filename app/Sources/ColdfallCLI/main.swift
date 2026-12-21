@@ -329,8 +329,8 @@ case "helpers":
     let hs = Helpers.Reader().read(folder: Helpers.folder(session: s.id, cwd: s.cwd), recent: 86_400 * 7)
     if hs.isEmpty { print("\(name) has no helpers this week.") }
     for h in hs {
-        if args.contains("--counts") { print("\(h.kind)  \(Helpers.state(h))  \(h.steps.count) steps") }
-        else { print("\(h.kind) · \(h.task) · \(Helpers.state(h)) · \(h.steps.count) steps\n    last: \(h.steps.last ?? "-")") }
+        if args.contains("--counts") { print("\(h.kind)  \(Helpers.state(h))  \(h.total) steps") }
+        else { print("\(h.kind) · \(h.task) · \(Helpers.state(h)) · \(h.total) steps\n    last: \(h.steps.last ?? "-")") }
     }
 
 case "chat":

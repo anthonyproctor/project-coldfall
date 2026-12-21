@@ -129,7 +129,11 @@ public enum QuotaProbe {
         p.standardInput = inp
         let lock = NSLock()
         var buf = Data(), found: Data?
-        let done = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0), exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
+        // A program that has already gone must cost an error here, not a
+        // SIGPIPE: that would end Coldfall itself.
+        _ = fcntl(inp.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         out.fileHandleForReading.readabilityHandler = { h in
             let chunk = h.availableData
             lock.lock(); defer { lock.unlock() }
@@ -143,17 +147,38 @@ public enum QuotaProbe {
             }
         }
         do { try p.run() } catch { out.fileHandleForReading.readabilityHandler = nil; return nil }
-        if let input { inp.fileHandleForWriting.write(Data(input.utf8)) }
+        if let input { try? inp.fileHandleForWriting.write(contentsOf: Data(input.utf8)) }
         // An app-server waits for more; a one-shot command needs no input.
         if until == nil { try? inp.fileHandleForWriting.close() }
-        let timedOut = done.wait(timeout: .now() + timeout) == .timedOut
+        // Finished when its output ends, or when a one-shot command exits:
+        // something it started can keep the output open long after that.
+        let deadline = Date().addingTimeInterval(timeout)
+        var ended = false, gone = false
+        while !ended, Date() < deadline {
+            ended = done.wait(timeout: .now() + 0.1) == .success
+            if !ended, until == nil, exited.wait(timeout: .now()) == .success {
+                gone = true
+                _ = done.wait(timeout: .now() + 0.3)     // what it wrote last
+                ended = true
+            }
+        }
         out.fileHandleForReading.readabilityHandler = nil
-        if p.isRunning { p.terminate() }
         try? inp.fileHandleForWriting.close()
-        p.waitUntilExit()
+        // A one-shot command that closed its output is about to exit by itself.
+        if !gone, until == nil, ended { gone = exited.wait(timeout: .now() + 2) == .success }
+        // Asked to stop, then made to: one that ignores the asking would
+        // otherwise hold this thread, and every later reading, for good.
+        if !gone {
+            p.terminate()
+            if exited.wait(timeout: .now() + 2) != .success {
+                kill(p.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + 2)
+            }
+        }
         lock.lock(); defer { lock.unlock() }
         if until != nil { return found }
-        return timedOut || p.terminationStatus != 0 ? nil : buf
+        guard ended, gone, !p.isRunning else { return nil }
+        return p.terminationStatus == 0 ? buf : nil
     }
 }
 

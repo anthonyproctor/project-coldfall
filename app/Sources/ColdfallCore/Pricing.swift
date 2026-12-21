@@ -31,7 +31,7 @@ public enum Pricing {
         }
     }
 
-    public static let checked = "2026-12-20"
+    public static let checked = "2026-12-21"
     public static let source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
     static let models: [String: Model] = [
@@ -39,6 +39,7 @@ public enum Pricing {
         "claude-fable-5-1":  Model(10, 50, cacheRead: 0.025),
         "claude-mythos-5-1": Model(10, 50, cacheRead: 0.025),
         "claude-fable-5":    Model(10, 50),
+        "claude-opus-5-6":   Model(4, 20, cacheRead: 0.05),
         "claude-opus-5-5":   Model(4, 20, cacheRead: 0.05),
         "claude-opus-5":     Model(5, 25),
         "claude-opus-4-8":   Model(5, 25),

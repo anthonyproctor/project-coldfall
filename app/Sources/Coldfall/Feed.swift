@@ -50,7 +50,7 @@ final class FeedPanel: NSObject {
     /// The waiting desks, most urgent first. Asked for on a timer while open.
     var items: (() -> [Item])?
     /// Press this option in this desk. Returns a line to show if it couldn't.
-    var onAnswer: ((String, Prompt.Option) -> String?)?
+    var onAnswer: ((String, Prompt, Prompt.Option) -> String?)?
     var onGo: ((String) -> Void)?
     /// Take a desk's notice down.
     var onDismiss: ((String) -> Void)?
@@ -180,7 +180,8 @@ final class FeedPanel: NSObject {
             // Weak: the card holds this closure, so a strong card here kept
             // every card ever drawn alive.
             card.onAnswer = { [weak self, weak card] opt in
-                if let note = self?.onAnswer?(it.desk, opt) { card?.say(note) }
+                guard let asked = it.prompt else { return }
+                if let note = self?.onAnswer?(it.desk, asked, opt) { card?.say(note) }
                 // The desk moves on at once; the list catches up on the next tick.
             }
             card.onGo = { [weak self] in self?.close(); self?.onGo?(it.desk) }

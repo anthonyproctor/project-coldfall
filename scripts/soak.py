@@ -74,10 +74,25 @@ with open(os.path.join(cfg, "desks.toml"), "w") as f:
     for n in names:
         f.write(f'[desk.{n}]\nruntime = "claude"\ncommand = "python3 {agent}"\ncwd = "{home}"\nkeep_running = false\n\n')
 
+# Activity in the right-hand column: it follows every desk and helper, so it
+# is the heaviest way to leave the window.
+with open(os.path.join(cfg, "ui.json"), "w") as f:
+    json.dump({"activityShown": True}, f)
+
 # A conversation that grows like a busy desk's.
 proj = os.path.join(home, ".claude", "projects", "-srv-demo")
 os.makedirs(proj)
-convo = os.path.join(proj, f"{uuid.uuid4()}.jsonl")
+session = str(uuid.uuid4())
+convo = os.path.join(proj, f"{session}.jsonl")
+# Its helper agent, at work the whole time (see Helpers in the core).
+helpers = os.path.join(proj, session, "subagents")
+os.makedirs(helpers)
+helper = os.path.join(helpers, "agent-a1.jsonl")
+with open(os.path.join(helpers, "agent-a1.meta.json"), "w") as f:
+    json.dump({"agentType": "general-purpose", "description": "Keep busy"}, f)
+os.makedirs(os.path.join(home, ".claude", "sessions"))
+with open(os.path.join(home, ".claude", "sessions", f"{os.getpid()}.json"), "w") as f:
+    json.dump({"pid": os.getpid(), "sessionId": session, "cwd": "/srv/demo", "name": "d00", "updatedAt": 1}, f)
 def stamp():
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
 def reply(i):
@@ -101,6 +116,8 @@ def grow():
     while not stop.is_set():
         with open(convo, "a") as f:
             f.write(reply(j) + result(j, 40_000))
+        with open(helper, "a") as f:
+            f.write(reply(j))
         j += 1
         stop.wait(1)
 
