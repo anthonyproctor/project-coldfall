@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.84] - 2026-12-24
+
+A quiet wrap up note on desks whose conversation keeps filling up
+
 ### Added
 
 - "wrap up?" beside a resting desk whose conversation has filled up and been summarised five or more times in a week.
@@ -1857,7 +1861,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.83...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.84...HEAD
+[0.3.84]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.83...v0.3.84
 [0.3.83]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.82...v0.3.83
 [0.3.82]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.81...v0.3.82
 [0.3.81]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.80...v0.3.81
