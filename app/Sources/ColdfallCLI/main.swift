@@ -321,6 +321,15 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "summaries":
+    // How often each running Claude desk's conversation was summarised this
+    // week, what the "wrap up?" note goes by (see WrapNote).
+    let reader = WrapNote.Reader()
+    for (name, s) in Helpers.sessions().sorted(by: { $0.key < $1.key }) {
+        let n = reader.count(Helpers.transcript(session: s.id, cwd: s.cwd))
+        print("\(name)  \(n)\(n >= WrapNote.enough ? "  \(WrapNote.note)" : "")")
+    }
+
 case "helpers":
     // A desk's helper agents as its pane shows them (see Helpers): kind, task,
     // state, steps. `--counts` leaves out the tasks and steps.

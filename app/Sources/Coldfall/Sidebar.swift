@@ -14,6 +14,7 @@ final class SidebarView: NSView {
     var onRenameDesk: ((Int) -> Void)?
     var onStopDesk: ((Int) -> Void)?
     var onRestartDesk: ((Int) -> Void)?
+    var onWrapUpDesk: ((Int) -> Void)?
     var onPeekDesk: ((Int) -> Void)?
     var onMarkUnreadDesk: ((Int) -> Void)?
     var onColorDesk: ((Int, String?) -> Void)?
@@ -539,6 +540,7 @@ final class SidebarView: NSView {
                 r.onRename = { [weak self] in self?.onRenameDesk?(i) }
                 r.onStop = { [weak self] in self?.onStopDesk?(i) }
                 r.onRestart = { [weak self] in self?.onRestartDesk?(i) }
+                r.onWrapUp = { [weak self] in self?.onWrapUpDesk?(i) }
                 r.onPeek = { [weak self] in self?.onPeekDesk?(i) }
                 r.onMarkUnread = { [weak self] in self?.onMarkUnreadDesk?(i) }
                 if !d.hidden {

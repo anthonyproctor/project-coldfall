@@ -3196,6 +3196,52 @@ do {
     check("activity: time passing alone redraws nothing", drawn("a", 1, now: 5) == drawn("a", 4, now: 9))
     check("activity: a desk on something else does", drawn("a", 1, now: 5) != drawn("b", 1, now: 5))
 
+    // "wrap up?" (WrapNote).
+    let cutFree = DeskMenu.items(runtime: "claude", running: true, hidden: false, canReveal: false, canMakeDefault: false,
+                                 hasInventory: false, hasMcp: false, pinned: false).map(\.action)
+    let wday = 86_400.0, wnow = 1_800_000_000.0
+    func wd(_ n: Int, _ at: Double?) -> [Bool] { let d = WrapNote.decide(count: n, notedAt: at, now: wnow); return [d.show, d.starts] }
+    eq("wrap: four summaries in a week is ordinary", wd(4, nil), [false, false])
+    eq("wrap: five puts the note up", wd(5, nil), [true, true])
+    eq("wrap: it stays a couple of days", wd(9, wnow - wday), [true, false])
+    eq("wrap: then keeps quiet for the rest of the week", wd(9, wnow - 3 * wday), [false, false])
+    eq("wrap: and may come back a week after it first showed", wd(9, wnow - 8 * wday), [true, true])
+    eq("wrap: a fresh conversation has none", wd(0, wnow - wday), [false, false])
+    let wf = NSTemporaryDirectory() + "cf-wrap-\(getpid()).jsonl"
+    let wiso = ISO8601DateFormatter()
+    func wrec(_ ago: Double) -> String { #"{"type":"system","subtype":"compact_boundary","timestamp":""# + wiso.string(from: Date(timeIntervalSince1970: wnow - ago)) + #""}"# + "\n" }
+    func wtalk(_ ago: Double, _ text: String) -> String {
+        let d = try! JSONSerialization.data(withJSONObject: ["type": "user", "timestamp": wiso.string(from: Date(timeIntervalSince1970: wnow - ago)), "message": ["content": text]], options: .sortedKeys)
+        return String(decoding: d, as: UTF8.self) + "\n"
+    }
+    let pad = String(repeating: "x", count: 3000)
+    var wtext = ""
+    for d in stride(from: 40.0, to: 0, by: -1) { wtext += wtalk(d * wday + 60, pad) + wrec(d * wday) }
+    wtext += wtalk(100, #"quoted: {"subtype":"compact_boundary","timestamp":"x"}"#)
+    try? wtext.write(toFile: wf, atomically: true, encoding: .utf8)
+    for b in [1024, 4096, 8 << 20] {
+        eq("wrap: this week's summaries, not older ones or quoted ones (read \(b) at a time)", WrapNote.Reader(block: b).count(wf, now: wnow), 7)
+    }
+    let wr = WrapNote.Reader(block: 4096)
+    _ = wr.count(wf, now: wnow)
+    let half = wrec(5)
+    func wadd(_ t: String) { if let fh = FileHandle(forWritingAtPath: wf) { fh.seekToEndOfFile(); fh.write(Data(t.utf8)); try? fh.close() } }
+    wadd(String(half.prefix(30)))
+    eq("wrap: a record still being written waits", wr.count(wf, now: wnow), 7)
+    wadd(String(half.dropFirst(30)))
+    eq("wrap: and counts once when it's whole", [wr.count(wf, now: wnow), wr.count(wf, now: wnow)], [8, 8])
+    eq("wrap: they age out", wr.count(wf, now: wnow + 3.5 * wday), 4)
+    try? wrec(5).write(toFile: wf, atomically: true, encoding: .utf8)
+    eq("wrap: a file that was replaced is read afresh", wr.count(wf, now: wnow), 1)
+    try? FileManager.default.removeItem(atPath: wf)
+    eq("wrap: no file, none", wr.count(wf, now: wnow), 0)
+    let wm = DeskMenu.items(runtime: "claude", running: true, hidden: false, canReveal: false, canMakeDefault: false,
+                            hasInventory: false, hasMcp: false, pinned: false, cutOff: true, wrapUp: true).map(\.action)
+    check("wrap: the menu offers it, above Stop", wm.firstIndex(of: .wrapUp).map { wm[$0 + 1] == .stop && wm[$0 - 1] == .restart } == true)
+    check("wrap: and only with the note", !cutFree.contains(.wrapUp))
+    eq("wrap: remembered in ui.json, and absent from an old one",
+       (try? JSONDecoder().decode(UIState.self, from: Data("{}".utf8)))?.wrapNoted, [:])
+
     // A held desk cut off from the home network (LocalNetwork).
     let me = LocalNetwork.responsible(for: getpid())
     check("local network: this process has someone responsible for it", me != nil)

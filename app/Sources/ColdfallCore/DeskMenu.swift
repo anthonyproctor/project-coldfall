@@ -23,7 +23,7 @@ public enum DeskMenu {
     }
 
     public enum Action: String, Equatable {
-        case peek, beside, window, sourcePost, sourceSend, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, restart, stop, pin, unpin, hide, unhide, remove, separator
+        case peek, beside, window, sourcePost, sourceSend, markUnread, color, reveal, makeDefault, rename, inventory, mcp, askResume, reviewMessages, restart, wrapUp, stop, pin, unpin, hide, unhide, remove, separator
     }
 
     public struct Entry: Equatable {
@@ -55,7 +55,7 @@ public enum DeskMenu {
                              reviewMessages: Bool? = nil, pinned: Bool? = nil, news: Int = 0, canPeek: Bool = false,
                              canMarkUnread: Bool = false, canBeside: Bool = false,
                              inWindow: Bool? = nil, canPostTask: Bool = false, sourcingTask: Bool = false,
-                             cutOff: Bool = false) -> [Entry] {
+                             cutOff: Bool = false, wrapUp: Bool = false) -> [Entry] {
         var out: [Entry] = []
         // A desk in a window of its own, for another screen. nil: not offered.
         if let w = inWindow, !hidden {
@@ -146,6 +146,10 @@ public enum DeskMenu {
             if cutOff {
                 out.append(Entry(.restart, "Restart Desk…", subtitle: LocalNetwork.menuSubtitle,
                                  symbol: "arrow.clockwise.circle", tone: .caution))
+            }
+            // Its conversation keeps being summarised (WrapNote).
+            if wrapUp {
+                out.append(Entry(.wrapUp, WrapNote.menuTitle, subtitle: WrapNote.menuSubtitle, symbol: "sparkles"))
             }
             out.append(Entry(.stop, "Stop Desk…",
                              subtitle: "Ends its processes and frees their memory. Click the desk to start it again.",

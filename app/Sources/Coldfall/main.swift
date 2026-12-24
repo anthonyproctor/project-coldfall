@@ -566,6 +566,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         sidebar.onUnhideDesk = { [weak self] i in self?.unhideDesk(i) }
         sidebar.onStopDesk = { [weak self] i in self?.stopDesk(i) }
         sidebar.onRestartDesk = { [weak self] i in self?.restartDesk(i) }
+        sidebar.onWrapUpDesk = { [weak self] i in self?.wrapUpDesk(i) }
         sidebar.onPeekDesk = { [weak self] i in self?.peekDesk(i) }
         sidebar.onMarkUnreadDesk = { [weak self] i in
             guard let self, self.desks.indices.contains(i) else { return }
@@ -728,6 +729,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 st.activity = .quiet; st.running = true; st.lastOutput = now.addingTimeInterval(-1800)
                 st.cutOff = true
                 sample[CommandLine.arguments[k + 1]] = st
+            }
+            // `--wrap-demo a,b`: those desks with the "wrap up?" note (WrapNote).
+            if let k = CommandLine.arguments.firstIndex(of: "--wrap-demo"), k + 1 < CommandLine.arguments.count {
+                for n in CommandLine.arguments[k + 1].split(separator: ",").map(String.init) {
+                    var st = sample[n] ?? DeskStatus()
+                    st.activity = .quiet; st.running = true; st.lastOutput = now.addingTimeInterval(-1800); st.wrapUp = 9
+                    sample[n] = st
+                }
             }
             // `--asleep <desk>`: that desk put to sleep (the moon on its row).
             if let k = CommandLine.arguments.firstIndex(of: "--asleep"), k + 1 < CommandLine.arguments.count {
@@ -2348,6 +2357,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 a.addButton(withTitle: "Keep It Running")
                 guard a.runModal() == .alertFirstButtonReturn else { return }
                 self.ui.wrappedUp[d.name] = Date().timeIntervalSince1970
+                self.wrapNotes[d.name] = nil
                 self.ui.save()
                 self.endDesk(d)
             } else if ticks >= 600 {
@@ -3695,7 +3705,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                        detail: s.started ? s.detailLine : nil,
                                        update: s.started ? self.agentBehind[name]?.note : nil,
                                        updateTip: s.started ? self.agentBehind[name]?.tip(agent: AgentOffer.shortName(s.desk.runtime)) : nil,
-                                       cutOff: s.started && self.cutOff.contains(name))
+                                       cutOff: s.started && self.cutOff.contains(name),
+                                       wrapUp: s.started ? self.wrapNotes[name] ?? 0 : 0)
                 if a == .ready || a == .blocked { waiting += 1 }
             }
             // Asleep: no session, but the row should say why it isn't running.
@@ -3712,7 +3723,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 st.unreachable = self.hostAnswers[h] == false
                 map[d.name] = st
             } }
-            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota() }
+            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota(); self.readWrapNotes() }
             if self.sidebar.tick % 6 == 0, !CommandLine.arguments.contains("--snapshot") { self.readHelpers() }
             if self.sidebar.tick % 3 == 0 { self.refreshActivity() }
             self.sidebar.tick &+= 1
@@ -4433,6 +4444,77 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
         }
+    }
+
+    // MARK: - "wrap up?" (WrapNote)
+
+    /// Desks with the note up, and how often each was summarised this week.
+    var wrapNotes: [String: Int] = [:]
+    let wrapReader = WrapNote.Reader()
+    var wrapBusy = false
+    /// First looked at a minute in, clear of everything a launch does.
+    var wrapLast = Date().addingTimeInterval(-540)
+
+    /// Every ten minutes, in the background, never twice at once: how often
+    /// each running Claude desk's conversation was summarised this week.
+    /// Follows the same switches as the question on reopening a desk.
+    func readWrapNotes() {
+        guard !CommandLine.arguments.contains("--snapshot"), !wrapBusy, Date().timeIntervalSince(wrapLast) >= 600 else { return }
+        wrapLast = Date()
+        guard ui.offerFreshStart else { wrapNotes = [:]; return }
+        let asked = desks.filter { d in
+            !d.hidden && d.runtime == "claude" && d.host == nil && !d.alwaysResume && d.freshCommand() != nil
+                && d.claudeAccount() == nil && sessions[d.name]?.started == true
+        }.map { (name: $0.name, title: Reopen.title(of: $0)) }
+        guard !asked.isEmpty else { wrapNotes = [:]; return }
+        wrapBusy = true
+        let reader = wrapReader
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let live = Helpers.sessions()
+            var counts: [String: Int] = [:], paths: Set<String> = []
+            for d in asked {
+                guard let s = live[d.title] else { continue }
+                let p = Helpers.transcript(session: s.id, cwd: s.cwd)
+                paths.insert(p)
+                counts[d.name] = reader.count(p)
+            }
+            reader.keep(paths)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.wrapBusy = false
+                self.applyWrapNotes(counts)
+            }
+        }
+    }
+
+    func applyWrapNotes(_ counts: [String: Int], now: Double = Date().timeIntervalSince1970) {
+        var next: [String: Int] = [:]
+        for (name, n) in counts {
+            let d = WrapNote.decide(count: n, notedAt: ui.wrapNoted[name], now: now)
+            // Its two days begin when there is someone to see it.
+            if d.starts {
+                guard NSApp.isActive, lastActivity[name] != .working, lastActivity[name] != .blocked else { continue }
+                ui.wrapNoted[name] = now
+                ui.save()
+            }
+            if d.show { next[name] = n }
+        }
+        wrapNotes = next
+    }
+
+    /// The menu's Wrap Up for a Fresh Start: the same as Stop Desk's Wrap Up
+    /// & Stop, asked about first since it types into the desk.
+    func wrapUpDesk(_ i: Int) {
+        guard desks.indices.contains(i), let s = sessions[desks[i].name], s.started else { return }
+        let d = desks[i]
+        let q = WrapNote.question(desk: d.name, count: wrapNotes[d.name] ?? 0)
+        let a = NSAlert()
+        a.messageText = q.title
+        a.informativeText = q.body
+        a.addButton(withTitle: "Wrap Up")
+        a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn, sessions[d.name] === s else { return }
+        wrapUp(d, s)
     }
 
     // MARK: - helper agents (Helpers)

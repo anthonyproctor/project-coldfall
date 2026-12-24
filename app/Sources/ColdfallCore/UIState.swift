@@ -31,6 +31,8 @@ public struct UIState: Codable {
     /// Desks that were wrapped up when last stopped: name -> when. Cleared
     /// when the desk starts again, whichever way it starts.
     public var wrappedUp: [String: Double] = [:]
+    /// When each desk's "wrap up?" note was last put up (see WrapNote).
+    public var wrapNoted: [String: Double] = [:]
     /// Each agent's version when Coldfall last looked, to notice updates.
     public var agentVersions: [String: String] = [:]
     /// Updates not yet dismissed: runtime -> [from, to].
@@ -136,6 +138,7 @@ public struct UIState: Codable {
         terminal = try c.decodeIfPresent(String.self, forKey: .terminal) ?? "classic"
         dismissedOffers = try c.decodeIfPresent([String].self, forKey: .dismissedOffers) ?? []
         offerFreshStart = try c.decodeIfPresent(Bool.self, forKey: .offerFreshStart) ?? true
+        wrapNoted = try c.decodeIfPresent([String: Double].self, forKey: .wrapNoted) ?? [:]
         wrappedUp = try c.decodeIfPresent([String: Double].self, forKey: .wrappedUp) ?? [:]
         agentVersions = try c.decodeIfPresent([String: String].self, forKey: .agentVersions) ?? [:]
         agentUpdates = try c.decodeIfPresent([String: [String]].self, forKey: .agentUpdates) ?? [:]

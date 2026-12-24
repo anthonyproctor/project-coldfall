@@ -36,6 +36,9 @@ struct DeskStatus: Equatable {
     /// Started by a Coldfall that has quit, so macOS cut it off from the
     /// home network until it restarts (LocalNetwork).
     var cutOff = false
+    /// How often its conversation was summarised this week, while the
+    /// "wrap up?" note is up (WrapNote); 0 for no note.
+    var wrapUp = 0
     /// The machine it runs on, when not this Mac ("mini PC"), and whether
     /// that machine answered the last time it was asked.
     var host: String?
@@ -46,7 +49,7 @@ struct DeskStatus: Equatable {
     /// differed on every 0.35s tick and was restyled each time.
     static func == (a: DeskStatus, b: DeskStatus) -> Bool {
         a.activity == b.activity && a.running == b.running && a.memory == b.memory && a.news == b.news
-            && a.detail == b.detail && a.asleep == b.asleep && a.update == b.update && a.cutOff == b.cutOff
+            && a.detail == b.detail && a.asleep == b.asleep && a.update == b.update && a.cutOff == b.cutOff && a.wrapUp == b.wrapUp
             && a.host == b.host && a.unreachable == b.unreachable
             && a.lastOutput.map(DeskRow.ago) == b.lastOutput.map(DeskRow.ago)
     }
@@ -61,6 +64,7 @@ final class DeskRow: NSView {
     var onRename: (() -> Void)?
     var onStop: (() -> Void)?
     var onRestart: (() -> Void)?
+    var onWrapUp: (() -> Void)?
     var onMcp: (() -> Void)?
     var onInventory: (() -> Void)?
     var onHide: (() -> Void)?
@@ -249,7 +253,10 @@ final class DeskRow: NSView {
         let rests = Mark(status) == .done || Mark(status) == .idle
         // Cut off from the home network is said unless it waits on you.
         let cut = status.cutOff && Mark(status) != .needsYou && !showsPin
-        info.stringValue = showsPin || cut ? "" : ((rests ? status.update : nil) ?? status.detail ?? groupHint ?? "")
+        // "wrap up?" only while it rests, and beside the Wi-Fi mark: a desk
+        // that outlives updates tends to have both.
+        let wrap = rests && status.wrapUp > 0 && !showsPin ? WrapNote.note : nil
+        info.stringValue = showsPin || cut ? "" : ((rests ? status.update : nil) ?? wrap ?? status.detail ?? groupHint ?? "")
         info.textColor = Mark(status) == .needsYou ? MarkView.pillInk : ui.dimText
         // Too little room beside the name for words: a crossed-out Wi-Fi in
         // amber, and the tooltip says the rest.
@@ -257,12 +264,21 @@ final class DeskRow: NSView {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [.systemOrange]))) {
             let a = NSTextAttachment(); a.image = img
-            info.attributedStringValue = NSAttributedString(attachment: a)
+            let t = NSMutableAttributedString(attachment: a)
+            if let wrap {
+                t.append(NSAttributedString(string: " " + wrap, attributes: [
+                    .font: info.font ?? .systemFont(ofSize: 11.5), .foregroundColor: ui.dimText]))
+            }
+            // One line: attributed text wraps unless it says otherwise.
+            let one = NSMutableParagraphStyle(); one.lineBreakMode = .byTruncatingTail
+            t.addAttribute(.paragraphStyle, value: one, range: NSRange(location: 0, length: t.length))
+            info.attributedStringValue = t
         }
         mark.compact = cut || !info.stringValue.isEmpty
         time.stringValue = status.lastOutput.map(Self.ago) ?? ""
         time.font = .systemFont(ofSize: 11)
-        mem.stringValue = status.running ? (status.memory ?? "") : ""
+        // The note takes the memory's room while it is up; the tooltip has both.
+        mem.stringValue = status.running && wrap == nil ? (status.memory ?? "") : ""
         mem.textColor = ui.dimText.withAlphaComponent(0.8)
         // Another machine: its name as a small tag where the memory goes
         // (Coldfall can't read a remote desk's memory), amber when it didn't answer.
@@ -310,6 +326,7 @@ final class DeskRow: NSView {
         var tips: [String] = [deskName + ": " + detail + (showsPin ? " · pinned" : "")]
         if let b = DeskBudget.label(budget) { tips.append("\(deskName): \(b)") }
         if status.cutOff { tips.append(LocalNetwork.tip) }
+        if status.wrapUp > 0 { tips.append(WrapNote.tip(desk: deskName, count: status.wrapUp)) }
         if let u = status.updateTip { tips.append(u) }
         if let h = status.host {
             tips.append(status.unreachable
@@ -385,7 +402,8 @@ final class DeskRow: NSView {
                                      canBeside: onBeside != nil && !selected && !inWindow,
                                      inWindow: onWindow != nil ? inWindow : nil,
                                      canPostTask: onPostTask != nil, sourcingTask: onSendTask != nil,
-                                     cutOff: status.cutOff && onRestart != nil)
+                                     cutOff: status.cutOff && onRestart != nil,
+                                     wrapUp: status.wrapUp > 0 && onWrapUp != nil)
         for e in entries {
             guard e.action != .separator else { m.addItem(NSMenuItem.separator()); continue }
             if e.action == .color {
@@ -427,6 +445,7 @@ final class DeskRow: NSView {
             case .mcp:         sel = #selector(mcp)
             case .stop:        sel = #selector(stop)
             case .restart:     sel = #selector(restart)
+            case .wrapUp:      sel = #selector(wrapUp)
             case .pin:         sel = #selector(pin)
             case .unpin:       sel = #selector(unpin)
             case .hide:        sel = #selector(hide)
@@ -473,6 +492,7 @@ final class DeskRow: NSView {
     @objc private func rename() { onRename?() }
     @objc private func stop() { onStop?() }
     @objc private func restart() { onRestart?() }
+    @objc private func wrapUp() { onWrapUp?() }
     @objc private func mcp() { onMcp?() }
     @objc private func inventory() { onInventory?() }
     @objc private func hide() { onHide?() }

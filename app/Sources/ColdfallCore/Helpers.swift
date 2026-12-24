@@ -84,6 +84,11 @@ public enum Helpers {
             .appendingPathComponent("subagents")
     }
 
+    /// That conversation's own file.
+    public static func transcript(session id: String, cwd: String, projects: String = Resume.claudeProjectsRoot) -> String {
+        (Resume.claudeProjectDir(for: cwd, root: projects) as NSString).appendingPathComponent(id + ".jsonl")
+    }
+
     // MARK: reading helpers
 
     /// What one line of a helper's file adds.

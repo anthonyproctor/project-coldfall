@@ -8,6 +8,14 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- "wrap up?" beside a resting desk whose conversation has filled up and been summarised five or more times in a week.
+  Desks that keep running through quits and updates are never reopened, so they were never offered a clean start.
+  Right-click and choose Wrap Up for a Fresh Start: the desk saves its notes, you stop it, and opening it again offers
+  a clean conversation. The note stays two days and comes back at most once a week. It follows the same switches as
+  the question on reopening (Settings, Desks, and each desk's own). `coldfall-cli summaries` prints the counts.
+
 ## [0.3.83] - 2026-12-21
 
 Update asks about unsaved edits instead of dropping them

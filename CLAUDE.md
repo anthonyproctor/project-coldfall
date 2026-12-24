@@ -103,6 +103,10 @@ Activity (`ActivityView`; its values are `ActivityModel` in the core) shows in t
 desks working, helpers on any Claude desk, quota. `--activity` snapshots the window with it; `--activity-demo`
 renders it with made-up desks to shot-activity.png.
 
+`coldfall-cli summaries` prints how often each running Claude desk's conversation was summarised this week, which
+puts "wrap up?" on its row from five up (see `WrapNote` in the core: a file's first read starts a week back, later ones
+read what it gained). `--wrap-demo api,docs` snapshots the note. Never try Wrap Up on a real desk: it types into it.
+
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.
 
