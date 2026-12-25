@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.86] - 2026-12-24
+
+Security fixes, less kept in memory, and a check of your Claude setup
+
 A review of the whole app for security, leaks and wrong results.
 
 ### Security
@@ -1900,7 +1904,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.85...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.86...HEAD
+[0.3.86]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.85...v0.3.86
 [0.3.85]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.84...v0.3.85
 [0.3.84]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.83...v0.3.84
 [0.3.83]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.82...v0.3.83
