@@ -30,6 +30,8 @@ final class FeedPanel: NSObject {
         struct Fix: Equatable { let title: String; let action: MemoryWindow.Action }
         /// A message from another desk waiting for review (RelayReview): its id.
         var relay: String? = nil
+        /// What the Claude setup check found (SetupCheck).
+        var setup: [SetupCheck.Finding]? = nil
         /// A Claude sourcing task or proposal (Sourcing): its key and buttons.
         var sourcing: SourcingCard? = nil
         struct SourcingCard: Equatable {
@@ -56,6 +58,8 @@ final class FeedPanel: NSObject {
     var onDismiss: ((String) -> Void)?
     /// Hide a pull request's card until its state changes.
     var onDismissPR: ((PRWatch.Alert) -> Void)?
+    /// Dismiss what the setup check found: the findings on the card.
+    var onDismissSetup: (([SetupCheck.Finding]) -> Void)?
     /// A button on the memory card.
     var onMemory: ((MemoryWindow.Action) -> Void)?
     /// A held message's buttons: its id and the choice. Returns a line to
@@ -186,7 +190,7 @@ final class FeedPanel: NSObject {
             }
             card.onGo = { [weak self] in self?.close(); self?.onGo?(it.desk) }
             card.onDismiss = { [weak self] in
-                if let a = it.pr { self?.onDismissPR?(a) } else { self?.onDismiss?(it.desk) }
+                if let a = it.pr { self?.onDismissPR?(a) } else if let f = it.setup { self?.onDismissSetup?(f) } else { self?.onDismiss?(it.desk) }
                 self?.refresh(force: true)
             }
             card.onMemory = { [weak self] a in self?.onMemory?(a); self?.refresh(force: true) }
@@ -360,6 +364,7 @@ private final class FeedCard: NSView {
     private let note = NSTextField(labelWithString: "")
     private var options: [Prompt.Option] = []
     private var pr: PRWatch.Alert?
+    private var setup: [SetupCheck.Finding] = []
 
     init(_ it: FeedPanel.Item) {
         super.init(frame: .zero)
@@ -386,9 +391,9 @@ private final class FeedCard: NSView {
         go.font = .systemFont(ofSize: 11.5)
         go.contentTintColor = ui.dimText
         // A task or proposal is about a repository, not a desk here.
-        go.isHidden = it.sourcing != nil
+        go.isHidden = it.sourcing != nil || it.setup != nil
         var tail: [NSView] = [go]
-        if it.notice || it.pr != nil || it.memory != nil, it.relay == nil {
+        if it.notice || it.pr != nil || it.memory != nil || it.setup != nil, it.relay == nil {
             let dismiss = NSButton(title: "Dismiss", target: self, action: #selector(dismissIt))
             dismiss.bezelStyle = .inline
             dismiss.isBordered = false
@@ -406,11 +411,25 @@ private final class FeedCard: NSView {
         let about = it.prompt.map { $0.context.joined(separator: "\n") } ?? it.tail
         let body = NSTextField(wrappingLabelWithString: about)
         // A notice is the agent's sentence to you, not a screen: ordinary type.
-        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil || it.sourcing != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil || it.sourcing != nil || it.setup != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = ui.text.withAlphaComponent(0.85)
         body.maximumNumberOfLines = it.prompt == nil ? 10 : Prompt.maxContext
         body.isSelectable = true
         body.isHidden = about.isEmpty
+        if let f = it.setup {
+            // Each finding's name in bold over why it matters.
+            let t = NSMutableAttributedString()
+            let gap = NSMutableParagraphStyle(); gap.paragraphSpacing = 3
+            for (n, x) in f.enumerated() {
+                t.append(NSAttributedString(string: (n == 0 ? "" : "\n\n") + x.title + "\n",
+                                            attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: ui.text, .paragraphStyle: gap]))
+                t.append(NSAttributedString(string: x.why, attributes: [.font: NSFont.systemFont(ofSize: 12.5),
+                                                                        .foregroundColor: ui.text.withAlphaComponent(0.8), .paragraphStyle: gap]))
+            }
+            body.maximumNumberOfLines = 0
+            body.allowsEditingTextAttributes = true      // else a click to select drops the bold
+            body.attributedStringValue = t
+        }
 
         let col = NSStackView(views: [head, body])
         col.orientation = .vertical
@@ -467,6 +486,12 @@ private final class FeedCard: NSView {
                 row.spacing = 8
                 col.addArrangedSubview(row)
             }
+        } else if let f = it.setup {
+            setup = f
+            let copy = NSButton(title: "Copy for a Desk", target: self, action: #selector(copySetup))
+            copy.bezelStyle = .rounded
+            copy.toolTip = "Copies these with what would settle each one. Paste it into a desk: it asks before changing anything."
+            col.addArrangedSubview(copy)
         } else if let a = it.pr {
             pr = a
             var buttons: [NSButton] = []
@@ -524,5 +549,10 @@ private final class FeedCard: NSView {
     @objc private func relayEdit() { onRelay?(.edit) }
     @objc private func relayDrop() { onRelay?(.drop) }
     @objc private func sendFix() { if let m = pr?.pr.fixChecksMessage { onSend?(m) } }
+    @objc private func copySetup() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(SetupCheck.forDesk(setup), forType: .string)
+        say("Copied. Paste it into the desk that looks after your setup.")
+    }
     @objc private func openPR() { if let u = pr.flatMap({ URL(string: $0.pr.url) }), u.scheme == "https" { NSWorkspace.shared.open(u) } }
 }

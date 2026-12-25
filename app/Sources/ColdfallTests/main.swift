@@ -3242,6 +3242,98 @@ do {
     eq("wrap: remembered in ui.json, and absent from an old one",
        (try? JSONDecoder().decode(UIState.self, from: Data("{}".utf8)))?.wrapNoted, [:])
 
+    // The Claude setup check (SetupCheck).
+    do {
+        typealias SC = SetupCheck
+        let old: [String: Any] = ["modelSettings": ["claude-opus-5-5": ["autoCompactWindow": 1_000_000], "claude-opus-4-8": ["autoCompactWindow": 500_000],
+                                                    "claude-fable-5-1": ["effortLevel": "high"]]]
+        func carry(_ m: Set<String>, _ u: [String: Any], _ o: [[String: Any]] = []) -> [String] { SC.carried(inUse: m, user: u, others: o).map(\.id) }
+        eq("setup: a limit saved for the last model, missing on the new one", carry(["claude-opus-5-6"], old), ["carry:claude-opus-5-6:autoCompactWindow"])
+        check("setup: names the newest older model and its value", SC.carried(inUse: ["claude-opus-5-6"], user: old, others: []).first?.why.hasPrefix("You saved 1M for Opus 5.5.") == true)
+        eq("setup: other families and older models don't count", carry(["claude-sonnet-5-6", "claude-opus-4-7", "claude-opus-5-5"], old), [])
+        eq("setup: effort too", carry(["claude-fable-5-2"], old), ["carry:claude-fable-5-2:effortLevel"])
+        var done = old; done["modelSettings"] = (old["modelSettings"] as! [String: Any]).merging(["claude-opus-5-6": ["autoCompactWindow": 400_000]]) { $1 }
+        eq("setup: set on the new one, whatever to", carry(["claude-opus-5-6[1m]", "claude-opus-5-6-20261221"], done), [])
+        eq("setup: one value for every model covers it", carry(["claude-opus-5-6"], old.merging(["autoCompactWindow": 200_000]) { $1 }), [])
+        eq("setup: so does a folder's own file", carry(["claude-opus-5-6"], old, [["modelSettings": ["claude-opus-5-6": ["autoCompactWindow": "auto"]]]]), [])
+        eq("setup: your file's one effort for all is ignored by Claude Code", carry(["claude-fable-5-2"], old.merging(["effortLevel": "high"]) { $1 }), ["carry:claude-fable-5-2:effortLevel"])
+        eq("setup: an odd model id is left alone", carry(["claude-next", "gpt-5", ""], old), [])
+
+        func hook(_ c: String) -> [String: Any] { ["hooks": ["Stop": [["hooks": [["type": "command", "command": c]]]]]] }
+        func gone(_ c: String) -> [String] { SC.missingScripts(hook(c), project: "/srv/demo", home: "/srv/home", exists: { $0 == "/srv/demo/here.py" }).map(\.path) }
+        eq("setup: a hook's missing script, quiet or not", gone("python3 /srv/demo/gone.py --hook 2>/dev/null || true"), ["/srv/demo/gone.py"])
+        eq("setup: one that is there", gone("python3 /srv/demo/here.py"), [])
+        eq("setup: folders by name", gone("bash \"$CLAUDE_PROJECT_DIR/a.sh\"; S=~/b.sh; ${HOME}/c.py; $CLAUDE_PROJECT_DIR/here.py"), ["/srv/demo/a.sh", "/srv/home/b.sh", "/srv/home/c.py"])
+        eq("setup: a command that looks first, a log and an unknown name are fine", gone("[ -f /srv/x.sh ] && /srv/x.sh") + gone("date >> /srv/y.log") + gone("$TOOLS/z.py /srv/*.py"), [])
+
+        check("setup: a memory index within the limit", SC.memory(String(repeating: "- a\n", count: 200), path: "/srv/m") == nil)
+        check("setup: too many lines", SC.memory(String(repeating: "- a\n", count: 201), path: "/srv/m") != nil)
+        check("setup: or too big", SC.memory(String(repeating: "x", count: 26_000), path: "/srv/m") != nil)
+
+        check("setup: idle summaries, enough of them", SC.idling(.init(all: 9, idle: 5), settings: []) != nil)
+        check("setup: a few, or a small share, is ordinary", SC.idling(.init(all: 4, idle: 4), settings: []) == nil && SC.idling(.init(all: 30, idle: 6), settings: []) == nil)
+        check("setup: or already turned off", SC.idling(.init(all: 9, idle: 9), settings: [["idleCompaction": false]]) == nil)
+        let sf = NSTemporaryDirectory() + "cf-setup-\(getpid()).jsonl"
+        func cut(_ ago: Double, _ trigger: String = "auto", ms: Int = 60_000) -> String {
+            #"{"type":"system","subtype":"compact_boundary","timestamp":""# + wiso.string(from: Date(timeIntervalSince1970: wnow - ago)) + #"","compactMetadata":{"trigger":""# + trigger + #"","durationMs":"# + "\(ms)}}\n"
+        }
+        // Idle (54 min and a minute's writing), full, idle but by hand, a long break, and one from before this week.
+        let h = 3600.0
+        let made = wtalk(9 * wday, pad) + cut(9 * wday - 55 * 60)
+            + wtalk(50 * h, pad) + cut(50 * h - 55 * 60) + wtalk(40 * h, pad) + cut(40 * h - 65)
+            + wtalk(30 * h, pad) + cut(30 * h - 55 * 60, "manual") + wtalk(20 * h, pad) + cut(20 * h - 5 * h)
+            + wtalk(10 * h, pad) + wtalk(9 * h, #"quoted "type":"assistant""#) + cut(9 * h - 55 * 60) + #"{"type":"assistant","message":{"model":"claude-opus-5-6"}}"# + "\n"
+        try? made.write(toFile: sf, atomically: true, encoding: .utf8)
+        for b in [2048, 8 << 20] { eq("setup: counts the idle ones (read \(b) at a time)", SC.summaries(sf, now: wnow, block: b), .init(all: 5, idle: 2)) }
+        eq("setup: the model it is on now", SC.lastModel(sf), "claude-opus-5-6")
+        try? FileManager.default.removeItem(atPath: sf)
+
+        let log = "# Changelog\n\n## 2.1.10\n\n- Changed `PostToolUse` hooks to do less\n- Added `PostToolUse` things\n- Windows: Changed `PostToolUse`\n- Changed `PostToolUse` on Bedrock\n- Changed the PostToolUse look\n\n## 2.1.9\n\n- Removed `idleCompaction` from `model`\n\n## 2.1.8\n\n- Changed `PostToolUse` again\n"
+        let uses = SC.names([["model": 1, "idleCompaction": true, "env": ["A_B": "1"], "hooks": ["PostToolUse": [], "Stop": []]]])
+        eq("setup: names worth looking for", uses.sorted(), ["A_B", "PostToolUse", "Stop", "idleCompaction"])
+        eq("setup: changes since, in things you use (10 comes after 9)", SC.notes(log, after: "2.1.8", uses: uses).map(\.version), ["2.1.10", "2.1.9"])
+        eq("setup: and none when it's up to date", SC.notes(log, after: "2.1.10", uses: uses).count, 0)
+        eq("setup: the newest they cover", SC.newest(log), "2.1.10")
+
+        var st = SC.State()
+        check("setup: off until turned on", !st.due(version: "2", at: 10) && st.shown(now: 0).isEmpty)
+        st.on = true
+        check("setup: turned on, it looks", st.due(version: "2", at: 10))
+        func f(_ id: String) -> SC.Finding { .init(id: id, title: id, why: "", fix: "", source: "") }
+        var r = SC.Result(); r.findings = ["a", "b", "notes:2.1.10", "c"].map(f); r.notesThrough = "2.1.10"
+        st.notesFrom = "2.1.8"
+        st.take(r, version: "2.1.10", now: 1000)
+        eq("setup: three on the card", st.shown(now: 1000).map(\.id), ["a", "b", "notes:2.1.10"])
+        eq("setup: unread notes stay unread", st.notesFrom, "2.1.8")
+        check("setup: then waits for an update or a day", [st.due(version: "2.1.10", at: 2000), st.due(version: nil, at: 2000), st.due(version: "2.1.11", at: 2000), st.due(version: "2.1.10", at: 1000 + 86_400)] == [false, false, true, true])
+        st.dismiss(["a", "b", "notes:2.1.10"], now: 2000)
+        eq("setup: dismissed, the next comes up", st.shown(now: 2000).map(\.id), ["c"])
+        eq("setup: and the notes are dealt with", st.notesFrom, "2.1.10")
+        st.take(r, version: "2.1.10", now: 3000)
+        eq("setup: found again, still dismissed", st.shown(now: 3000).map(\.id), ["c"])
+        eq("setup: for three months", st.shown(now: 2000 + 91 * wday).count, 3)
+        var clean = SC.Result(); clean.notesThrough = "2.1.12"
+        st.take(clean, version: "2.1.12", now: 4000)
+        check("setup: nothing found, nothing shown", st.shown(now: 4000).isEmpty && st.notesFrom == "2.1.12")
+        var u = UIState(); u.setup = st
+        eq("setup: kept in ui.json", (try? JSONDecoder().decode(UIState.self, from: JSONEncoder().encode(u)))?.setup, st)
+        eq("setup: absent from an old one", (try? JSONDecoder().decode(UIState.self, from: Data("{}".utf8)))?.setup, SC.State())
+
+        // One whole look at a made-up home.
+        let hm = NSTemporaryDirectory() + "cf-setup-home-\(getpid())"
+        try? FileManager.default.createDirectory(atPath: hm + "/.claude/cache", withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(atPath: hm + "/work/.claude", withIntermediateDirectories: true)
+        eq("setup: no Claude files, nothing to say", SC.run(claude: hm + "/.claude", folders: [hm + "/work"], conversations: [], notesFrom: nil).findings, [])
+        try? #"{"idleCompaction": true}"#.write(toFile: hm + "/.claude/settings.json", atomically: true, encoding: .utf8)
+        try? log.write(toFile: hm + "/.claude/cache/changelog.md", atomically: true, encoding: .utf8)
+        try? #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"$CLAUDE_PROJECT_DIR/no.sh"}]}]}}"#.write(toFile: hm + "/work/.claude/settings.json", atomically: true, encoding: .utf8)
+        let one = SC.run(claude: hm + "/.claude", folders: [hm + "/work"], conversations: [], notesFrom: "2.1.8")
+        eq("setup: a whole look", one.findings.map(\.id), ["hook:\(hm)/work/no.sh", "notes:2.1.10", "cleanup"])
+        eq("setup: the first look starts from today's notes", SC.run(claude: hm + "/.claude", folders: [], conversations: [], notesFrom: nil).findings.map(\.id), ["cleanup"])
+        check("setup: a desk is told to ask first", SC.forDesk(one.findings).contains("change nothing until I say so"))
+        try? FileManager.default.removeItem(atPath: hm)
+    }
+
     // A held desk cut off from the home network (LocalNetwork).
     let me = LocalNetwork.responsible(for: getpid())
     check("local network: this process has someone responsible for it", me != nil)

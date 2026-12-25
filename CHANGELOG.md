@@ -8,6 +8,15 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Check my Claude setup when Claude Code updates** (Settings, Agents; off until you turn it on). When Claude Code
+  updates, and once a day, Coldfall looks for things that quietly stopped working: a conversation limit or effort level
+  that didn't move to a new model, desks being summarised only because they sat for an hour, hooks whose script isn't
+  there, a memory index too long to load, conversations deleted after 30 days by default, and release notes about
+  settings or hooks you use. What it finds is one card in Needs You, three things at most, with Copy for a Desk. It only
+  reads files on your Mac: no tokens, nothing sent, nothing changed. `coldfall-cli setup` prints the same.
+
 ## [0.3.84] - 2026-12-24
 
 A quiet wrap up note on desks whose conversation keeps filling up

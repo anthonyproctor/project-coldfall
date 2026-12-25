@@ -288,6 +288,14 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         rtLines.append(note("Or when a review asks for changes. Every five minutes Coldfall runs your own gh "
             + "(gh pr view) in each running desk's folder and puts a card in Needs You, with the failing checks "
             + "to send to the desk. Nothing else is sent, and nothing runs while it's off."))
+        let setupSwitch = NSButton(checkboxWithTitle: "Check my Claude setup when Claude Code updates",
+                                   target: self, action: #selector(toggleSetupCheck(_:)))
+        setupSwitch.state = UIState.load().setup.on ? .on : .off
+        rtLines.append(setupSwitch)
+        rtLines.append(note("And once a day. It looks for settings that didn't move to a new model, desks that keep losing "
+            + "details, hooks whose script is missing, a memory index too long to load, and release notes about "
+            + "things you use. A card in Needs You says what it found. It only reads files on this Mac: no tokens, "
+            + "nothing sent, nothing changed."))
         let dripSwitch = NSButton(checkboxWithTitle: "Show Drip in the notch (beta)",
                                   target: self, action: #selector(toggleDrip(_:)))
         dripSwitch.state = UIState.load().dripOn ? .on : .off
@@ -939,6 +947,9 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     }
     @objc private func toggleMemoryLeftovers(_ b: NSButton) {
         NotificationCenter.default.post(name: .coldfallMemoryHealChanged, object: ["leftovers": b.state == .on])
+    }
+    @objc private func toggleSetupCheck(_ b: NSButton) {
+        NotificationCenter.default.post(name: .coldfallSetupCheckChanged, object: b.state == .on)
     }
     @objc private func toggleWatchPRs(_ b: NSButton) {
         NotificationCenter.default.post(name: .coldfallWatchPRsChanged, object: b.state == .on)

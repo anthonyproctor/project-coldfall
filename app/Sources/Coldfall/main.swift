@@ -356,6 +356,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             self.ui.save()
             self.notifier.clear(id: "pr." + a.desk)
         }
+        feed.onDismissSetup = { [weak self] f in
+            guard let self else { return }
+            self.ui.setup.dismiss(f.map(\.id), now: Date().timeIntervalSince1970)
+            self.ui.save()
+            self.notifier.clear(id: "setup")
+        }
         feed.onSend = { [weak self] name, text in
             guard let self else { return "Nothing to send to." }
             let a = self.inboxSend(name, text: text)
@@ -501,6 +507,15 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             if let v = m["sleep"] { self.ui.memorySleep = v }
             if let v = m["leftovers"] { self.ui.memoryLeftovers = v }
             self.ui.save()
+        }
+        NotificationCenter.default.addObserver(forName: .coldfallSetupCheckChanged, object: nil, queue: .main) {
+            [weak self] n in
+            guard let self, let on = n.object as? Bool else { return }
+            self.ui.setup.on = on
+            if !on { self.ui.setup.findings = []; self.notifier.clear(id: "setup") }
+            self.ui.save()
+            // Turned on: look now rather than in ten minutes.
+            if on { self.checkSetup(force: true) }
         }
         NotificationCenter.default.addObserver(forName: .coldfallWatchPRsChanged, object: nil, queue: .main) {
             [weak self] n in
@@ -1226,6 +1241,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                        let a = PRWatch.alert(desk: o.name, pr: p) {
                         list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: a.headline,
                                                    prompt: nil, tail: a.detail, unread: "", pr: a))
+                    }
+                    // `--feed-setup`: plus what a made-up Claude setup check found.
+                    if CommandLine.arguments.contains("--feed-setup") {
+                        var st = SetupCheck.State()
+                        st.on = true
+                        st.findings = SetupCheck.demo
+                        me.ui.setup = st
+                        list = me.setupCard() + list
                     }
                     // `--feed-relay`: plus a made-up message from one desk to another, held for review.
                     if CommandLine.arguments.contains("--feed-relay"), me.desks.count >= 2 {
@@ -3723,7 +3746,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 st.unreachable = self.hostAnswers[h] == false
                 map[d.name] = st
             } }
-            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota(); self.readWrapNotes() }
+            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota(); self.readWrapNotes(); self.checkSetup() }
             if self.sidebar.tick % 6 == 0, !CommandLine.arguments.contains("--snapshot") { self.readHelpers() }
             if self.sidebar.tick % 3 == 0 { self.refreshActivity() }
             self.sidebar.tick &+= 1
@@ -4439,10 +4462,61 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: "needs you to do something",
                                   prompt: nil, tail: n.text,
                                   unread: "The desk asked for this itself. Dismiss it once it's done.", notice: true)
-        } + relayCards() + memoryCard() + sourcingCards() + prShown.compactMap { a in
+        } + relayCards() + memoryCard() + setupCard() + sourcingCards() + prShown.compactMap { a in
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
+        }
+    }
+
+    // MARK: - the Claude setup check (SetupCheck)
+
+    var setupBusy = false
+    /// First asked about two minutes in, clear of everything a launch does.
+    var setupLast = Date().addingTimeInterval(-480)
+
+    func setupCard() -> [FeedPanel.Item] {
+        let f = ui.setup.shown(now: Date().timeIntervalSince1970)
+        return f.isEmpty ? [] : [FeedPanel.Item(desk: SetupCheck.card, runtime: "claude", icon: nil, reason: "has something to look at",
+                                                prompt: nil, tail: SetupCheck.cardText(f), unread: "", setup: f)]
+    }
+
+    /// When Claude Code has updated, and once a day: asked every ten minutes,
+    /// in the background, never twice at once. Off until turned on.
+    func checkSetup(force: Bool = false) {
+        guard ui.setup.on, !CommandLine.arguments.contains("--snapshot"), !setupBusy,
+              force || Date().timeIntervalSince(setupLast) >= 600 else { return }
+        setupLast = Date()
+        let mine = desks.filter { !$0.hidden && $0.runtime == "claude" && $0.host == nil && $0.claudeAccount() == nil }
+        guard !mine.isEmpty else { return }
+        let state = ui.setup
+        let running = mine.filter { sessions[$0.name]?.started == true }.map { Reopen.title(of: $0) }
+        let folders = mine.map(\.resolvedCwd)
+        setupBusy = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let version = DeskConfig.which("claude").flatMap { AgentVersions.version(of: $0) }
+            var result: SetupCheck.Result?
+            if force || state.due(version: version, at: Date().timeIntervalSince1970) {
+                let live = Helpers.sessions()
+                result = SetupCheck.run(claude: (Resume.claudeProjectsRoot as NSString).deletingLastPathComponent, folders: folders,
+                                        conversations: running.compactMap { live[$0] }.map { Helpers.transcript(session: $0.id, cwd: $0.cwd) },
+                                        notesFrom: state.notesFrom)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.setupBusy = false
+                guard self.ui.setup.on, let result else { return }
+                let now = Date().timeIntervalSince1970
+                let before = Set(self.ui.setup.shown(now: now).map(\.id))
+                self.ui.setup.take(result, version: version, now: now)
+                self.ui.save()
+                let after = self.ui.setup.shown(now: now)
+                if after.isEmpty { self.notifier.clear(id: "setup") }
+                else if let new = after.first(where: { !before.contains($0.id) }), self.ui.notifyDesks {
+                    self.notifier.notice(id: "setup", title: "Your Claude setup has something to look at", body: new.title)
+                }
+                if self.feed.isOpen { self.feed.refresh(force: false) }
+            }
         }
     }
 
@@ -5626,6 +5700,7 @@ extension Notification.Name {
     static let coldfallNotifyChanged = Notification.Name("coldfallNotifyChanged")
     static let coldfallFixCommandsChanged = Notification.Name("coldfallFixCommandsChanged")
     static let coldfallModelHintsChanged = Notification.Name("coldfallModelHintsChanged")
+    static let coldfallSetupCheckChanged = Notification.Name("coldfallSetupCheckChanged")
     static let coldfallWatchPRsChanged = Notification.Name("coldfallWatchPRsChanged")
     static let coldfallMemoryHealChanged = Notification.Name("coldfallMemoryHealChanged")
     /// ["desk": name, "model": model or ""] from the usage window.

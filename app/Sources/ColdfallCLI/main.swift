@@ -321,6 +321,22 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "setup":
+    // The Claude setup check as the app makes it (see SetupCheck): reads
+    // files on this Mac, runs no agent, changes nothing. `--since 2.1.340`
+    // adds the release notes after that version; `--desk` prints what
+    // Copy for a Desk copies.
+    let since = args.firstIndex(of: "--since").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+    let mine = DeskConfig.load().filter { !$0.hidden && $0.runtime == "claude" && $0.host == nil && $0.claudeAccount() == nil }
+    let live = Helpers.sessions()
+    let found = SetupCheck.run(claude: (Resume.claudeProjectsRoot as NSString).deletingLastPathComponent,
+                               folders: mine.map(\.resolvedCwd),
+                               conversations: mine.compactMap { live[Reopen.title(of: $0)] }.map { Helpers.transcript(session: $0.id, cwd: $0.cwd) },
+                               notesFrom: since).findings
+    if found.isEmpty { print("Nothing to change.") }
+    else if args.contains("--desk") { print(SetupCheck.forDesk(found)) }
+    else { for f in found { print("\(f.title)\n  \(f.why)\n  \(f.fix)\n  \(f.source)\n") } }
+
 case "summaries":
     // How often each running Claude desk's conversation was summarised this
     // week, what the "wrap up?" note goes by (see WrapNote).

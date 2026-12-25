@@ -395,6 +395,8 @@ It's on by default. A new install describes it on the Welcome screen, with a swi
 
 If you turn on *Tell me when a desk's pull request fails a check*, Coldfall runs your own `gh pr view` in each running desk's folder every five minutes. That is GitHub's own command line tool, signed in as you, asking GitHub about that branch, exactly as if you had typed it; Coldfall adds nothing to it. Off, it never runs.
 
+If you turn on *Check my Claude setup when Claude Code updates* (Settings, Agents), Coldfall reads your Claude settings, hooks and memory index, this week's conversation files and the release notes Claude Code already keeps on your Mac, and puts what it finds on a card in Needs You. It asks `claude` for its version and nothing else, uses no tokens, sends nothing and changes nothing.
+
 If Codex or Antigravity is installed, Coldfall runs its command line tool every ten minutes to ask how much of your plan is left. The tool, signed in as you, asks its own vendor; Coldfall adds nothing to the question and keeps the answer on your Mac.
 
 Phone notifications are the only other thing that leaves your Mac, and they are off until you turn them on in **Settings ▸ General**. With them on, Coldfall sends each notification to the push service your phone's browser named when you subscribed (Apple's, Google's, Mozilla's or Microsoft's, and no other address). The message is encrypted for that phone, so the service carrying it can't read it, and it holds only the words it shows (a desk needs you, or a desk is done), the inbox link for that desk, and how many desks are waiting. Nothing goes through a server of this project.

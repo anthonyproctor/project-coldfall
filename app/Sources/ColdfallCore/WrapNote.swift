@@ -48,6 +48,28 @@ public enum WrapNote {
             + "and opening it again offers a clean conversation. Nothing is deleted.")
     }
 
+    // As Claude writes the record. The same words quoted inside a message
+    // have their quotes escaped, so they don't match.
+    static let mark = Data(#""subtype":"compact_boundary""#.utf8)
+    private static let stamp = Data(#""timestamp":""#.utf8)
+
+    /// Where to start in a file not seen before: stepping back from the
+    /// end until a record older than `before`.
+    static func start(_ fh: FileHandle, size: UInt64, before: Double, block: Int) -> UInt64 {
+        var at = size
+        while at > 0 {
+            let step = min(at, UInt64(block) * 4)
+            at -= step
+            try? fh.seek(toOffset: at)
+            guard let head = try? fh.read(upToCount: Int(min(step, 1 << 20))),
+                  let r = head.range(of: stamp),
+                  let q = head[r.upperBound...].firstIndex(of: 0x22),
+                  let t = Usage.iso(String(decoding: head[r.upperBound..<q], as: UTF8.self)) else { continue }
+            if t.timeIntervalSince1970 < before { return at }
+        }
+        return 0
+    }
+
     /// Counts the summaries in conversations, reading only what each file
     /// gained. The first look at a file starts about a week back, not at its
     /// beginning: these run to a gigabyte.
@@ -57,17 +79,13 @@ public enum WrapNote {
         private let block: Int
         public init(block: Int = 8 << 20) { self.block = max(block, 1024) }
 
-        // As Claude writes the record. The same words quoted inside a message
-        // have their quotes escaped, so they don't match.
-        private static let mark = Data(#""subtype":"compact_boundary""#.utf8)
-        private static let stamp = Data(#""timestamp":""#.utf8)
 
         /// How many summaries `path` had in the week before `now`.
         public func count(_ path: String, now: Double = Date().timeIntervalSince1970) -> Int {
             guard let fh = FileHandle(forReadingAtPath: path) else { seen[path] = nil; return 0 }
             defer { try? fh.close() }
             let size = (try? fh.seekToEnd()) ?? 0
-            var s = seen[path] ?? Seen(offset: start(fh, size: size, before: now - window), times: [])
+            var s = seen[path] ?? Seen(offset: WrapNote.start(fh, size: size, before: now - window, block: block), times: [])
             if size < s.offset { s = Seen(offset: 0, times: []) }      // rewritten
             try? fh.seek(toOffset: s.offset)
             var carry = Data(), more = true
@@ -79,7 +97,7 @@ public enum WrapNote {
                     guard let end = carry.lastIndex(of: 0x0A) else { return true }
                     let whole = carry[carry.startIndex...end]
                     var from = whole.startIndex
-                    while let r = whole.range(of: Self.mark, in: from..<whole.endIndex) {
+                    while let r = whole.range(of: WrapNote.mark, in: from..<whole.endIndex) {
                         let a = whole[whole.startIndex..<r.lowerBound].lastIndex(of: 0x0A).map { $0 + 1 } ?? whole.startIndex
                         let b = whole[r.upperBound...].firstIndex(of: 0x0A) ?? whole.endIndex
                         if let o = try? JSONSerialization.jsonObject(with: whole[a..<b]) as? [String: Any],
@@ -99,23 +117,6 @@ public enum WrapNote {
 
         /// Forget conversations no desk is in any more.
         public func keep(_ live: Set<String>) { seen = seen.filter { live.contains($0.key) } }
-
-        /// Where to start in a file not seen before: stepping back from the
-        /// end until a record older than `before`.
-        private func start(_ fh: FileHandle, size: UInt64, before: Double) -> UInt64 {
-            var at = size
-            while at > 0 {
-                let step = min(at, UInt64(block) * 4)
-                at -= step
-                try? fh.seek(toOffset: at)
-                guard let head = try? fh.read(upToCount: Int(min(step, 1 << 20))),
-                      let r = head.range(of: Self.stamp),
-                      let q = head[r.upperBound...].firstIndex(of: 0x22),
-                      let t = Usage.iso(String(decoding: head[r.upperBound..<q], as: UTF8.self)) else { continue }
-                if t.timeIntervalSince1970 < before { return at }
-            }
-            return 0
-        }
 
         private var window: TimeInterval { WrapNote.window }
     }

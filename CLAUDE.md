@@ -107,6 +107,11 @@ renders it with made-up desks to shot-activity.png.
 puts "wrap up?" on its row from five up (see `WrapNote` in the core: a file's first read starts a week back, later ones
 read what it gained). `--wrap-demo api,docs` snapshots the note. Never try Wrap Up on a real desk: it types into it.
 
+`coldfall-cli setup` prints what the Claude setup check finds (see `SetupCheck` in the core: settings files, hooks, memory
+index, the week's summaries, and the release notes Claude Code keeps in `~/.claude/cache/changelog.md`; it only reads).
+`--since 2.1.340` adds the notes after that version, `--desk` prints what Copy for a Desk copies. In the app it is off
+until turned on. `--terminal out.txt --feed --feed-setup` snapshots its card with made-up findings.
+
 `coldfall-cli tokenomics` prints where the week's tokens went, the same
 reading the usage window shows; `--usage` snapshots that window.
 
