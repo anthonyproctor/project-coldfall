@@ -128,7 +128,8 @@ public enum UpdateCheck {
     /// is opened, so an edited update.json can't send the browser elsewhere.
     public static func releaseURL(_ s: String) -> String? {
         guard let c = URLComponents(string: s), c.scheme == "https", c.host == "github.com",
-              c.path.hasPrefix("/anthonyproctor/project-coldfall/") else { return nil }
+              c.user == nil, c.password == nil,
+              c.path.hasPrefix("/anthonyproctor/project-coldfall/"), !c.path.split(separator: "/").contains("..") else { return nil }
         return s
     }
 

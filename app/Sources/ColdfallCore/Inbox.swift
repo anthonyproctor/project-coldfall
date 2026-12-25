@@ -275,7 +275,8 @@ public enum Inbox {
     /// itself, so a cookie that leaks (or a listener that catches one) isn't
     /// the link. A new link changes it too.
     /// What needs a fresh Face ID once a phone has a passkey.
-    public static let faceIDRoutes: Set<String> = ["/api/send", "/api/keys", "/api/open", "/api/interrupt", "/api/stop", "/api/upload"]
+    public static let faceIDRoutes: Set<String> = ["/api/send", "/api/keys", "/api/open", "/api/interrupt", "/api/stop", "/api/upload",
+                                                     "/api/glasses/begin"]
 
     /// The always-on machine's hub (coldfall-hub) passes the phone's requests
     /// for this Mac's desks on, having checked the phone's cookie and Face ID
@@ -445,7 +446,10 @@ public enum Inbox {
         guard let kind = photoKind(data), FileManager.default.fileExists(atPath: folder) else { return nil }
         let dir = (folder as NSString).appendingPathComponent(photoFolder)
         let fm = FileManager.default
-        if !fm.fileExists(atPath: dir) {
+        // A real folder, not a link a project came with that points elsewhere.
+        if let kind = (try? fm.attributesOfItem(atPath: dir))?[.type] as? FileAttributeType {
+            guard kind == .typeDirectory else { return nil }
+        } else {
             guard (try? fm.createDirectory(atPath: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil else { return nil }
         }
         let ignore = (dir as NSString).appendingPathComponent(".gitignore")
@@ -550,6 +554,13 @@ extension Inbox {
             self.text = text; self.running = running; self.activity = activity; self.runtime = runtime; self.agent = agent
             self.prompt = prompt; self.unread = unread; self.model = model; self.effort = effort; self.context = context; self.place = place
         }
+    }
+
+    /// A path on this page to go to, or its front: never another site
+    /// ("//host"), and nothing that could end the header.
+    public static func ownPath(_ to: String) -> String {
+        to.hasPrefix("/") && !to.hasPrefix("//") && !to.contains("\\")
+            && to.unicodeScalars.allSatisfy { $0.value > 0x20 && $0.value < 0x7F } ? to : "/"
     }
 
     /// Once a phone has a passkey, what acts on a desk needs a fresh Face ID.
@@ -841,7 +852,7 @@ extension Inbox {
         switch gate(r, token: token, allowedHosts: allowedHosts, funnelHost: funnelHost) {
         case .denied(let resp): return resp
         case .setCookie(let to):
-            return Response(status: 302, headers: [cookieHeader(token, secure: cameSecure(r)), ("Location", to.isEmpty ? "/" : to)])
+            return Response(status: 302, headers: [cookieHeader(token, secure: cameSecure(r)), ("Location", ownPath(to))])
         case .allowed:
             // Every answer says which page this Coldfall serves, so one left
             // open on a phone through an update knows to reload.

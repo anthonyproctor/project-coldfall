@@ -67,7 +67,10 @@ public enum CommandFix {
                                dirs: @escaping (String) -> [String] = { _ in [] }) -> String? {
         guard !ignored.contains(r.status) else { return nil }
         let cmd = r.command
-        guard !cmd.contains("\n") else { return nil }
+        // Any program can write this report, and what it printed is anyone's
+        // text, so a fix is only ever something you can read whole: no
+        // control characters (a CR would press Return) and nothing hidden.
+        guard isPlain(cmd) else { return nil }
         let toks = tokens(cmd)
         guard let prog = toks.first(where: { !isAssignment($0.text) && $0.text != "sudo" }) else { return nil }
         let rules: [() -> String?] = [
@@ -80,10 +83,23 @@ public enum CommandFix {
             { needsSudo(cmd, prog: prog, output: output) },
         ]
         for rule in rules {
-            if let s = rule(), s != cmd { return s }
+            if let s = rule(), s != cmd, isPlain(s) { return s }
         }
         return nil
     }
+
+    /// Longer than this and the pill would show only part of it.
+    static let longest = 200
+
+    static func isPlain(_ s: String) -> Bool {
+        s.count <= longest && s.unicodeScalars.allSatisfy {
+            ![.control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned].contains($0.properties.generalCategory)
+        }
+    }
+
+    /// One command and its words: nothing that starts a second command,
+    /// runs one inside, or writes to a file. For what a program printed.
+    static func isOneCommand(_ s: String) -> Bool { !s.contains(where: { ";&|`$<>(){}\\\"'!*?#~".contains($0) }) }
 
     // MARK: - rules
 
@@ -91,7 +107,7 @@ public enum CommandFix {
     static func gitUpstream(_ out: String) -> String? {
         for line in out.split(separator: "\n") {
             let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("git push --set-upstream ") || t.hasPrefix("git push -u ") { return t }
+            if t.hasPrefix("git push --set-upstream ") || t.hasPrefix("git push -u ") { return isOneCommand(t) ? t : nil }
         }
         return nil
     }
@@ -113,7 +129,7 @@ public enum CommandFix {
         }
         guard var c = candidate else { return nil }
         if let hash = c.range(of: " #") { c = String(c[..<hash.lowerBound]).trimmingCharacters(in: .whitespaces) }
-        guard !c.isEmpty else { return nil }
+        guard !c.isEmpty, isOneCommand(c) else { return nil }
         // A whole command (npm): use it as it stands.
         if let p = toks.first?.text, c.hasPrefix(p + " ") { return c }
         guard !c.contains(" ") else { return nil }

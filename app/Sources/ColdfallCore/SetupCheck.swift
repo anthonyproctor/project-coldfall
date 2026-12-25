@@ -56,9 +56,12 @@ public enum SetupCheck {
 
         /// Take a pass's result in.
         public mutating func take(_ r: Result, version: String?, now: Double) {
-            findings = r.findings
+            // With no desk running nothing was learned about conversations:
+            // what was known stands, and it looks again in a few minutes.
+            let known = r.noDesks ? findings.filter { $0.id == "idle" || $0.id.hasPrefix("carry:") } : []
+            findings = known + r.findings
             self.version = version ?? self.version
-            at = now
+            at = r.noDesks ? now - SetupCheck.every + 600 : now
             // Notes with nothing in them for this setup are dealt with.
             if !r.findings.contains(where: { $0.id.hasPrefix("notes:") }), let t = r.notesThrough { notesFrom = t }
             dismissed = dismissed.filter { now - $0.value < SetupCheck.quiet }
@@ -78,6 +81,8 @@ public enum SetupCheck {
         public var findings: [Finding] = []
         /// The newest version the release notes on this Mac cover.
         public var notesThrough: String?
+        /// No Claude desk was running, so there were no conversations to look at.
+        public var noDesks = false
         public init() {}
     }
 
@@ -366,6 +371,7 @@ public enum SetupCheck {
         }
         let others = projects.map(\.settings), all = [user] + others
         var r = Result()
+        r.noDesks = conversations.isEmpty
 
         r.findings += carried(inUse: Set(conversations.compactMap(lastModel)), user: user, others: others)
 

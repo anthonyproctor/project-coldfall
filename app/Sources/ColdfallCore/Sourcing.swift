@@ -290,7 +290,9 @@ public enum Sourcing {
             s += " The task says: \(flat.prefix(1500))"
         }
         s += " Do the task here, keep the change to what it asks, and commit to this branch when it's done. Don't push: I'll send it back."
-        return s
+        // Someone else wrote the title and the body: nothing in them may
+        // press Return or any other key.
+        return RemoteOpen.typable(s).replacingOccurrences(of: "\n", with: " ")
     }
 
     public static func proposalBody(_ t: Taken, note: String) -> String {

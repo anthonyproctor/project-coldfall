@@ -8,6 +8,32 @@ opens this file.
 
 ## [Unreleased]
 
+A review of the whole app for security, leaks and wrong results.
+
+### Security
+
+- A suggested fix in a shell pane can no longer press Return or hide part of itself. Text printed in a pane could pose
+  as a failed command and offer a "fix" that ran something when you pressed Tab. Suggestions are now one plain command
+  you can read in full, or nothing.
+- Messages sent to a desk (from another desk, the phone, Shortcuts or a Claude sourcing task) are typed as text only:
+  escape sequences and control keys in them are dropped.
+- The phone page on an always-on machine (`coldfall-hub`) no longer vouches for Face ID it didn't check, and starting a
+  glasses session through it needs Face ID.
+- Photos from the phone aren't saved through a link that leads out of the desk's folder, the phone page redirects only
+  to itself, and the update link opens only this project's pages.
+
+### Fixed
+
+- A desk in its own window counts as on screen: it is no longer put to sleep after a wake or offered Sleep in Memory.
+- Helpers show for renamed desks and for desks in their own window.
+- Activity no longer offers Open Desk on cards that aren't about a desk.
+- Renaming or removing a desk takes its marks and notes along, and turning off the fresh start question clears "wrap
+  up?" at once. Restart Desk puts a desk's own window back where it was.
+- The Claude setup check keeps what it found about conversations when no Claude desk is running.
+- Less kept in memory over weeks: transcripts from past weeks, old usage entries, chat pages nobody came back for, and
+  a network session for every update check. An agent that hangs when asked its version is ended.
+- A Shortcut that ran out of time could crash Coldfall.
+
 ## [0.3.85] - 2026-12-24
 
 A check of your Claude setup when Claude Code updates

@@ -56,7 +56,7 @@ final class RemoteLink {
             guard !sigs.isEmpty, let self else { return }
             self.lock.lock(); self.pending += sigs.map { (host, $0) }; self.lock.unlock()
         }
-        do { try p.run() } catch { return }
+        do { try p.run() } catch { out.fileHandleForReading.readabilityHandler = nil; return }
         lock.lock(); followers[host] = p; lock.unlock()
         // Its home folder, once, for the mirror.
         if home(host) == nil {

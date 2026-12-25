@@ -202,7 +202,7 @@ private final class NeedCard: NSView {
             buttons.append(b)
         }
         if n.options.isEmpty { buttons.append(ActivityView.button("Open Needs You", primary: true, target: self, action: #selector(needsYou))) }
-        buttons.append(ActivityView.button("Open Desk", primary: false, target: self, action: #selector(open)))
+        if n.isDesk { buttons.append(ActivityView.button("Open Desk", primary: false, target: self, action: #selector(open))) }
         let row = NSStackView(views: buttons); row.spacing = 6
         // Long answers go one under another rather than off the edge.
         if n.options.count > 1 { row.orientation = .vertical; row.alignment = .leading }

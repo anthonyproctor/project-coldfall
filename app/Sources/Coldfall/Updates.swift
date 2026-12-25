@@ -41,7 +41,8 @@ final class Updates {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpCookieStorage = nil
         cfg.urlCache = nil
-        URLSession(configuration: cfg).dataTask(with: req) { [weak self] data, resp, _ in
+        let web = URLSession(configuration: cfg)
+        web.dataTask(with: req) { [weak self] data, resp, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight = false
@@ -56,6 +57,7 @@ final class Updates {
                 self.onChange?(self.available?.version)
             }
         }.resume()
+        web.finishTasksAndInvalidate()      // else each check's session is kept for good
     }
 
     func openRelease() {

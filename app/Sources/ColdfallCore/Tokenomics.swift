@@ -128,8 +128,8 @@ public struct Tokenomics {
             let dir = (root as NSString).appendingPathComponent(proj)
             // Sessions and their subagents' transcripts, see Usage.transcripts.
             for (path, parent) in Usage.transcripts(in: dir) {
-                live.insert(path)
                 guard let fp = UsageCache.fingerprint(path), fp.modified >= since else { continue }
+                live.insert(path)       // older ones won't be read again
                 // A transcript that has not changed gives the same answer as
                 // last time. Without this the panel re-parsed 800MB on every
                 // open, which took ten seconds.
@@ -531,6 +531,8 @@ public enum TokenomicsCache {
     public static func store(_ t: Tokenomics, for path: String, key: String, since: Date) {
         lock.lock(); defer { lock.unlock() }
         var l = all()
+        // One for a window that has long gone answers nothing any more.
+        if l.count > 200 { l = l.filter { $0.value.since > since.timeIntervalSince1970 - 30 * 86_400 } }
         l[path] = Entry(key: key + ":" + rules, since: since.timeIntervalSince1970, all: t.all, byDesk: t.byDesk)
         loaded = l
         dirty = true

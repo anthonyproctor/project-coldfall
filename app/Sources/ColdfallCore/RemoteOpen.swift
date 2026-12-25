@@ -267,10 +267,19 @@ public enum RemoteOpen {
         return nil
     }
 
+    /// Text that can only be text once it is typed into a terminal: no
+    /// escape sequences, no control keys, and line breaks of one kind (a bare
+    /// CR is the Return key). What other desks, a phone or a page wrote goes
+    /// through here before it is typed anywhere.
+    public static func typable(_ text: String) -> String {
+        let t = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return String(String.UnicodeScalarView(t.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }))
+    }
+
     /// The bytes a send types: the text as one paste when it has more than
     /// one line, so a line break doesn't send half of it, then Enter.
     public static func keystrokes(_ text: String) -> [UInt8] {
-        let t = text.trimmingCharacters(in: .newlines)
+        let t = typable(text).trimmingCharacters(in: .newlines)
         let body = t.contains("\n") ? "\u{1b}[200~" + t + "\u{1b}[201~" : t
         return Array(body.utf8) + [13]
     }

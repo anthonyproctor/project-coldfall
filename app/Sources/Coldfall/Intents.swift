@@ -53,7 +53,8 @@ private func cli(_ args: [String]) async -> (code: Int32, out: String) {
             p.standardInput = FileHandle.nullDevice
             guard (try? p.run()) != nil else { done.resume(returning: (1, "Coldfall's command line tool is missing from the app.")); return }
             let r = Subprocess.drain(p, out: out, err: err, timeout: 3600)
-            done.resume(returning: (p.terminationStatus, String(decoding: r.out, as: UTF8.self)
+            // Asking a process still ending for its status is a crash.
+            done.resume(returning: (r.timedOut ? 3 : p.terminationStatus, String(decoding: r.out, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)))
         }
     }

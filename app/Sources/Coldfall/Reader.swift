@@ -418,7 +418,9 @@ final class ReaderView: NSView {
         }
         // A rendered page reloads itself in place, keeping the reader's
         // scroll position — rebuilding the view would flicker and jump to top.
+        // One that has grown past what opening it would show is opened again.
         if let md = tabs[i].view as? MarkdownView,
+           (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 <= ReaderText.maxBytes,
            let text = try? String(contentsOf: url, encoding: .utf8) {
             md.reload(markdown: text)
             tabs[i].watcher?.cancel()

@@ -12,17 +12,21 @@ public enum Subprocess {
     /// to stop, then killed): a child that ignores SIGTERM, or a grandchild
     /// holding the pipe open, would otherwise outlive the "gave up".
     public static func drain(_ p: Process, out: Pipe, err: Pipe, timeout: TimeInterval) -> (out: Data, err: Data, timedOut: Bool) {
+        // Behind a lock: past the deadline a reader may still be writing
+        // while what there is so far is handed back.
+        let lock = NSLock()
         var d = Data(), e = Data()
         let pipes = DispatchGroup()
         let sink = DispatchQueue(label: "coldfall.subprocess.drain", attributes: .concurrent)
         pipes.enter()
-        sink.async { d = out.fileHandleForReading.readDataToEndOfFile(); pipes.leave() }
+        sink.async { let got = out.fileHandleForReading.readDataToEndOfFile(); lock.lock(); d = got; lock.unlock(); pipes.leave() }
         pipes.enter()
-        sink.async { e = err.fileHandleForReading.readDataToEndOfFile(); pipes.leave() }
+        sink.async { let got = err.fileHandleForReading.readDataToEndOfFile(); lock.lock(); e = got; lock.unlock(); pipes.leave() }
         if pipes.wait(timeout: .now() + timeout) == .timedOut {
             let tree = ProcessTree.descendants(of: p.processIdentifier, in: ProcessTree.read())
             ProcessTree.end(tree.isEmpty ? [p.processIdentifier] : tree)
             _ = pipes.wait(timeout: .now() + 8)
+            lock.lock(); defer { lock.unlock() }
             return (d, e, true)
         }
         p.waitUntilExit()

@@ -145,6 +145,8 @@ extension Controller: InboxHost {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.chatJobs.remove(job)
+                    // Pages back nobody came back for.
+                    if self.chatDone.count >= 20 { self.chatDone.removeAll() }
                     // A first look is kept by the reader itself; a page back is handed over once.
                     if before != nil { self.chatDone[job] = v } else if v == nil { self.chatDone[job] = .some(nil) }
                     self.chatTail.keep(Set(self.chatSources.values.compactMap(\.path)))

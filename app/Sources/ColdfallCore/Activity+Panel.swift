@@ -16,8 +16,10 @@ public enum ActivityModel {
         /// The question the options were read from: an answer is pressed
         /// only while the desk still shows it.
         public let prompt: Prompt?
-        public init(desk: String, what: String, options: [Prompt.Option], since: Double?, prompt: Prompt? = nil) {
-            self.desk = desk; self.what = what; self.options = options; self.since = since; self.prompt = prompt
+        /// False for a card about the Mac, the setup or a repository: there is no desk to open.
+        public let isDesk: Bool
+        public init(desk: String, what: String, options: [Prompt.Option], since: Double?, prompt: Prompt? = nil, isDesk: Bool = true) {
+            self.desk = desk; self.what = what; self.options = options; self.since = since; self.prompt = prompt; self.isDesk = isDesk
         }
     }
 
@@ -68,7 +70,7 @@ public enum ActivityModel {
     public struct Drawn: Equatable {
         let needs: [Need], busy: [Busy], helpers: [Helpers.Helper], quota: [String]
         public init(needs: [Need], busy: [Busy], helpers: [Helpers.Helper], limits: [VendorLimits], now: Double) {
-            self.needs = needs.map { Need(desk: $0.desk, what: $0.what, options: $0.options, since: nil, prompt: $0.prompt) }
+            self.needs = needs.map { Need(desk: $0.desk, what: $0.what, options: $0.options, since: nil, prompt: $0.prompt, isDesk: $0.isDesk) }
             self.busy = busy.map { Busy(desk: $0.desk, doing: $0.doing, model: $0.model, helpers: $0.helpers, since: nil) }
             self.helpers = helpers.map {
                 Helpers.Helper(id: $0.id, kind: $0.kind, task: $0.task, steps: Array($0.steps.suffix(1)),

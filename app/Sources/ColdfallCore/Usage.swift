@@ -100,7 +100,9 @@ public enum Usage {
         scanCodex(since: since, into: &r, live: &live)
         scanCopilot(since: since, into: &r)
         UsageCache.flush(keeping: live)
-        ClaudeTail.keep(live)
+        // Only this window's files: an older one won't be read again, and
+        // what was kept for it would stay for as long as the app runs.
+        ClaudeTail.keep(live.filter { UsageCache.fingerprint($0).map { $0.modified >= since } ?? false })
         return r
     }
 
@@ -243,9 +245,10 @@ public enum Usage {
         defer { codexTail.keep(seen) }
         for case let rel as String in e where rel.hasSuffix(".jsonl") {
             let path = (root as NSString).appendingPathComponent(rel)
-            live.insert(path); seen.insert(path)
+            live.insert(path)
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
                   let m = attrs[.modificationDate] as? Date, m >= since else { continue }
+            seen.insert(path)
             // Only what the session gained since the last pass (see LineTail).
             let got = codexTail.read(path, tag: "\(since.timeIntervalSince1970)", fresh: { [:] }) { line, mine in
                 guard line.range(of: codexMark) != nil,

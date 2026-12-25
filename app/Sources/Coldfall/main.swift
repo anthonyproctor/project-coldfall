@@ -450,6 +450,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             [weak self] n in
             guard let self, let on = n.object as? Bool else { return }
             self.ui.offerFreshStart = on
+            if !on { self.wrapNotes = [:] }
             self.ui.save()
         }
         NotificationCenter.default.addObserver(forName: .coldfallReopenSettings, object: nil, queue: .main) {
@@ -2291,6 +2292,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         let window = deskWindows[d.name] != nil
         let beside = slots.count > 1 && slotIndex(of: s) != nil
         let hadKeys = visible === s
+        let frame = ui.deskWindows[d.name]
         endDesk(d)
         cutOff.remove(d.name)
         var tries = 0
@@ -2307,6 +2309,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             if waitingName == d.name { show(k); return }
             openRemotely(d.name, show: false)
             if window {
+                if let frame { ui.deskWindows[d.name] = frame }
                 popOut(d.name)
             } else if beside, visible != nil, DeskGrid.canAdd(d.name, onScreen: onScreen.map(\.desk.name)) {
                 let keys = visible
@@ -2547,6 +2550,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         move(&inventoryNews); move(&lastVisited); move(&memory)
         move(&lastActivity); move(&lastAlerted); move(&phoneAlerted); move(&noticePhoned)
         move(&prBannered); move(&ui.prDismissed)
+        move(&wrapNotes); move(&ui.wrapNoted); move(&ui.wrappedUp); move(&lastAnswer); move(&chatSources)
+        if cutOff.remove(old) != nil { cutOff.insert(new) }
+        helperLists.removeValue(forKey: old); helperReaders.removeValue(forKey: old)
+        helpersWindows[old]?.close()        // it is titled and fed by the old name
         renameDeskWindow(from: old, to: new)
         prAlerts.removeAll { $0.desk == old }
         movedOnPaths.removeValue(forKey: old)
@@ -2563,6 +2570,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         movedOnPaths.removeValue(forKey: name)
         Notice.clear(desk: name)
         prBannered.removeValue(forKey: name); ui.prDismissed.removeValue(forKey: name)
+        wrapNotes.removeValue(forKey: name); ui.wrapNoted.removeValue(forKey: name); ui.wrappedUp.removeValue(forKey: name)
+        lastAnswer.removeValue(forKey: name); chatSources.removeValue(forKey: name); cutOff.remove(name)
+        helperLists.removeValue(forKey: name); helperReaders.removeValue(forKey: name)
+        helpersWindows[name]?.close()
         prAlerts.removeAll { $0.desk == name }
     }
 
@@ -2850,7 +2861,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         let since = r.since.map { Date(timeIntervalSince1970: $0) } ?? .distantFuture
         if let why = Wake.keepAwake(wasRunning: false, running: s.started, blocked: s.isBlocked,
-                                    onScreen: slotIndex(of: s) != nil || (peek.isOpen && peek.desk == d.name),
+                                    onScreen: slotIndex(of: s) != nil || deskWindows[d.name] != nil || (peek.isOpen && peek.desk == d.name),
                                     draft: s.holdsDraft, typedSince: (s.lastKey ?? .distantPast) > since) {
             RemoteOpen.answer(r, RemoteOpen.Answer(.keptAwake, "Left \(d.name) running: \(why).")); return
         }
@@ -4556,7 +4567,9 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.wrapBusy = false
-                self.applyWrapNotes(counts)
+                // Turned off, or a desk stopped, while this was reading.
+                guard self.ui.offerFreshStart else { self.wrapNotes = [:]; return }
+                self.applyWrapNotes(counts.filter { self.sessions[$0.key]?.started == true })
             }
         }
     }
@@ -4605,6 +4618,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         var names = Set(slots.compactMap { $0.session?.desk }.filter { $0.runtime == "claude" }.map(\.name))
         if let v = visible, v.desk.runtime == "claude" { names.insert(v.desk.name) }
         names.formUnion(helpersWindows.keys)
+        names.formUnion(deskWindows.keys.filter { sessions[$0]?.desk.runtime == "claude" })
         if activityShowing { names.formUnion(sessions.filter { $0.value.started && $0.value.desk.runtime == "claude" }.map(\.key)) }
         names = names.filter { sessions[$0]?.started == true || helpersWindows[$0] != nil }
         // Desks no longer looked at: their button goes, their reader is let go.
@@ -4616,11 +4630,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         helpersBusy = true
         let readers = Dictionary(uniqueKeysWithValues: names.map { n in (n, helperReaders[n] ?? Helpers.Reader()) })
         for (n, r) in readers { helperReaders[n] = r }
+        // Claude knows a renamed desk by the name its conversation has.
+        let titles = Dictionary(desks.map { ($0.name, Reopen.title(of: $0)) }, uniquingKeysWith: { a, _ in a })
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var got: [String: [Helpers.Helper]] = [:]
             let live = Helpers.sessions()
             for (n, r) in readers {
-                guard let s = live[n] else { got[n] = []; continue }
+                guard let s = live[titles[n] ?? n] else { got[n] = []; continue }
                 got[n] = r.read(folder: Helpers.folder(session: s.id, cwd: s.cwd))
             }
             DispatchQueue.main.async {
@@ -4913,7 +4929,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             var r = MemoryWindow.Row(owner: o)
             if o.isDesk, !o.leftBehind, let s = sessions[o.name], let d = desks.first(where: { $0.name == o.name }) {
                 r.startedKB = macStarted[o.name] ?? 0
-                r.canSleep = d.resumesItself && s.started && slotIndex(of: s) == nil
+                r.canSleep = d.resumesItself && s.started && slotIndex(of: s) == nil && deskWindows[o.name] == nil
             }
             r.canQuit = !o.isDesk && apps.contains(o.name) && o.name != "Project Coldfall" && o.name != "Finder"
             if memoryDemo {
@@ -5346,7 +5362,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             }
             let first = it.tail.split(separator: "\n", omittingEmptySubsequences: true).last.map(String.init) ?? ""
             let what = [it.reason, first].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-            return ActivityModel.Need(desk: it.desk, what: what.isEmpty ? "Waiting on you" : what, options: [], since: since)
+            return ActivityModel.Need(desk: it.desk, what: what.isEmpty ? "Waiting on you" : what, options: [], since: since, isDesk: desks.contains { $0.name == it.desk })
         }
         let waiting = Set(needs.map(\.desk))
         let busy: [ActivityModel.Busy] = desks.compactMap { d in

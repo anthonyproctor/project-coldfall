@@ -160,7 +160,7 @@ final class MacLink {
     init(base: URL, token: String, label: String) { self.base = base; self.token = token; self.label = label }
 
     /// One request to the Mac's page, 4 seconds at most. Nil when it doesn't answer.
-    func call(method: String, path: String, query: [String: String], headers: [String: String], body: Data) -> Inbox.Response? {
+    func call(method: String, path: String, query: [String: String], headers: [String: String], body: Data, proven: Bool = true) -> Inbox.Response? {
         var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { comps?.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
         guard let url = comps?.url else { return nil }
@@ -168,7 +168,7 @@ final class MacLink {
         req.httpMethod = method
         for (k, v) in headers where ["content-type", "x-coldfall"].contains(k) { req.setValue(v, forHTTPHeaderField: k) }
         req.setValue("\(Inbox.cookieName)=\(Inbox.cookieValue(token))", forHTTPHeaderField: "Cookie")
-        req.setValue(Inbox.hubProof(token: token, method: method, path: path), forHTTPHeaderField: "X-Coldfall-Hub")
+        if proven { req.setValue(Inbox.hubProof(token: token, method: method, path: path), forHTTPHeaderField: "X-Coldfall-Hub") }
         if method == "POST" { req.httpBody = body }
         let done = DispatchSemaphore(value: 0)
         var out: Inbox.Response?
@@ -228,7 +228,10 @@ func handle(_ r: Inbox.Request) -> Inbox.Response {
         case .setCookie: break
         case .allowed:
             if Inbox.faceIDRoutes.contains(r.path), let no = Inbox.needsFaceID(fields) { return no }
-            return mac.call(method: r.method, path: r.path, query: r.query, headers: r.headers, body: r.body)
+            // The proof says Face ID was checked here. With no passkey here,
+            // it wasn't, so the Mac is left to ask for its own.
+            return mac.call(method: r.method, path: r.path, query: r.query, headers: r.headers, body: r.body,
+                            proven: PhoneKey.required || !Inbox.faceIDRoutes.contains(r.path))
                 ?? .json(["message": "The \(mac.label) didn't answer. It may be asleep or away."], status: 503)
         }
     }

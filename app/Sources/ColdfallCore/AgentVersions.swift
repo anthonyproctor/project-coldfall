@@ -91,7 +91,13 @@ public enum AgentVersions {
         guard (try? p.run()) != nil else { try? fh.close(); return nil }
         let deadline = Date().addingTimeInterval(timeout)
         while p.isRunning && Date() < deadline { usleep(50_000) }
-        if p.isRunning { p.terminate() }
+        if p.isRunning {
+            // Asked, then made to: this runs every so often for weeks.
+            p.terminate()
+            let last = Date().addingTimeInterval(1)
+            while p.isRunning && Date() < last { usleep(50_000) }
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        }
         try? fh.close()
         guard let data = FileManager.default.contents(atPath: tmp) else { return nil }
         return parse(String(decoding: data, as: UTF8.self))
