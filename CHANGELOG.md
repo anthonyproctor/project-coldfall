@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.85] - 2026-12-24
+
+A check of your Claude setup when Claude Code updates
+
 ### Added
 
 - **Check my Claude setup when Claude Code updates** (Settings, Agents; off until you turn it on). When Claude Code
@@ -1870,7 +1874,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.84...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.85...HEAD
+[0.3.85]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.84...v0.3.85
 [0.3.84]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.83...v0.3.84
 [0.3.83]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.82...v0.3.83
 [0.3.82]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.81...v0.3.82
