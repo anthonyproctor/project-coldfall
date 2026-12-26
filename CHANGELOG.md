@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.87] - 2026-12-26
+
+Wrap Up & Stop in one click
+
 ### Changed
 
 - **Wrap Up & Stop is one click.** The desk is asked to save its decisions, open items and next step, and Coldfall stops it
@@ -1913,7 +1917,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.86...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.87...HEAD
+[0.3.87]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.86...v0.3.87
 [0.3.86]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.85...v0.3.86
 [0.3.85]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.84...v0.3.85
 [0.3.84]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.83...v0.3.84
