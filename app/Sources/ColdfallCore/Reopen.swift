@@ -130,7 +130,7 @@ public enum Reopen {
         if s >= 86_400 { return "yesterday" }
         if s >= 7200 { return "\(s / 3600) hours ago" }
         if s >= 3600 { return "an hour ago" }
-        return "\(max(1, s / 60)) minutes ago"
+        return s < 120 ? "a minute ago" : "\(s / 60) minutes ago"
     }
 
     public static func short(_ n: Int) -> String {
@@ -155,14 +155,16 @@ public enum Reopen {
 
     /// Opening a desk. Leads with what resuming does, so the choice reads as
     /// an option and not a warning.
-    public static func question(desk: Desk, _ c: ConversationInfo?, wrappedAt: Date?,
+    public static func question(desk: Desk, _ c: ConversationInfo?, wrappedAt: Date?, next: String = "",
                                 now: Date = Date()) -> Question {
         let back = "Nothing is deleted either way: to reopen an older conversation, \(howToGoBack(desk.runtime))."
         if let w = wrappedAt {
             return Question(
                 title: "Start \(desk.name) fresh?",
-                body: "You wrapped \(desk.name) up \(ago(w, now: now)), so what was worth keeping is in its notes.\n\n"
+                body: "You wrapped \(desk.name) up \(ago(w, now: now)), so what was worth keeping is in its notes."
+                    + (next.isEmpty ? "" : " Next: \(next)") + "\n\n"
                     + "Start Fresh opens a clean conversation: same desk, same folder, instructions and memory files. "
+                    + (next.isEmpty ? "" : "What's next is typed in for you to send. ")
                     + "Pick Up Where I Left Off reloads the whole previous conversation"
                     + (c.map { " (about \(short($0.tokens)) tokens)" } ?? "") + ".\n\n" + back,
                 freshIsDefault: true)
@@ -190,26 +192,21 @@ public enum Reopen {
     public static func stopBody(desk: Desk, memory: String?, _ c: ConversationInfo?) -> String {
         var s = "Ends its processes" + (memory.map { " and frees about \($0)" } ?? "") + ". "
               + "When you open it again, it picks up this conversation right where you left off."
-        if let c, c.tokens >= bigTokens {
-            s += "\n\nDone with this topic? Wrap Up first: \(desk.name) saves what's worth keeping to its "
-               + "notes, so next time you can start clean instead of reloading about \(short(c.tokens)) tokens."
+        if offersWrapUp(desk: desk, c), let c {
+            s += "\n\nDone with this topic? Wrap Up & Stop has \(desk.name) save what matters to its notes, and stops it "
+               + "once it confirms they're saved. Next time you can start clean"
+               + (c.tokens >= bigTokens ? " instead of reloading about \(short(c.tokens)) tokens." : ".")
         }
         return s
     }
 
-    /// Whether Stop offers Wrap Up at all: only where it would matter, and
-    /// only where Coldfall can actually start the desk fresh afterwards.
+    /// Whether Stop offers Wrap Up at all: where there is a conversation to
+    /// save from, Coldfall can start the desk fresh afterwards, and it can
+    /// read the desk's answer (not on another machine).
     public static func offersWrapUp(desk: Desk, _ c: ConversationInfo?) -> Bool {
-        guard desk.runtime == "claude", desk.freshCommand() != nil, let c else { return false }
-        return c.tokens >= bigTokens
+        guard desk.runtime == "claude", desk.host == nil, desk.freshCommand() != nil else { return false }
+        return c != nil
     }
-
-    /// What Wrap Up types into the desk. Worded to use whatever memory the
-    /// desk already keeps, rather than inventing a file of Coldfall's own.
-    public static let wrapUpPrompt =
-        "We're wrapping up this conversation. Save anything from it that's worth keeping to your "
-      + "memory or notes, the way you normally would, so a fresh conversation can pick it up. "
-      + "Then reply with one short line saying what you saved."
 }
 
 extension Desk {

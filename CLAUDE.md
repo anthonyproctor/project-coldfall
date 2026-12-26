@@ -107,6 +107,11 @@ renders it with made-up desks to shot-activity.png.
 puts "wrap up?" on its row from five up (see `WrapNote` in the core: a file's first read starts a week back, later ones
 read what it gained). `--wrap-demo api,docs` snapshots the note. Never try Wrap Up on a real desk: it types into it.
 
+Wrap Up & Stop (see `WrapUp` in the core) types a request with a one-time code and stops the desk only when its reply, read from
+the conversation's record, ends with `WRAPPED UP <code>: next step`; `STAY OPEN <code>: why`, silence or anything else leaves it running
+with a notice. `--wrapping-demo api,docs` snapshots both rows, `--stop-prompt api` the question, to shot-stop.png. `--wrap-selftest a,b`
+(a throwaway home with stand-in agents that write `~/.claude/sessions/<pid>.json` and a transcript) runs it for real and quits.
+
 `coldfall-cli setup` prints what the Claude setup check finds (see `SetupCheck` in the core: settings files, hooks, memory
 index, the week's summaries, and the release notes Claude Code keeps in `~/.claude/cache/changelog.md`; it only reads).
 `--since 2.1.340` adds the notes after that version, `--desk` prints what Copy for a Desk copies. In the app it is off

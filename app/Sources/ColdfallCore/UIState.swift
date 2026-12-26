@@ -31,6 +31,8 @@ public struct UIState: Codable {
     /// Desks that were wrapped up when last stopped: name -> when. Cleared
     /// when the desk starts again, whichever way it starts.
     public var wrappedUp: [String: Double] = [:]
+    /// What each of those said comes next (see WrapUp).
+    public var wrapNext: [String: String] = [:]
     /// When each desk's "wrap up?" note was last put up (see WrapNote).
     public var wrapNoted: [String: Double] = [:]
     /// Whether the Claude setup is checked, and what the last look found (see SetupCheck).
@@ -143,6 +145,7 @@ public struct UIState: Codable {
         wrapNoted = try c.decodeIfPresent([String: Double].self, forKey: .wrapNoted) ?? [:]
         setup = (try? c.decodeIfPresent(SetupCheck.State.self, forKey: .setup)) ?? SetupCheck.State()
         wrappedUp = try c.decodeIfPresent([String: Double].self, forKey: .wrappedUp) ?? [:]
+        wrapNext = try c.decodeIfPresent([String: String].self, forKey: .wrapNext) ?? [:]
         agentVersions = try c.decodeIfPresent([String: String].self, forKey: .agentVersions) ?? [:]
         agentUpdates = try c.decodeIfPresent([String: [String]].self, forKey: .agentUpdates) ?? [:]
         deskAgents = try c.decodeIfPresent([String: [String]].self, forKey: .deskAgents) ?? [:]

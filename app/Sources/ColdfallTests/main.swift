@@ -4093,6 +4093,56 @@ do {
     check("price: the split is read from the record", split.0 == 10 && split.1 == 90)
 }
 
+// MARK: - wrap up and stop, in one click (WrapUp)
+
+do {
+    func m(_ role: String, _ text: String) -> Chat.Message { Chat.Message(id: 0, role: role, text: text, time: nil) }
+    func r(_ text: String) -> WrapUp.Reply? { WrapUp.reply(in: [m("user", "x"), m("assistant", text)], code: "k7f2") }
+    let p = WrapUp.prompt(code: "k7f2")
+    check("wrap: one typed line, short enough not to be a paste", !p.contains("\n") && p.count < 800)
+    check("wrap: typed as is, then Return", RemoteOpen.keystrokes(p) == Array(p.utf8) + [13])
+    let codes = Set((0..<200).map { _ in WrapUp.code() })
+    check("wrap: a new code each time", codes.count > 190 && codes.allSatisfy { $0.count == 4 })
+
+    eq("wrap: saved, with what's next", r("All saved.\n\nWRAPPED UP k7f2: publish 1.48"), .saved(next: "publish 1.48"))
+    eq("wrap: in bold, with space after", r("Saved.\n**WRAPPED UP k7f2: publish 1.48**\n\n"), .saved(next: "publish 1.48"))
+    eq("wrap: in quotes or a code block", r("```\n\"WRAPPED UP k7f2: publish 1.48\"\n```"), .saved(next: "publish 1.48"))
+    eq("wrap: nothing next", r("WRAPPED UP k7f2: nothing."), .saved(next: ""))
+    eq("wrap: nor said at all", r("Wrapped up k7f2"), .saved(next: ""))
+    eq("wrap: staying, with why", r("STAY OPEN k7f2: the full test runs until 12:50"), .stay(why: "the full test runs until 12:50"))
+    check("wrap: another wrap-up's code doesn't count", r("WRAPPED UP zzzz: x") == nil && r("WRAPPED UP k7f2x: x") == nil)
+    check("wrap: nor talk about it", r("I'll end with WRAPPED UP k7f2: once saved.") == nil && r("WRAPPED UP k7f2: x\nOne more thing: a save failed.") == nil)
+    check("wrap: the request itself never does", WrapUp.reply(in: [m("user", p)], code: "k7f2") == nil && r(p) == nil)
+    check("wrap: nor an answer followed by more work", WrapUp.reply(in: [m("assistant", "WRAPPED UP k7f2: x"), m("tool", "Bash")], code: "k7f2") == nil
+          && WrapUp.reply(in: [m("assistant", "WRAPPED UP k7f2: x"), m("user", "wait")], code: "k7f2") == nil)
+    check("wrap: escapes in it are dropped and length is held", r("STAY OPEN k7f2: a\u{1b}[31mb") == .stay(why: "ab")
+          && { if case .saved(let n)? = r("WRAPPED UP k7f2: " + String(repeating: "y", count: 900)) { return n.count == 200 }; return false }())
+
+    typealias F = WrapUp.Facts
+    let ok = WrapUp.Reply.saved(next: "n")
+    eq("wrap: silence is never a yes", WrapUp.step(F(quiet: 60, turnOver: true, elapsed: 60)), .wait)
+    eq("wrap: long silence leaves it open", WrapUp.step(F(quiet: 95, turnOver: true, elapsed: 200)), .stay(.unconfirmed))
+    eq("wrap: but not while its turn goes on", WrapUp.step(F(quiet: 200, turnOver: false, elapsed: 300)), .wait)
+    eq("wrap: said and settled stops it", WrapUp.step(F(reply: ok, replyFor: 5, quiet: 5, turnOver: true, elapsed: 30)), .stop(next: "n"))
+    eq("wrap: not the moment it's said", WrapUp.step(F(reply: ok, replyFor: 1, quiet: 1, turnOver: true, elapsed: 30)), .wait)
+    eq("wrap: nor before the turn is over", WrapUp.step(F(reply: ok, replyFor: 9, quiet: 9, turnOver: false, elapsed: 30)), .wait)
+    eq("wrap: an agent that doesn't report goes by a still screen", WrapUp.step(F(reply: ok, replyFor: 9, quiet: 2, elapsed: 30)), .wait)
+    eq("wrap: and then stops", WrapUp.step(F(reply: ok, replyFor: 9, quiet: 5, elapsed: 30)), .stop(next: "n"))
+    eq("wrap: never on a question", WrapUp.step(F(reply: ok, replyFor: 9, quiet: 9, turnOver: true, blocked: true, elapsed: 30)), .wait)
+    eq("wrap: nor under something half typed", WrapUp.step(F(reply: ok, replyFor: 9, quiet: 9, turnOver: true, draft: true, elapsed: 30)), .wait)
+    eq("wrap: sent something else, it stays", WrapUp.step(F(reply: ok, replyFor: 9, quiet: 9, turnOver: true, carriedOn: true, elapsed: 30)), .stay(.carriedOn))
+    eq("wrap: its own reason to stay", WrapUp.step(F(reply: .stay(why: "w"), replyFor: 5, quiet: 5, turnOver: true, elapsed: 30)), .stay(.said("w")))
+    eq("wrap: an agent that exits first", WrapUp.step(F(agentGone: true, elapsed: 3)), .stay(.agentGone))
+    eq("wrap: half an hour is enough", WrapUp.step(F(turnOver: false, elapsed: 1801)), .stay(.tooLong))
+    eq("wrap: a question nobody answers, too", WrapUp.step(F(blocked: true, elapsed: 1801)), .stay(.tooLong))
+    eq("wrap: the notice gives its reason", WrapUp.notice(desk: "ideas", .said("a test is running")), "ideas stayed open: a test is running")
+    check("wrap: every such notice is known by how it starts",
+          [WrapUp.Why.said("w"), .said(""), .unconfirmed, .agentGone, .tooLong].allSatisfy { WrapUp.notice(desk: "ideas", $0)?.hasPrefix(WrapUp.stayed("ideas") + " ") == true })
+    check("wrap: no notice when you sent it on yourself", WrapUp.notice(desk: "ideas", .carriedOn) == nil)
+    var u = UIState(); u.wrapNext["ideas"] = "publish 1.48"
+    eq("wrap: what's next is kept", (try? JSONDecoder().decode(UIState.self, from: JSONEncoder().encode(u)))?.wrapNext["ideas"], "publish 1.48")
+}
+
 // MARK: - coming back to a big conversation
 
 do {
@@ -4159,14 +4209,24 @@ do {
     let stop = Reopen.stopBody(desk: cpa, memory: "820 MB", big)
     check("stop: says first that it picks up where you left off",
           stop.hasPrefix("Ends its processes and frees about 820 MB. When you open it again, it picks up this conversation right where you left off."))
-    check("stop: wrap up is framed as finishing a topic", stop.contains("Done with this topic? Wrap Up first"))
+    check("stop: wrap up is framed as finishing a topic", stop.contains("Done with this topic? Wrap Up & Stop has cpa save what matters"))
     check("stop: and never as saving something from loss",
           !stop.lowercased().contains("lose") && !stop.lowercased().contains("lost") && !stop.lowercased().contains("forget"))
-    check("stop: a small conversation isn't offered a wrap up", !Reopen.offersWrapUp(desk: cpa, small))
+    check("stop: a small conversation is offered a wrap up too", Reopen.offersWrapUp(desk: cpa, small))
+    check("stop: none at all isn't", !Reopen.offersWrapUp(desk: cpa, nil))
+    var far = cpa; far.host = "mini"
+    check("stop: nor a desk on another machine, whose answer can't be read", !Reopen.offersWrapUp(desk: far, big))
+    var codexDesk = cpa; codexDesk.runtime = "codex"
+    check("stop: nor another vendor's", !Reopen.offersWrapUp(desk: codexDesk, big))
     check("stop: a big one is", Reopen.offersWrapUp(desk: cpa, big))
-    check("stop: the small one's text has no wrap-up line", !Reopen.stopBody(desk: cpa, memory: nil, small).contains("Wrap Up"))
+    check("stop: only a big one says how much it would reload",
+          stop.contains("600K") && !Reopen.stopBody(desk: cpa, memory: nil, small).contains("reloading"))
+    check("stop: no conversation, no wrap-up line", !Reopen.stopBody(desk: cpa, memory: nil, nil).contains("Wrap Up"))
     check("wrap up: asks the desk to use its own memory, not a file of ours",
-          Reopen.wrapUpPrompt.contains("your memory or notes, the way you normally would"))
+          WrapUp.prompt(code: "k7f2").contains("your memory or notes, the way you normally would"))
+    let withNext = Reopen.question(desk: cpa, big, wrappedAt: now.addingTimeInterval(-7200), next: "publish 1.48", now: now)
+    check("reopen: after a wrap-up it says what's next", withNext.body.contains("Next: publish 1.48") && withNext.body.contains("typed in for you to send"))
+    check("reopen: and nothing about it when there is none", !wrapped.body.contains("Next:") && !wrapped.body.contains("typed in"))
 
     // a built-in Claude desk starts fresh with a new named conversation
     let built = Desk(name: "api", runtime: "claude", cwd: cwd)

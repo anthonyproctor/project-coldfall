@@ -8,6 +8,15 @@ opens this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Wrap Up & Stop is one click.** The desk is asked to save its decisions, open items and next step, and Coldfall stops it
+  once the desk confirms its notes are saved. Before, it asked you to check the desk and click again after six quiet
+  seconds. You stay where you are, and the desk's row says "wrapping up…". If something should keep running, a save
+  failed or the desk never confirms, it stays open and Needs You says why. Sending it anything else keeps it open too.
+- Opening a wrapped-up desk says what comes next, and Start Fresh types it in for you to send.
+- Every Claude desk with a conversation on this Mac offers it, not only those with a big one.
+
 ## [0.3.86] - 2026-12-24
 
 Security fixes, less kept in memory, and a check of your Claude setup

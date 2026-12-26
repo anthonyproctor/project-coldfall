@@ -754,6 +754,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     sample[n] = st
                 }
             }
+            // `--wrapping-demo a,b`: the first wrapping up, the second done and stopped (WrapUp).
+            if let k = CommandLine.arguments.firstIndex(of: "--wrapping-demo"), k + 1 < CommandLine.arguments.count {
+                for (i, n) in CommandLine.arguments[k + 1].split(separator: ",").map(String.init).enumerated() {
+                    var st = i == 0 ? sample[n] ?? DeskStatus() : DeskStatus(detail: WrapUp.done)
+                    if i == 0 { st.activity = .working; st.running = true; st.lastOutput = now; st.showWrapping() }
+                    sample[n] = st
+                }
+            }
             // `--asleep <desk>`: that desk put to sleep (the moon on its row).
             if let k = CommandLine.arguments.firstIndex(of: "--asleep"), k + 1 < CommandLine.arguments.count {
                 sample[CommandLine.arguments[k + 1]] = DeskStatus(asleep: true)
@@ -1294,9 +1302,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 // `--quit-prompt a,b`: the question quitting asks with those
                 // desks held, to shot-quit.png. An alert can't be caught in a
                 // window snapshot, so its own window is drawn.
-                if let k = CommandLine.arguments.firstIndex(of: "--quit-prompt"), k + 1 < CommandLine.arguments.count,
-                   let me = self {
-                    let alert = me.quitAlert(CommandLine.arguments[k + 1].split(separator: ",").map(String.init))
+                // `--stop-prompt <desk>`: the same for the question stopping one asks, to shot-stop.png.
+                let shows = ["--quit-prompt", "--stop-prompt"].compactMap { f in
+                    CommandLine.arguments.firstIndex(of: f).flatMap { $0 + 1 < CommandLine.arguments.count ? (f, CommandLine.arguments[$0 + 1]) : nil } }.first
+                if let (flag, who) = shows, let me = self {
+                    let stops = flag == "--stop-prompt"
+                    let made = ConversationInfo(path: "", tokens: 420_000, lastUsed: Date())
+                    let alert = stops ? me.stopAlert(me.desks.first { $0.name == who } ?? me.desks[0], resumes: true, convo: made).alert
+                        : me.quitAlert(who.split(separator: ",").map(String.init))
                     alert.layout()
                     guard let av = alert.window.contentView else { exit(1) }
                     av.wantsLayer = true
@@ -1309,7 +1322,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                         guard let qrep = av.bitmapImageRepForCachingDisplay(in: av.bounds) else { exit(1) }
                         av.cacheDisplay(in: av.bounds, to: qrep)
                         if let png = qrep.representation(using: .png, properties: [:]) {
-                            try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-quit.png"))
+                            try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + (stops ? "-stop.png" : "-quit.png")))
                         }
                         exit(0)
                     }
@@ -1431,6 +1444,13 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 for name in names { if let i = self.deskIndex(name) { self.openBeside(i) } }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.tabsSelfTest() }
             }
+        }
+        // `--wrap-selftest a,b`: start those desks, wrap each up as the button
+        // does, print how each goes, then open the first again and press Start
+        // Fresh. For a throwaway home with stand-in agents; it quits when done.
+        if !CommandLine.arguments.contains("--snapshot"),
+           let g = CommandLine.arguments.firstIndex(of: "--wrap-selftest"), g + 1 < CommandLine.arguments.count {
+            wrapSelfTest(CommandLine.arguments[g + 1].split(separator: ",").map(String.init))
         }
         // `--grid-selftest a,b,c`: once a desk is up, put those beside it and
         // walk the grid (go to one, replace one, change places, take one
@@ -1559,7 +1579,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         guard !s.started, !s.holding, !s.resolving else { return }
         let wrappedAt = ui.wrappedUp[d.name].map { Date(timeIntervalSince1970: $0) }
         // A wrap-up is answered by this start, whichever way it goes.
-        if wrappedAt != nil { ui.wrappedUp[d.name] = nil; ui.save() }
+        let next = ui.wrapNext[d.name] ?? ""
+        if wrappedAt != nil { ui.wrappedUp[d.name] = nil; ui.wrapNext[d.name] = nil; ui.save() }
         // Only where Coldfall can actually start it fresh, only if asking is
         // on, and never in a snapshot, which must not block on a dialog.
         guard d.runtime == "claude", d.freshCommand() != nil, ui.offerFreshStart, !d.alwaysResume,
@@ -1574,7 +1595,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 guard self.sessions[d.name] === s else { return }
                 guard Reopen.shouldAsk(desk: d, convo, wrapped: wrappedAt != nil,
                                        enabled: self.ui.offerFreshStart) else { s.startIfNeeded(); return }
-                let q = Reopen.question(desk: d, convo, wrappedAt: wrappedAt)
+                let q = Reopen.question(desk: d, convo, wrappedAt: wrappedAt, next: next)
                 let a = NSAlert()
                 a.messageText = q.title
                 a.informativeText = q.body
@@ -1606,6 +1627,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     s.desk = self.desks[i]
                 }
                 s.startFresh(cmd)
+                if !next.isEmpty { self.typeNext(s, next) }
             }
         }
     }
@@ -2259,6 +2281,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func stopDesk(_ i: Int) {
         guard desks.indices.contains(i), let s = sessions[desks[i].name], s.started else { return }
         let d = desks[i]
+        if wraps[d.name] != nil { presentStopWrapping(d, s); return }
         // Whether this desk is known to come back where it was: Coldfall
         // resumes it, or its script says how to start fresh (and so resumes
         // by default). Only then can the dialog promise that.
@@ -2320,7 +2343,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         startWhenGone()
     }
 
-    func presentStop(_ d: Desk, _ s: DeskSession, resumes: Bool, convo: ConversationInfo?) {
+    /// The Stop question, on its own so a snapshot can draw it.
+    func stopAlert(_ d: Desk, resumes: Bool, convo: ConversationInfo?) -> (alert: NSAlert, wrap: Bool) {
         let a = NSAlert()
         a.messageText = "Stop \(d.name)?"
         if resumes {
@@ -2336,16 +2360,45 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         let wrap = resumes && Reopen.offersWrapUp(desk: d, convo)
         if wrap { a.addButton(withTitle: "Wrap Up & Stop") }
         a.addButton(withTitle: "Cancel")
-        let r = a.runModal()
-        if r == .alertFirstButtonReturn { endDesk(d); return }
-        if wrap, r == .alertSecondButtonReturn { wrapUp(d, s) }
+        return (a, wrap)
     }
 
-    /// Ask the desk to save what's worth keeping, then offer to stop it once
-    /// it has answered. It never stops by itself: an agent that stops talking
-    /// may be waiting for permission to write its notes, and stopping it
-    /// then would save nothing. So the person looks, and decides.
+    func presentStop(_ d: Desk, _ s: DeskSession, resumes: Bool, convo: ConversationInfo?) {
+        let q = stopAlert(d, resumes: resumes, convo: convo)
+        let r = q.alert.runModal()
+        // Ended some other way while the question was up.
+        guard sessions[d.name] === s else { return }
+        if r == .alertFirstButtonReturn { endDesk(d); return }
+        if q.wrap, r == .alertSecondButtonReturn { wrapUp(d, s) }
+    }
+
+    /// Stop, on a desk already wrapping up.
+    func presentStopWrapping(_ d: Desk, _ s: DeskSession) {
+        let q = WrapUp.stopping(desk: d.name)
+        let a = NSAlert()
+        a.messageText = q.title
+        a.informativeText = q.body
+        a.addButton(withTitle: "Let It Finish")
+        a.addButton(withTitle: "Stop Now")
+        a.addButton(withTitle: "Keep It Running")
+        let r = a.runModal()
+        guard sessions[d.name] === s else { return }
+        if r == .alertSecondButtonReturn { endDesk(d) }
+        if r == .alertThirdButtonReturn { wraps[d.name] = nil }
+    }
+
+    /// A desk saving its notes before it stops (WrapUp).
+    struct Wrapping {
+        let session: DeskSession, code: String, sent: Date
+        var reply: WrapUp.Reply?
+        var replyAt = Date()
+        var carriedOn = false
+    }
+
+    /// Ask the desk to save what matters, and stop it once it says it has.
+    /// You stay where you are; its row says how it's going.
     func wrapUp(_ d: Desk, _ s: DeskSession) {
+        guard wraps[d.name] == nil else { return }
         guard !s.agentGone else {
             let a = NSAlert()
             a.messageText = "\(d.name)'s agent has already exited"
@@ -2362,37 +2415,137 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 (t.draft ? "Send or clear what you're typing first, then Wrap Up & Stop." : "Only a shell is left, so there's nothing to wrap up. Stop the desk instead.")
             a.runModal(); return
         }
-        if let i = desks.firstIndex(where: { $0.name == d.name }) { show(i) }
-        let sent = Date()
-        s.agent.send(text: Reopen.wrapUpPrompt + "\r")
-        var ticks = 0
-        Timer.inEveryMode(withTimeInterval: 1, repeats: true) { [weak self] t in
-            guard let self else { t.invalidate(); return }
-            ticks += 1
-            // Gone: stopped some other way in the meantime.
-            guard self.sessions[d.name] === s else { t.invalidate(); return }
-            let answered = (s.lastOutput ?? .distantPast) > sent.addingTimeInterval(2)
-            let quiet = Date().timeIntervalSince(s.lastOutput ?? .distantPast) >= 6
-            if answered && quiet {
-                t.invalidate()
-                let a = NSAlert()
-                a.messageText = "\(d.name) looks done wrapping up"
-                a.informativeText = "Check the desk: if it's asking for permission to save, answer that first. "
-                    + "Once it's stopped, opening \(d.name) again offers a clean conversation."
-                a.addButton(withTitle: "Stop Now")
-                a.addButton(withTitle: "Keep It Running")
-                guard a.runModal() == .alertFirstButtonReturn else { return }
-                self.ui.wrappedUp[d.name] = Date().timeIntervalSince1970
-                self.wrapNotes[d.name] = nil
-                self.ui.save()
-                self.endDesk(d)
-            } else if ticks >= 600 {
-                t.invalidate()
-                let a = NSAlert()
-                a.messageText = "\(d.name) is still wrapping up"
-                a.informativeText = "It's been ten minutes. Stop it from its menu when it's done."
-                a.runModal()
+        let code = WrapUp.code()
+        if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }
+        s.typeOnBehalf(RemoteOpen.keystrokes(WrapUp.prompt(code: code)))
+        // Why it stayed open last time is old news now.
+        if Notice.all().contains(where: { $0.desk == d.name && $0.text.hasPrefix(WrapUp.stayed(d.name)) }) {
+            Notice.clear(desk: d.name); notifier.clearNotice(desk: d.name)
+        }
+        // After the typing, which starts a turn of its own.
+        wraps[d.name] = Wrapping(session: s, code: code, sent: Date())
+        guard wrapTimer == nil else { return }
+        wrapTimer = Timer.inEveryMode(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkWraps() }
+    }
+
+    /// Something was sent to a desk: yours, or another desk's.
+    func turnStarted(_ s: DeskSession) {
+        // A terminal may report the request's own typing a moment late.
+        if let w = wraps.first(where: { $0.value.session === s }), Date().timeIntervalSince(w.value.sent) > 1 { wraps[w.key]?.carriedOn = true }
+        snapshotTurn(s)
+    }
+
+    func checkWraps() {
+        for (name, w) in wraps where sessions[name] !== w.session { wraps[name] = nil }     // stopped some other way
+        guard !wraps.isEmpty else { wrapTimer?.invalidate(); wrapTimer = nil; wrapTail.keep([]); return }
+        let now = Date()
+        for (name, w) in wraps {
+            let s = w.session
+            let step = WrapUp.step(WrapUp.Facts(
+                reply: w.reply, replyFor: now.timeIntervalSince(w.replyAt),
+                quiet: now.timeIntervalSince(max(s.lastOutput ?? w.sent, w.sent)),
+                turnOver: s.isSignaled ? (s.turnEndedAt ?? .distantPast) > w.sent : nil,
+                blocked: s.isBlocked, draft: s.holdsDraft, carriedOn: w.carriedOn, agentGone: s.agentGone,
+                elapsed: now.timeIntervalSince(w.sent)))
+            switch step {
+            case .wait: break
+            case .stop(let next):
+                wraps[name] = nil
+                wrapNotes[name] = nil
+                ui.wrappedUp[name] = now.timeIntervalSince1970
+                ui.wrapNext[name] = next.isEmpty ? nil : next
+                ui.save()
+                let away = !NSApp.isActive
+                endDesk(s.desk)
+                if away, ui.notifyDesks {
+                    notifier.notice(id: "wrapped." + name, title: "\(name) wrapped up and stopped", body: next.isEmpty ? "Its notes are saved." : "Next: \(next)")
+                }
+            case .stay(var why):
+                wraps[name] = nil
+                // An agent that exits leaves a shell in its pane, not a closed one.
+                if why == .unconfirmed, !s.agentAlive() { why = .agentGone }
+                guard let text = WrapUp.notice(desk: name, why), let n = Notice.add(desk: name, text: text) else { break }
+                if ui.notifyDesks { notifier.notice(id: "notice." + name, title: "\(name) stayed open", body: n.text) }
             }
+        }
+        readWraps()
+    }
+
+    /// Each wrapping desk's last word, from what its conversation gained.
+    func readWraps() {
+        guard !wrapReading, !wraps.isEmpty else { return }
+        wrapReading = true
+        let ask = wraps.map { (name: $0.key, desk: $0.value.session.desk, code: $0.value.code) }
+        let tail = wrapTail
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let live = Helpers.sessions()
+            var said: [(name: String, code: String, reply: WrapUp.Reply?)] = []
+            for q in ask {
+                guard let l = live[Reopen.title(of: q.desk)],
+                      let v = tail.read(Helpers.transcript(session: l.id, cwd: l.cwd), vendor: "claude") else { continue }
+                said.append((q.name, q.code, WrapUp.reply(in: v.messages, code: q.code)))
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.wrapReading = false
+                for r in said where self.wraps[r.name]?.code == r.code && self.wraps[r.name]?.reply != r.reply {
+                    self.wraps[r.name]?.reply = r.reply
+                    self.wraps[r.name]?.replyAt = Date()
+                }
+            }
+        }
+    }
+    var wraps: [String: Wrapping] = [:]
+    var wrapTimer: Timer?
+    var wrapReading = false
+    let wrapTail = Chat.Tail()
+
+    func wrapSelfTest(_ names: [String]) {
+        var tick = 0, last: [String: String] = [:], reopened = 0
+        func say(_ s: String) { print("[\(tick)s] \(s)"); fflush(stdout) }
+        Timer.inEveryMode(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            tick += 1
+            if tick == 2 { for n in names { self.openRemotely(n, show: false) } }
+            if tick == 6 {
+                for n in names { if let s = self.sessions[n] { self.wrapUp(s.desk, s) } }
+                say("sent; on screen: \(self.visible?.desk.name ?? "none")")
+            }
+            // As if you went on typing to a desk called "carry".
+            if tick == 9 { self.sessions["carry"]?.typeOnBehalf(RemoteOpen.keystrokes("one more thing")) }
+            guard tick > 6 else { return }
+            for n in names {
+                let row = self.sidebar.status[n]?.detail ?? "-"
+                let now = "running \(self.sessions[n]?.started == true), wrapping \(self.wraps[n] != nil), row \(row), next \(self.ui.wrapNext[n] ?? "-"), notice \(Notice.all().first { $0.desk == n }?.text ?? "-")"
+                if last[n] != now { last[n] = now; say("\(n): \(now)") }
+            }
+            if let w = NSApp.modalWindow, reopened > 0 {
+                func buttons(_ v: NSView) -> [NSButton] { (v as? NSButton).map { [$0] } ?? v.subviews.flatMap(buttons) }
+                func words(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(words) }
+                say("asked: " + words(w.contentView!).joined(separator: " | ").prefix(330).replacingOccurrences(of: "\n", with: " "))
+                buttons(w.contentView!).first { $0.title == "Start Fresh" }?.performClick(nil)
+            }
+            if self.wraps.isEmpty, reopened == 0, let i = self.deskIndex(names[0]) {
+                reopened = tick
+                DispatchQueue.main.async { self.show(i); if self.visible?.started != true { self.startWaiting() } }
+            }
+            if reopened > 0, tick == reopened + 12 {
+                say("\(names[0]) now shows: " + (self.sessions[names[0]]?.screenText(lines: 6) ?? "not running").replacingOccurrences(of: "\n", with: " / "))
+                exit(0)
+            }
+            if tick > 170 { say("gave up"); exit(1) }
+        }
+    }
+
+    /// What comes next, typed into a fresh conversation once it is up, for
+    /// the person to send. Not if they have started on something themselves.
+    func typeNext(_ s: DeskSession, _ next: String, tries: Int = 20) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak s] in
+            guard let self, let s, self.sessions[s.desk.name] === s, !s.holdsDraft, !s.isWorkingOnAsked else { return }
+            let quiet = s.lastOutput.map { Date().timeIntervalSince($0) >= 3 } ?? false
+            if s.started, quiet, !s.isBlocked, s.agentAlive() {
+                s.typeOnBehalf(Array(RemoteOpen.typable(WrapUp.pickUp(next: next)).utf8))
+            } else if tries > 0 { self.typeNext(s, next, tries: tries - 1) }
         }
     }
 
@@ -2550,7 +2703,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         move(&inventoryNews); move(&lastVisited); move(&memory)
         move(&lastActivity); move(&lastAlerted); move(&phoneAlerted); move(&noticePhoned)
         move(&prBannered); move(&ui.prDismissed)
-        move(&wrapNotes); move(&ui.wrapNoted); move(&ui.wrappedUp); move(&lastAnswer); move(&chatSources)
+        move(&wrapNotes); move(&ui.wrapNoted); move(&ui.wrappedUp); move(&ui.wrapNext); move(&wraps); move(&lastAnswer); move(&chatSources)
         if cutOff.remove(old) != nil { cutOff.insert(new) }
         helperLists.removeValue(forKey: old); helperReaders.removeValue(forKey: old)
         helpersWindows[old]?.close()        // it is titled and fed by the old name
@@ -2571,6 +2724,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         Notice.clear(desk: name)
         prBannered.removeValue(forKey: name); ui.prDismissed.removeValue(forKey: name)
         wrapNotes.removeValue(forKey: name); ui.wrapNoted.removeValue(forKey: name); ui.wrappedUp.removeValue(forKey: name)
+        ui.wrapNext.removeValue(forKey: name); wraps.removeValue(forKey: name)
         lastAnswer.removeValue(forKey: name); chatSources.removeValue(forKey: name); cutOff.remove(name)
         helperLists.removeValue(forKey: name); helperReaders.removeValue(forKey: name)
         helpersWindows[name]?.close()
@@ -3717,7 +3871,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                                                         eventType: CGEventType(rawValue: ~0)!) : 0
             var forPhones: [(desk: String, kind: WebPush.Kind)] = []
             for (name, s) in self.sessions where self.desks.contains(where: { $0.name == name }) {
-                if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.snapshotTurn(s) } } }
+                if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }
                 s.dropRepaint()
                 let a = s.activity
                 if self.ui.notifyDesks, !CommandLine.arguments.contains("--snapshot") {
@@ -3741,6 +3895,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                        updateTip: s.started ? self.agentBehind[name]?.tip(agent: AgentOffer.shortName(s.desk.runtime)) : nil,
                                        cutOff: s.started && self.cutOff.contains(name),
                                        wrapUp: s.started ? self.wrapNotes[name] ?? 0 : 0)
+                if self.wraps[name] != nil, a != .blocked { map[name]?.showWrapping() }
                 if a == .ready || a == .blocked { waiting += 1 }
             }
             // Asleep: no session, but the row should say why it isn't running.
@@ -3750,6 +3905,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 self.ui.save()
             }
             for n in self.ui.sleeping where map[n] == nil { map[n] = DeskStatus(asleep: true) }
+            for n in self.ui.wrappedUp.keys where map[n] == nil { map[n] = DeskStatus(detail: WrapUp.done) }
             // On another machine: say which, and whether it answered (RemoteDesk).
             for d in self.desks { if let h = d.host {
                 var st = map[d.name] ?? DeskStatus()

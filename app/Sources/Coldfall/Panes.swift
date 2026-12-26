@@ -991,6 +991,8 @@ final class DeskSession {
     var isBlocked: Bool { activityState.needsYou }
     /// You're partway through typing a message into the agent.
     var holdsDraft: Bool { activityState.holdsDraft() }
+    /// You sent it something and haven't seen the answer.
+    var isWorkingOnAsked: Bool { activityState.asked }
     /// Whether the done hook speaks for this desk.
     var isSignaled: Bool { activityState.signaled }
     var alertEvent: Date? { activityState.alertEvent }

@@ -44,6 +44,10 @@ struct DeskStatus: Equatable {
     var host: String?
     var unreachable = false
 
+    /// Saving its notes before it stops: that takes the place of the other
+    /// notes beside the name.
+    mutating func showWrapping() { detail = WrapUp.working; update = nil; wrapUp = 0 }
+
     /// Equal when it would draw the same. The time of the last output goes
     /// by its label ("2m"): compared exactly, every desk printing anything
     /// differed on every 0.35s tick and was restyled each time.

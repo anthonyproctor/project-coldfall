@@ -38,14 +38,14 @@ public enum WrapNote {
     }
 
     public static let menuTitle = "Wrap Up for a Fresh Start…"
-    public static let menuSubtitle = "It saves what matters to its notes, then you open it on a clean conversation. The old one is kept."
+    public static let menuSubtitle = "It saves what matters to its notes and stops. Opening it again starts clean; the old conversation is kept."
 
     /// Before asking the desk to save its notes: this types into it.
     public static func question(desk: String, count: Int) -> (title: String, body: String) {
         ("Wrap up \(desk)?",
          (count > 0 ? "Its conversation has been summarised \(count) times this week. " : "")
-            + "\(desk) is asked to save what's worth keeping to its notes. Then you decide whether to stop it, "
-            + "and opening it again offers a clean conversation. Nothing is deleted.")
+            + "\(desk) is asked to save what matters to its notes, and it stops once it confirms they're saved. "
+            + "Opening it again offers a clean conversation. Nothing is deleted.")
     }
 
     // As Claude writes the record. The same words quoted inside a message
