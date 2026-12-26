@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.88] - 2026-12-26
+
+Reminders that look like reminders, and Activity cards that open the right place
+
 ### Changed
 
 - A note a desk leaves you (`coldfall-cli notify`) shows as "Reminder from hub", under Reminders in Activity, rather than as
@@ -1926,7 +1930,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.87...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.88...HEAD
+[0.3.88]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.87...v0.3.88
 [0.3.87]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.86...v0.3.87
 [0.3.86]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.85...v0.3.86
 [0.3.85]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.84...v0.3.85
