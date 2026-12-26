@@ -23,6 +23,10 @@ final class FeedPanel: NSObject {
         var unread: String = PromptCheck.unread(nil, read: [:])
         /// The desk's own notice (coldfall-cli notify), not a question on its screen.
         var notice: Bool = false
+        /// When that was put up.
+        var noticeAt: Double? = nil
+        /// That notice says why the desk stayed open when it was wrapped up.
+        var stayedOpen: Bool = false
         /// A pull request with a failing check or a review asking for changes (PRWatch).
         var pr: PRWatch.Alert? = nil
         /// The Mac almost out of memory (see MacMemory), with what can be done.
@@ -39,6 +43,15 @@ final class FeedPanel: NSObject {
             /// Button titles, the first the main one.
             let buttons: [String]
         }
+    }
+    /// The same card's kind, for Activity.
+    static func kind(_ it: Item) -> ActivityModel.Kind {
+        if it.relay != nil { return .message }
+        if it.notice { return it.stayedOpen ? .stayedOpen : .reminder }
+        if it.pr != nil { return .pullRequest }
+        if it.memory != nil { return .memory }
+        if it.setup != nil { return .setup }
+        return it.sourcing != nil ? .sourcing : .question
     }
     enum RelayChoice { case approve, edit, drop }
 

@@ -10,6 +10,9 @@ final class ActivityView: NSView {
     var onAnswer: ((String, Prompt, Prompt.Option) -> String?)?
     var onOpen: ((String) -> Void)?
     var onNeedsYou: (() -> Void)?
+    /// A card's main button, for what isn't a question; and Dismiss.
+    var onMain: ((ActivityModel.Need) -> Void)?
+    var onDismiss: ((ActivityModel.Need) -> Void)?
     var onHelpers: ((String) -> Void)?
 
     private let scroll = NSScrollView()
@@ -57,6 +60,8 @@ final class ActivityView: NSView {
     func update(needs: [ActivityModel.Need], busy: [ActivityModel.Busy], helpers: [Helpers.Helper],
                 limits: [VendorLimits], now: Double = Date().timeIntervalSince1970) {
         let next = ActivityModel.Drawn(needs: needs, busy: busy, helpers: helpers, limits: limits, now: now)
+        // In the order drawn: what waits, then reminders.
+        let needs = needs.filter(\.waits) + needs.filter { !$0.waits }
         let ago = (needs.map(\.since) + busy.map(\.since) + helpers.map { Optional($0.lastAt) }).map { ActivityModel.ago($0, now: now) }
         if next == drawn {
             for (l, t) in zip(times, ago) where l.stringValue != t { l.stringValue = t }
@@ -74,16 +79,16 @@ final class ActivityView: NSView {
         }
         let title = NSTextField(labelWithString: "Activity")
         title.font = .systemFont(ofSize: 15, weight: .semibold)
-        let sum = NSTextField(labelWithString: ActivityModel.summary(needs: needs.count, busy: busy.count))
+        let waiting = needs.filter(\.waits), notes = needs.filter { !$0.waits }
+        let sum = NSTextField(labelWithString: ActivityModel.summary(needs: waiting.count, busy: busy.count, reminders: notes.count))
         sum.font = .systemFont(ofSize: 11.5)
-        sum.textColor = needs.isEmpty ? .secondaryLabelColor : .systemOrange
+        sum.textColor = waiting.isEmpty ? .secondaryLabelColor : .systemOrange
         add(title, fill: false); add(sum, fill: false)
         stack.setCustomSpacing(2, after: title)
         stack.setCustomSpacing(10, after: sum)
 
-        if !needs.isEmpty {
-            add(Self.heading("Needs you", count: needs.count))
-            for n in needs {
+        func cards(_ list: [ActivityModel.Need]) {
+            for n in list {
                 let c = NeedCard(n, now: now)
                 times.append(c.ago)
                 c.onOption = { [weak self] o in
@@ -92,10 +97,13 @@ final class ActivityView: NSView {
                     if self?.onAnswer?(n.desk, asked, o) != nil { NSSound.beep(); self?.onNeedsYou?() }
                 }
                 c.onOpen = { [weak self] in self?.onOpen?(n.desk) }
-                c.onNeedsYou = { [weak self] in self?.onNeedsYou?() }
+                c.onMain = { [weak self] in self?.onMain?(n) }
+                c.onDismiss = { [weak self] in self?.onDismiss?(n) }
                 add(c)
             }
         }
+        if !waiting.isEmpty { add(Self.heading("Needs you", count: waiting.count)); cards(waiting) }
+        if !notes.isEmpty { add(Self.heading("Reminders", count: notes.count)); cards(notes) }
         if !busy.isEmpty {
             add(Self.heading("Working", count: busy.count))
             for b in busy {
@@ -175,11 +183,13 @@ final class ActivityView: NSView {
 }
 
 /// A desk waiting on you: orange; its answers as buttons when there are few
-/// enough, then Open Desk. Anything else waiting points at Needs You.
+/// enough, then Open Desk. Anything else goes straight to what it is about.
+/// A reminder is grey: nothing is held up by it.
 private final class NeedCard: NSView {
     var onOption: ((Prompt.Option) -> Void)?
     var onOpen: (() -> Void)?
-    var onNeedsYou: (() -> Void)?
+    var onMain: (() -> Void)?
+    var onDismiss: (() -> Void)?
     private var options: [Prompt.Option] = []
     let ago = ActivityView.label("", size: 10.5, color: .tertiaryLabelColor)
 
@@ -187,9 +197,11 @@ private final class NeedCard: NSView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         options = n.options
-        ActivityView.card(self, border: NSColor.systemOrange.withAlphaComponent(0.7), wash: NSColor.systemOrange.withAlphaComponent(0.07))
-        let name = ActivityView.label(n.desk, size: 12.5, weight: .semibold)
-        let tag = HelperTag("NEEDS YOU", color: .systemOrange)
+        let ink: NSColor = n.waits ? .systemOrange : .secondaryLabelColor
+        ActivityView.card(self, border: ink.withAlphaComponent(n.waits ? 0.7 : 0.35), wash: ink.withAlphaComponent(0.07))
+        let name = ActivityView.label(n.title, size: 12.5, weight: .semibold)
+        let tag = HelperTag(n.tag, color: ink)
+        tag.isHidden = n.kind == .reminder      // the title says it
         ago.stringValue = ActivityModel.ago(n.since, now: now)
         let what = NSTextField(wrappingLabelWithString: n.what)
         what.font = .systemFont(ofSize: 11.5)
@@ -201,8 +213,9 @@ private final class NeedCard: NSView {
             b.tag = i
             buttons.append(b)
         }
-        if n.options.isEmpty { buttons.append(ActivityView.button("Open Needs You", primary: true, target: self, action: #selector(needsYou))) }
+        if let m = n.main { buttons.append(ActivityView.button(m, primary: true, target: self, action: #selector(goMain))) }
         if n.isDesk { buttons.append(ActivityView.button("Open Desk", primary: false, target: self, action: #selector(open))) }
+        if n.dismisses { buttons.append(ActivityView.button("Dismiss", primary: false, target: self, action: #selector(dismiss))) }
         let row = NSStackView(views: buttons); row.spacing = 6
         // Long answers go one under another rather than off the edge.
         if n.options.count > 1 { row.orientation = .vertical; row.alignment = .leading }
@@ -220,7 +233,8 @@ private final class NeedCard: NSView {
     required init?(coder: NSCoder) { nil }
     @objc private func pick(_ b: NSButton) { if options.indices.contains(b.tag) { onOption?(options[b.tag]) } }
     @objc private func open() { onOpen?() }
-    @objc private func needsYou() { onNeedsYou?() }
+    @objc private func goMain() { onMain?() }
+    @objc private func dismiss() { onDismiss?() }
 }
 
 /// A desk at work: what it says it's doing, its model and helpers, and Open.

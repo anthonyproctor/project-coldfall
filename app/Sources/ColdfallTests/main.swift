@@ -3050,6 +3050,22 @@ do {
     eq("activity: helpers working on any desk, newest first, named with their desk",
        ActivityModel.helpers(byDesk, now: hnow).map(\.kind), ["docs · general-purpose", "api · web-fetch"])
     eq("activity: the summary", ActivityModel.summary(needs: 1, busy: 2), "1 needs you · 2 working")
+    eq("activity: reminders are counted apart", ActivityModel.summary(needs: 0, busy: 1, reminders: 2), "2 reminders · 1 working")
+    eq("activity: two need you", ActivityModel.summary(needs: 2, busy: 0), "2 need you")
+    eq("activity: one reminder alone", ActivityModel.summary(needs: 0, busy: 0, reminders: 1), "1 reminder")
+    do {
+        func n(_ k: ActivityModel.Kind, desk: Bool = true) -> ActivityModel.Need { .init(desk: "hub", what: "w", options: [], since: nil, isDesk: desk, kind: k) }
+        eq("activity: a desk's note is a reminder, not a wait", [n(.reminder).title, n(.reminder).tag], ["Reminder from hub", "REMINDER"])
+        check("activity: nothing is held up by one", !n(.reminder).waits && !n(.stayedOpen).waits && n(.question).waits && n(.memory).waits)
+        eq("activity: the main button goes to what it's about",
+           [ActivityModel.Kind.memory, .pullRequest, .message, .setup, .sourcing, .question].map { n($0, desk: false).main },
+           ["Open Memory", "Open Pull Request", "Review Message", "See What It Found", "See Task", "Open Needs You"])
+        check("activity: every card has a button that does something", [ActivityModel.Kind.question, .reminder, .stayedOpen, .memory, .pullRequest, .message, .setup, .sourcing]
+            .allSatisfy { k in n(k, desk: false).main != nil && (n(k).main != nil || n(k).isDesk) })
+        check("activity: a question can't be dismissed, a reminder can", !n(.question).dismisses && !n(.message).dismisses && n(.reminder).dismisses && n(.memory).dismisses)
+        check("activity: a change of kind redraws", ActivityModel.Drawn(needs: [n(.reminder)], busy: [], helpers: [], limits: [], now: 0)
+              != ActivityModel.Drawn(needs: [n(.question)], busy: [], helpers: [], limits: [], now: 0))
+    }
     eq("activity: and when all is quiet", ActivityModel.summary(needs: 0, busy: 0), "Nothing waiting, nothing working")
     eq("activity: time since, short", [ActivityModel.ago(hnow - 20, now: hnow), ActivityModel.ago(hnow - 300, now: hnow), ActivityModel.ago(nil, now: hnow)], ["20s", "5m", ""])
 

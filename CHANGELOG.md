@@ -8,6 +8,15 @@ opens this file.
 
 ## [Unreleased]
 
+### Changed
+
+- A note a desk leaves you (`coldfall-cli notify`) shows as "Reminder from hub", under Reminders in Activity, rather than as
+  a desk that needs you. It still stays when the desk is stopped, until you dismiss it or a day passes.
+- Activity's cards can be dismissed there, and their main button goes straight to what the card is about: Open Memory, Open
+  Pull Request, Review Message.
+- A desk that left a reminder and is working shows under Working too.
+- "Stayed open" after Wrap Up & Stop goes away once you stop that desk.
+
 ## [0.3.87] - 2026-12-26
 
 Wrap Up & Stop in one click

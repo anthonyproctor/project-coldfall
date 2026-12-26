@@ -18,9 +18,56 @@ public enum ActivityModel {
         public let prompt: Prompt?
         /// False for a card about the Mac, the setup or a repository: there is no desk to open.
         public let isDesk: Bool
-        public init(desk: String, what: String, options: [Prompt.Option], since: Double?, prompt: Prompt? = nil, isDesk: Bool = true) {
+        public let kind: Kind
+        public init(desk: String, what: String, options: [Prompt.Option], since: Double?, prompt: Prompt? = nil, isDesk: Bool = true,
+                    kind: Kind = .question) {
             self.desk = desk; self.what = what; self.options = options; self.since = since; self.prompt = prompt; self.isDesk = isDesk
+            self.kind = kind
         }
+
+        /// What the card is headed with.
+        public var title: String { kind == .reminder ? "Reminder from \(desk)" : desk }
+        /// The small tag beside it. A desk that left a note isn't waiting on you.
+        public var tag: String {
+            switch kind {
+            case .reminder: return "REMINDER"
+            case .stayedOpen: return "STAYED OPEN"
+            default: return "NEEDS YOU"
+            }
+        }
+        /// The main button, which goes straight to what the card is about.
+        /// Nil when its own answers are the buttons, or Open Desk is.
+        public var main: String? {
+            switch kind {
+            case .question: return options.isEmpty ? "Open Needs You" : nil
+            case .reminder, .stayedOpen: return isDesk ? nil : "Open Needs You"
+            case .memory: return "Open Memory"
+            case .pullRequest: return "Open Pull Request"
+            case .message: return "Review Message"
+            case .setup: return "See What It Found"
+            case .sourcing: return "See Task"
+            }
+        }
+        /// Whether it can be put away from here. A question can only be answered.
+        public var dismisses: Bool {
+            switch kind {
+            case .reminder, .stayedOpen, .memory, .pullRequest, .setup: return true
+            case .question, .message, .sourcing: return false
+            }
+        }
+        /// Whether something is held up until you act.
+        public var waits: Bool { kind != .reminder && kind != .stayedOpen }
+    }
+
+    /// What put a card up.
+    public enum Kind: Equatable {
+        /// A question on the desk's own screen.
+        case question
+        /// A note a desk left (`coldfall-cli notify`). It outlives the desk being stopped.
+        case reminder
+        /// Why a desk didn't stop when it was wrapped up (WrapUp).
+        case stayedOpen
+        case memory, pullRequest, message, setup, sourcing
     }
 
     public struct Busy: Equatable {
@@ -56,10 +103,11 @@ public enum ActivityModel {
     }
 
     /// The line under "Activity": "1 needs you · 2 working", or that all is quiet.
-    public static func summary(needs: Int, busy: Int) -> String {
-        if needs == 0 && busy == 0 { return "Nothing waiting, nothing working" }
+    public static func summary(needs: Int, busy: Int, reminders: Int = 0) -> String {
+        if needs == 0 && busy == 0 && reminders == 0 { return "Nothing waiting, nothing working" }
         var parts: [String] = []
-        if needs > 0 { parts.append("\(needs) needs you") }
+        if needs > 0 { parts.append(needs == 1 ? "1 needs you" : "\(needs) need you") }
+        if reminders > 0 { parts.append(reminders == 1 ? "1 reminder" : "\(reminders) reminders") }
         if busy > 0 { parts.append("\(busy) working") }
         return parts.joined(separator: " · ")
     }
@@ -70,7 +118,7 @@ public enum ActivityModel {
     public struct Drawn: Equatable {
         let needs: [Need], busy: [Busy], helpers: [Helpers.Helper], quota: [String]
         public init(needs: [Need], busy: [Busy], helpers: [Helpers.Helper], limits: [VendorLimits], now: Double) {
-            self.needs = needs.map { Need(desk: $0.desk, what: $0.what, options: $0.options, since: nil, prompt: $0.prompt, isDesk: $0.isDesk) }
+            self.needs = needs.map { Need(desk: $0.desk, what: $0.what, options: $0.options, since: nil, prompt: $0.prompt, isDesk: $0.isDesk, kind: $0.kind) }
             self.busy = busy.map { Busy(desk: $0.desk, doing: $0.doing, model: $0.model, helpers: $0.helpers, since: nil) }
             self.helpers = helpers.map {
                 Helpers.Helper(id: $0.id, kind: $0.kind, task: $0.task, steps: Array($0.steps.suffix(1)),

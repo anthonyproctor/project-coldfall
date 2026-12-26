@@ -266,6 +266,28 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         activity.onAnswer = { [weak self] n, p, o in self?.answer(desk: n, asked: p, with: o) }
         activity.onOpen = { [weak self] n in self?.showDesk(named: n) }
         activity.onNeedsYou = { [weak self] in self?.openFeed() }
+        activity.onMain = { [weak self] n in
+            guard let self else { return }
+            switch n.kind {
+            case .memory: self.openMemory()
+            case .pullRequest:
+                guard let a = self.prShown.first(where: { $0.desk == n.desk }), let u = URL(string: a.pr.url), u.scheme == "https" else { self.openFeed(); return }
+                NSWorkspace.shared.open(u)
+            default: self.openFeed()
+            }
+        }
+        activity.onDismiss = { [weak self] n in
+            guard let self else { return }
+            switch n.kind {
+            case .reminder, .stayedOpen: self.feed.onDismiss?(n.desk)
+            case .memory: self.feed.onDismiss?(MemoryWindow.card)
+            case .pullRequest: if let a = self.prShown.first(where: { $0.desk == n.desk }) { self.feed.onDismissPR?(a) }
+            case .setup: self.feed.onDismissSetup?(self.ui.setup.shown(now: Date().timeIntervalSince1970))
+            default: return
+            }
+            // The press is still being let go of: draw it on the next turn.
+            DispatchQueue.main.async { self.refreshActivity() }
+        }
         activity.onHelpers = { [weak self] n in self?.showHelpers(n) }
         strip.onUpdate = { [weak self] in self?.updates.openRelease() }
         DeskSession.onHeaderDrag = { [weak self] s, pt, dropped in self?.headerDragged(s, to: pt, dropped: dropped) }
@@ -890,7 +912,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     av.update(
                         needs: [.init(desk: "api", what: "Do you want to run this command?\ngit push origin retry-fix",
                                       options: [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for git push"),
-                                                .init(key: "3", label: "No, and tell Claude what to do differently")], since: now - 20)],
+                                                .init(key: "3", label: "No, and tell Claude what to do differently")], since: now - 20),
+                                .init(desk: MemoryWindow.card, what: "The Mac is low on memory. docs is the biggest, at 3.1 GB.", options: [], since: nil,
+                                      isDesk: false, kind: .memory),
+                                .init(desk: "hub", what: "Call the plumber before noon. Reply to Sam about Saturday.", options: [], since: now - 1500, kind: .reminder),
+                                .init(desk: "docs", what: "docs stayed open: the full test runs until 12:50", options: [], since: now - 300, kind: .stayedOpen)],
                         busy: [.init(desk: "docs", doing: "Editing guides/rate-limits.md", model: "Sonnet 5.5", helpers: 0, since: now - 4),
                                .init(desk: "review", doing: "Running the test suite", model: "Opus 5.5", helpers: 2, since: now - 12)],
                         helpers: [Helpers.Helper(id: "h1", kind: "review · general-purpose", task: "Find every caller of the old client",
@@ -1239,10 +1265,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     }
                     // `--feed-notice`: plus a made-up notice from the last agent desk (coldfall-cli notify).
                     if CommandLine.arguments.contains("--feed-notice"), let o = me.desks.last(where: { $0.runtime != "shell" }) {
-                        list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: "needs you to do something",
+                        list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: "left you a reminder",
                                                    prompt: nil, tail: "Chrome is asking to allow remote debugging. Click Allow in the "
                                                    + "Chrome window on the Mac, then I'll carry on with the price check.",
-                                                   unread: "The desk asked for this itself. Dismiss it once it's done.", notice: true))
+                                                   unread: "It stays until you dismiss it or a day passes, even if the desk is stopped.", notice: true))
                     }
                     // `--feed-pr`: plus a made-up pull request with a failing check, from the first agent desk.
                     if CommandLine.arguments.contains("--feed-pr"), let o = me.desks.first(where: { $0.runtime != "shell" }),
@@ -2419,13 +2445,18 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }
         s.typeOnBehalf(RemoteOpen.keystrokes(WrapUp.prompt(code: code)))
         // Why it stayed open last time is old news now.
-        if Notice.all().contains(where: { $0.desk == d.name && $0.text.hasPrefix(WrapUp.stayed(d.name)) }) {
-            Notice.clear(desk: d.name); notifier.clearNotice(desk: d.name)
-        }
+        clearStayedOpen(d.name)
         // After the typing, which starts a turn of its own.
         wraps[d.name] = Wrapping(session: s, code: code, sent: Date())
         guard wrapTimer == nil else { return }
         wrapTimer = Timer.inEveryMode(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkWraps() }
+    }
+
+    /// Take down "stayed open", when it is wrapped up again or stopped. A
+    /// reminder the desk left stays: stopping it doesn't make that done.
+    func clearStayedOpen(_ name: String) {
+        guard Notice.all().contains(where: { $0.desk == name && $0.text.hasPrefix(WrapUp.stayed(name)) }) else { return }
+        Notice.clear(desk: name); notifier.clearNotice(desk: name)
     }
 
     /// Something was sent to a desk: yours, or another desk's.
@@ -2528,6 +2559,21 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             if self.wraps.isEmpty, reopened == 0, let i = self.deskIndex(names[0]) {
                 reopened = tick
                 DispatchQueue.main.async { self.show(i); if self.visible?.started != true { self.startWaiting() } }
+            }
+            // Stopping a desk takes its "stayed open" down; a reminder outlives
+            // the stop and goes when dismissed.
+            if reopened > 0, tick == reopened + 9, let s = self.sessions["stay"] {
+                self.endDesk(s.desk)
+                say("stopped stay: notice \(Notice.all().first { $0.desk == "stay" }?.text ?? "-")")
+                Notice.add(desk: names[0], text: "buy milk")
+                if let g = self.sessions[names[0]] {
+                    let d = g.desk; self.endDesk(d)
+                    let need = { self.feedItems().first { $0.desk == d.name } }
+                    say("stopped \(d.name): card \(need().map { "\($0.reason ?? "") / \($0.tail)" } ?? "-")")
+                    self.activity.onDismiss?(.init(desk: d.name, what: "buy milk", options: [], since: nil, kind: .reminder))
+                    say("dismissed: card \(need()?.tail ?? "-")")
+                }
+                exit(0)
             }
             if reopened > 0, tick == reopened + 12 {
                 say("\(names[0]) now shows: " + (self.sessions[names[0]]?.screenText(lines: 6) ?? "not running").replacingOccurrences(of: "\n", with: " / "))
@@ -2738,6 +2784,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         sessions.removeValue(forKey: d.name)
         memory.removeValue(forKey: d.name)
         closedDesks.closed(d.name)
+        clearStayedOpen(d.name)
         s.terminateAll()
         // One of several on screen: its place closes and the rest stay.
         if slots.count > 1, let k = slotIndex(of: s) {
@@ -4626,9 +4673,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                   unread: PromptCheck.unread(stamp(of: s), read: ui.choicesRead))
         } + Notice.all().compactMap { n in
             guard let d = desks.first(where: { $0.name == n.desk }), !d.hidden else { return nil }
-            return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: "needs you to do something",
+            let stayed = n.text.hasPrefix(WrapUp.stayed(n.desk))
+            return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: stayed ? "stayed open" : "left you a reminder",
                                   prompt: nil, tail: n.text,
-                                  unread: "The desk asked for this itself. Dismiss it once it's done.", notice: true)
+                                  unread: stayed ? "Stop it when you're ready." : "It stays until you dismiss it or a day passes, even if the desk is stopped.",
+                                  notice: true, noticeAt: n.time, stayedOpen: stayed)
         } + relayCards() + memoryCard() + setupCard() + sourcingCards() + prShown.compactMap { a in
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
@@ -5511,16 +5560,19 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         guard activityShowing else { return }
         let now = Date().timeIntervalSince1970
         let needs: [ActivityModel.Need] = feedItems().map { it in
-            let since = sessions[it.desk]?.lastOutput?.timeIntervalSince1970
+            let since = it.noticeAt ?? sessions[it.desk]?.lastOutput?.timeIntervalSince1970
             if let p = it.prompt {
                 let what = ([p.question] + p.context.prefix(2)).filter { !$0.isEmpty }.joined(separator: "\n")
                 return ActivityModel.Need(desk: it.desk, what: what, options: ActivityModel.options(p), since: since, prompt: p)
             }
             let first = it.tail.split(separator: "\n", omittingEmptySubsequences: true).last.map(String.init) ?? ""
-            let what = [it.reason, first].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-            return ActivityModel.Need(desk: it.desk, what: what.isEmpty ? "Waiting on you" : what, options: [], since: since, isDesk: desks.contains { $0.name == it.desk })
+            // A desk's own note is its words alone; the card says whose it is.
+            let what = (it.notice || it.memory != nil ? [it.tail] : [it.reason, first]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            return ActivityModel.Need(desk: it.desk, what: what.isEmpty ? "Waiting on you" : what, options: [], since: since,
+                                      isDesk: desks.contains { $0.name == it.desk }, kind: FeedPanel.kind(it))
         }
-        let waiting = Set(needs.map(\.desk))
+        // A desk that left a reminder may well be working.
+        let waiting = Set(needs.filter(\.waits).map(\.desk))
         let busy: [ActivityModel.Busy] = desks.compactMap { d in
             guard !d.hidden, !waiting.contains(d.name), let s = sessions[d.name], s.started,
                   lastActivity[d.name] == .working else { return nil }
