@@ -5990,7 +5990,6 @@ do {
     eq("drip: needs points at the blocked desk", c.desk, "docs")
     c.update(["api": .blocked, "docs": .blocked], at: t0.addingTimeInterval(23))
     eq("drip: two on questions, the first by name", c.desk, "api")
-    check("drip: the tip names the desk", c.tip.contains("api"))
 
     // Working into a question is not a finish.
     var q = Companion()
@@ -6011,6 +6010,48 @@ do {
     e.update(["api": .ready], at: t0.addingTimeInterval(1))
     e.update([:], at: t0.addingTimeInterval(2))
     eq("drip: no celebrating a desk that's gone", e.mood, .asleep)
+
+    // The cards under him.
+    func ask(_ context: [String], _ labels: [String] = ["Yes", "No"], q: String = "Run this command?") -> Prompt {
+        Prompt(question: q, context: context, options: labels.enumerated().map { .init(key: "\($0.offset + 1)", label: $0.element) }) }
+    func need(_ d: String, _ p: Prompt? = nil, _ k: ActivityModel.Kind = .question, desk: Bool = true) -> ActivityModel.Need {
+        .init(desk: d, what: "w", options: ActivityModel.options(p), since: nil, prompt: p, isDesk: desk, kind: k) }
+    func busy(_ d: String) -> ActivityModel.Busy { .init(desk: d, doing: "x", model: nil, helpers: 0, since: nil) }
+    let hand = DripCards.deal(needs: [need("hub", nil, .reminder), need("api", ask(["git push"]))], finished: [("docs", "Guide"), ("api", "old")], busy: [busy("site")])
+    eq("cards: what waits first, then finished, reminders, working", hand.cards.map(\.title), ["api", "docs", "hub", "site"])
+    eq("cards: a desk that is asking isn't also finished", hand.cards.filter { $0.title == "api" }.count, 1)
+    eq("cards: a short question can be answered there", hand.cards[0].options.map(\.label), ["Yes", "No"])
+    eq("cards: and shows all of what it is about", hand.cards[0].what, "Run this command?\ngit push")
+    func answers(_ p: Prompt) -> Int { DripCards.deal(needs: [need("a", p)], finished: [], busy: []).cards[0].options.count }
+    eq("cards: no Yes on a command too long to show", answers(ask([String(repeating: "x", count: 200)])), 0)
+    eq("cards: nor on one with too many lines", answers(ask(["a", "b", "c", "d", "e"])), 0)
+    eq("cards: nor where some may have been cut already", answers(ask(Array(repeating: "a", count: Prompt.maxContext), q: "")), 0)
+    eq("cards: nor with an answer too long to read", answers(ask(["a"], ["Yes", String(repeating: "y", count: 90)])), 0)
+    eq("cards: nor on an edit, whose diff is further up the screen", answers(ask(["  12 + let x = 1"], q: "Do you want to make this edit to main.swift?")), 0)
+    eq("cards: nor on a new file", answers(ask(["notes.md"], q: "Do you want to create notes.md?")), 0)
+    eq("cards: a command that writes is shown whole, so it can", answers(ask(["git push"], q: "Do you want to proceed?")), 2)
+    eq("cards: nor with more answers than fit", answers(ask(["a"], ["1", "2", "3", "4"])), 0)
+    let long = DripCards.deal(needs: [need("a", ask([String(repeating: "x", count: 400)]))], finished: [], busy: []).cards[0]
+    check("cards: that one says to open it", long.label.contains("read it all") && long.desk == "a" && long.what.count == 180)
+    let mac = DripCards.deal(needs: [need("Mac memory", nil, .memory, desk: false)], finished: [], busy: []).cards[0]
+    check("cards: one that isn't a desk opens what it's about", mac.desk == nil && mac.label == "Open Memory" && mac.need?.kind == .memory)
+    let many = DripCards.deal(needs: [], finished: [], busy: (1...7).map { busy("d\($0)") })
+    check("cards: four, and how many more", many.cards.count == 4 && many.more == 3)
+    check("cards: none is fine", DripCards.deal(needs: [], finished: [], busy: []) == DripCards.Hand(cards: [], more: 0))
+    check("cards: a button that just slid under the pointer takes no press", !DripCards.canPress(drawnFor: 0.3) && DripCards.canPress(drawnFor: 0.8))
+    var h = DripCards.Hover()
+    h.update(near: true, pressed: false, at: 0); h.update(near: true, pressed: false, at: 0.1)
+    check("cards: going past doesn't open them", !h.isOpen)
+    h.update(near: false, pressed: false, at: 0.12); h.update(near: true, pressed: false, at: 0.2); h.update(near: true, pressed: false, at: 0.3)
+    check("cards: and the wait starts over", !h.isOpen)
+    h.update(near: true, pressed: false, at: 0.4)
+    check("cards: staying does", h.isOpen)
+    h.update(near: false, pressed: false, at: 1); h.update(near: false, pressed: false, at: 1.3); h.update(near: true, pressed: false, at: 1.35)
+    check("cards: a slip off the edge doesn't close them", h.isOpen)
+    h.update(near: false, pressed: false, at: 2); h.update(near: false, pressed: false, at: 2.5)
+    check("cards: leaving does", !h.isOpen)
+    for x in 0..<20 { h.update(near: true, pressed: true, at: 3 + Double(x) / 10) }
+    check("cards: dragging something past doesn't open them", !h.isOpen)
 
     // Where the notch is.
     eq("notch: between the two menu bar areas, at the top",

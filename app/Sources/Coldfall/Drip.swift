@@ -1,23 +1,23 @@
 import AppKit
 import ColdfallCore
 
-/// Drip: a soft blob that lives at the notch and shows, at a glance, what the
-/// desks are doing (see `Companion` in the core).
+/// Drip: a small black abominable snowman who lives at the notch and shows,
+/// at a glance, what the desks are doing (see `Companion` in the core).
 ///
-/// The notch is a hole in the screen: nothing drawn inside it shows. So Drip
+/// The notch is a hole in the screen: nothing drawn inside it shows. So he
 /// lives in a black wing that extends the notch to the right along the menu
-/// bar, roaming in it and tucking back into the notch at the end. When a desk
-/// needs you, it hangs down below the wing as an amber drop.
+/// bar. At that size only his head and shoulders can be read, so that is what
+/// shows there; when a desk needs you he hangs below the wing by his hands,
+/// all of him. Pointing at him drops the cards (`DripCards`).
 ///
 /// It is a see-through window laid over the notch and the wing. It never
-/// takes the keys and never activates Coldfall on its own; only a click on
-/// it does.
+/// takes the keys and never activates Coldfall on its own; only a click does.
 final class DripWindow {
     /// How far right of the notch the window reaches, in notch-layout points
     /// (the wing at its widest, and room for sparkles past it).
     static let side: CGFloat = 112
-    /// How far below the notch: room for the drop.
-    static let below: CGFloat = 30
+    /// How far below the notch: room for him to hang.
+    static let below: CGFloat = 54
 
     private var panel: NSPanel?
     let view = DripView()
@@ -49,6 +49,8 @@ final class DripWindow {
     }
 
     func hide() {
+        closeCards()
+        hoverTimer?.invalidate(); hoverTimer = nil
         panel?.orderOut(nil)
         view.running = false
         if let o = screenObserver { NotificationCenter.default.removeObserver(o); screenObserver = nil }
@@ -56,7 +58,91 @@ final class DripWindow {
 
     func set(_ c: Companion) {
         if view.mood != c.mood { view.mood = c.mood }
-        if view.toolTip != c.tip { view.toolTip = c.tip }     // set each tick otherwise
+    }
+
+    // MARK: - the cards under him
+
+    /// What to show, asked each second while they are open.
+    var cards: (() -> DripCards.Hand)?
+    /// A card clicked, and an answer pressed: nil when it was sent, else why not.
+    var onCard: ((DripCards.Card) -> Void)?
+    var onAnswer: ((DripCards.Card, Prompt.Option) -> String?)?
+    var onDismiss: ((DripCards.Card) -> Void)?
+    var onMore: (() -> Void)?
+
+    /// Where the pointer is; the self-test says so itself.
+    var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+    var cardTiles: [DripCardsView.Tile] { hover.isOpen ? cardsView.tiles : [] }
+    var cardsFrame: NSRect? { hover.isOpen ? cardsPanel?.frame : nil }
+    /// The middle of the wing, on screen.
+    var home: NSPoint? { panel.map { NSPoint(x: $0.frame.minX + view.notchWidth + 20, y: $0.frame.maxY - 8) } }
+
+    private var hover = DripCards.Hover()
+    private var hoverTimer: Timer?
+    private var cardsPanel: NSPanel?
+    private let cardsView = DripCardsView()
+    private var cardsAt = 0.0
+
+    /// The pointer came onto him: look ten times a second until it has gone
+    /// and the cards are shut. Nothing runs otherwise.
+    private func watchPointer() {
+        guard hoverTimer == nil else { return }
+        hoverTimer = Timer.inEveryMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.followPointer() }
+    }
+
+    private func followPointer() {
+        guard let p = panel, p.isVisible else { closeCards(); hoverTimer?.invalidate(); hoverTimer = nil; return }
+        let at = pointer(), now = CACurrentMediaTime(), was = hover.isOpen
+        var near = view.hot.contains { p.convertToScreen(view.convert($0, to: nil)).insetBy(dx: 0, dy: -1).contains(at) }
+        if hover.isOpen, let c = cardsPanel {
+            // The cards, him, and the way from one to the other.
+            let keep = c.frame.insetBy(dx: -8, dy: -8)
+            near = near || keep.contains(at) || (at.y >= keep.maxY && at.x >= min(keep.minX, p.frame.minX) && at.x <= max(keep.maxX, p.frame.maxX))
+        }
+        hover.update(near: near, pressed: NSEvent.pressedMouseButtons != 0, at: now)
+        if hover.isOpen != was { hover.isOpen ? openCards() : closeCards() }
+        if hover.isOpen, now - cardsAt >= 1, NSEvent.pressedMouseButtons == 0 { fillCards() }
+        if !hover.isOpen, !near { hoverTimer?.invalidate(); hoverTimer = nil }
+    }
+
+    private func openCards() {
+        let p = cardsPanel ?? makeCards()
+        fillCards()
+        p.alphaValue = 0
+        p.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { c in c.duration = 0.15; p.animator().alphaValue = 1 }
+        view.cardsOpen = true
+    }
+
+    func closeCards() {
+        hover.shut()
+        view.cardsOpen = false
+        cardsPanel?.orderOut(nil)
+    }
+
+    private func fillCards() {
+        cardsAt = CACurrentMediaTime()
+        guard let c = cardsPanel, let p = panel else { return }
+        cardsView.show(cards?() ?? DripCards.Hand(cards: [], more: 0))
+        let size = cardsView.fittingSize, n = CGRect(x: p.frame.minX, y: p.frame.maxY - view.notchHeight, width: view.notchWidth, height: view.notchHeight)
+        let screen = (NSScreen.screens.first { $0.frame.contains(CGPoint(x: n.midX, y: n.midY)) })?.frame ?? n
+        let x = min(max(n.midX - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
+        let f = NSRect(x: x, y: n.minY - 7 - size.height, width: size.width, height: size.height)
+        if c.frame != f { c.setFrame(f, display: true) }
+    }
+
+    private func makeCards() -> NSPanel {
+        let p = make(cardsView)
+        cardsPanel = p
+        cardsView.onCard = { [weak self] c in self?.closeCards(); self?.onCard?(c) }
+        cardsView.onAnswer = { [weak self] c, o in
+            let no = self?.onAnswer?(c, o)
+            if no == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if self?.hover.isOpen == true { self?.fillCards() } } }
+            return no
+        }
+        cardsView.onDismiss = { [weak self] c in self?.onDismiss?(c); DispatchQueue.main.async { self?.fillCards() } }
+        cardsView.onMore = { [weak self] in self?.closeCards(); self?.onMore?() }
+        return p
     }
 
     /// Over the notch and its wing, or nowhere on a Mac without one.
@@ -65,7 +151,9 @@ final class DripWindow {
         let k = n.height / 32
         let frame = NSRect(x: n.minX, y: n.minY - Self.below * k,
                            width: n.width + Self.side * k, height: n.height + Self.below * k)
-        let p = panel ?? make()
+        let p = panel ?? make(view)
+        panel = p
+        view.onHover = { [weak self] in self?.watchPointer() }
         p.setFrame(frame, display: true)
         view.notchHeight = n.height
         view.notchWidth = n.width
@@ -73,7 +161,7 @@ final class DripWindow {
         view.running = true
     }
 
-    private func make() -> NSPanel {
+    private func make(_ content: NSView) -> NSPanel {
         let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -86,8 +174,7 @@ final class DripWindow {
         // window is minimized: the notch is the one place still on screen.
         p.canHide = false
         p.becomesKeyOnlyIfNeeded = true
-        p.contentView = view
-        panel = p
+        p.contentView = content
         return p
     }
 }
@@ -96,10 +183,13 @@ final class DripWindow {
 /// spans x from 0 to `notchWidth`, and everything is laid out against a
 /// 32-point notch and scaled.
 final class DripView: NSView {
-    var mood: CompanionMood = .asleep { didSet { if mood != oldValue { needsDisplay = true } } }
-    var notchHeight: CGFloat = 32 { didSet { needsDisplay = true } }
-    var notchWidth: CGFloat = 190 { didSet { needsDisplay = true } }
+    var mood: CompanionMood = .asleep { didSet { if mood != oldValue { needsDisplay = true; retrack() } } }
+    var notchHeight: CGFloat = 32 { didSet { needsDisplay = true; retrack() } }
+    var notchWidth: CGFloat = 190 { didSet { needsDisplay = true; retrack() } }
     var onClick: (() -> Void)?
+    var onHover: (() -> Void)?
+    /// The cards are down: he climbs back into the wing, out of their way.
+    var cardsOpen = false { didSet { if cardsOpen != oldValue { needsDisplay = true; retrack() } } }
     /// A fixed moment to draw, for snapshots; nil means the clock.
     var frozenAt: Double?
     var running = false {
@@ -118,13 +208,14 @@ final class DripView: NSView {
     override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { onClick?() }
-    override func resetCursorRects() { addCursorRect(blobRect, cursor: .pointingHand) }
+    override func mouseEntered(with event: NSEvent) { onHover?() }
+    override func resetCursorRects() { for r in hot { addCursorRect(r, cursor: .pointingHand) } }
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    /// Asleep, it breathes slowly: no need for thirty frames a second.
+    /// Asleep, he breathes slowly: no need for thirty frames a second.
     private func tick() {
-        // Nobody can see it (display asleep, screen locked, covered): no frames.
+        // Nobody can see him (display asleep, screen locked, covered): no frames.
         guard window?.occlusionState.contains(.visible) ?? false else { return }
         let now = CACurrentMediaTime()
         let every = mood == .asleep || reduceMotion ? 1.0 / 8 : 1.0 / 30
@@ -135,11 +226,26 @@ final class DripView: NSView {
     private var k: CGFloat { notchHeight / 32 }
     /// The notch's right edge, in layout points.
     private var edge: CGFloat { notchWidth / k }
+    private var wingTarget: CGFloat { mood == .asleep ? 56 : 82 }
+    /// Hanging below the wing, all of him.
+    private var hangs: Bool { mood == .needs && !cardsOpen }
 
-    /// Where Drip is, for the cursor: the wing, and the drop below it.
-    private var blobRect: NSRect {
-        NSRect(x: notchWidth - 8 * k, y: 0, width: (wing + 8) * k,
-               height: mood == .needs ? bounds.height : 32 * k)
+    /// Where he and the notch are: what a pointer has to be on. Only this,
+    /// not the see-through rest of the window.
+    var hot: [NSRect] {
+        var r = [NSRect(x: 0, y: 0, width: notchWidth + wingTarget * k, height: notchHeight)]
+        if hangs { r.append(NSRect(x: notchWidth + (wingTarget / 2 - 20) * k, y: notchHeight, width: 40 * k, height: 48 * k)) }
+        return r
+    }
+
+    private func retrack() {
+        updateTrackingAreas()
+        window?.invalidateCursorRects(for: self)
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for a in trackingAreas { removeTrackingArea(a) }
+        for r in hot { addTrackingArea(NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .activeAlways], owner: self)) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -154,11 +260,14 @@ final class DripView: NSView {
     /// For snapshots: each mood beside a stand-in notch over a stand-in
     /// wallpaper, side by side, at three times size, each at a moment that
     /// shows it well. The notch is painted over last, as the real one hides
-    /// whatever is drawn there.
-    static func sheet() -> NSBitmapImageRep {
-        let moods: [(CompanionMood, Double)] = [(.working, 0.3), (.done, 0.15), (.needs, 0.25), (.asleep, 0.5)]
+    /// whatever is drawn there. With `cards`, one screen with them down.
+    static func sheet(cards: DripCards.Hand? = nil) -> NSBitmapImageRep {
+        let moods: [(CompanionMood, Double)] = cards != nil ? [(.needs, 0.25)] : [(.working, 0.3), (.done, 0.15), (.needs, 0.25), (.asleep, 0.5)]
         let nw: CGFloat = 190
-        let cell = NSSize(width: nw + DripWindow.side + 40, height: 32 + DripWindow.below + 10), scale: CGFloat = 3
+        let deck = DripCardsView()
+        if let c = cards { deck.show(c); deck.setFrameSize(deck.fittingSize); deck.layoutSubtreeIfNeeded() }
+        let cell = NSSize(width: cards == nil ? nw + DripWindow.side + 40 : max(deck.frame.width + 60, nw + DripWindow.side + 260),
+                          height: 32 + DripWindow.below + 10 + (cards == nil ? 0 : deck.frame.height)), scale: CGFloat = 3
         let px = NSSize(width: cell.width * CGFloat(moods.count) * scale, height: cell.height * scale)
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(px.width), pixelsHigh: Int(px.height),
                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -168,17 +277,17 @@ final class DripView: NSView {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         for (i, (m, t)) in moods.enumerated() {
             let x0 = CGFloat(i) * cell.width
-            NSColor(calibratedRed: 0.17, green: 0.29, blue: 0.42, alpha: 1).setFill()
+            NSColor(calibratedRed: 0.80, green: 0.45, blue: 0.36, alpha: 1).setFill()
             NSRect(x: x0, y: 0, width: cell.width, height: cell.height).fill()
-            NSColor(calibratedWhite: 0.05, alpha: 0.35).setFill()
+            NSColor(calibratedWhite: 0.05, alpha: 0.25).setFill()
             NSRect(x: x0, y: cell.height - 32, width: cell.width, height: 32).fill()
             // Stand-in menu bar icons right of the notch, to see what the wing covers.
-            let nx = x0 + 20
+            let nx = cards == nil ? x0 + 20 : (cell.width - nw) / 2
             NSColor(calibratedWhite: 1, alpha: 0.75).setFill()
             for j in 0..<6 { NSRect(x: nx + nw + 14 + CGFloat(j) * 22, y: cell.height - 20, width: 10, height: 8).fill() }
             let v = DripView(frame: NSRect(x: 0, y: 0, width: nw + DripWindow.side, height: 32 + DripWindow.below))
             v.notchWidth = nw
-            v.mood = m; v.frozenAt = t
+            v.mood = m; v.frozenAt = t; v.cardsOpen = cards != nil
             let r = NSRect(x: nx, y: cell.height - 32 - DripWindow.below, width: v.frame.width, height: v.frame.height)
             NSGraphicsContext.saveGraphicsState()
             let tr = NSAffineTransform()
@@ -193,9 +302,18 @@ final class DripView: NSView {
             NSRect(x: nx, y: cell.height - 20, width: nw, height: 20).fill()
             NSColor(calibratedWhite: 0.09, alpha: 1).setFill()
             NSBezierPath(ovalIn: NSRect(x: nx + nw / 2 - 3.4, y: cell.height - 11 - 3.4, width: 6.8, height: 6.8)).fill()
-            let label = NSAttributedString(string: m.rawValue, attributes: [
-                .font: NSFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: NSColor(calibratedWhite: 1, alpha: 0.7)])
-            label.draw(at: NSPoint(x: x0 + 6, y: 4))
+            if cards != nil {
+                let b = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(deck.frame.width * scale), pixelsHigh: Int(deck.frame.height * scale), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                b.size = deck.frame.size
+                deck.cacheDisplay(in: deck.bounds, to: b)
+                b.draw(in: NSRect(x: (cell.width - deck.frame.width) / 2, y: cell.height - 39 - deck.frame.height, width: deck.frame.width, height: deck.frame.height),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } else {
+                let label = NSAttributedString(string: m.rawValue, attributes: [
+                    .font: NSFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: NSColor(calibratedWhite: 1, alpha: 0.85)])
+                label.draw(at: NSPoint(x: x0 + 6, y: 4))
+            }
         }
         NSGraphicsContext.restoreGraphicsState()
         return rep
@@ -203,12 +321,12 @@ final class DripView: NSView {
 
     // MARK: - drawing, in notch points (the notch is 32 tall and ends at `edge`)
 
-    private static let lilac = CGColor(red: 0.85, green: 0.80, blue: 1.0, alpha: 1)
-    private static let amber = CGColor(red: 1.0, green: 0.82, blue: 0.54, alpha: 1)
-    private static let ink = CGColor(red: 0.08, green: 0.06, blue: 0.14, alpha: 1)
+    private static func art(_ b64: String) -> NSImage? { Data(base64Encoded: b64).flatMap(NSImage.init(data:)) }
+    private static let walk = (art(DripArt.walk), art(DripArt.walkBlink)), peek = (art(DripArt.peek), art(DripArt.peekBlink)),
+                       hang = (art(DripArt.hang), art(DripArt.hangBlink)), cheer = art(DripArt.cheer), sleep = art(DripArt.sleep)
 
-    /// How far the wing reaches past the notch: narrower while Drip sleeps.
-    private var wing: CGFloat = 46
+    /// How far the wing reaches past the notch: narrower while he sleeps.
+    private var wing: CGFloat = 56
 
     /// The notch, carried on to the right along the menu bar: square at the
     /// screen's top edge, its bottom in line with the notch's, rounded at the
@@ -226,108 +344,57 @@ final class DripView: NSView {
         g.closePath(); g.fillPath()
     }
 
+    /// One picture, `h` tall, turned about its anchor: his feet, or his hands
+    /// when he hangs. `flip` -1 faces him the other way.
+    private func put(_ g: CGContext, _ img: NSImage?, x: CGFloat, y: CGFloat, h: CGFloat, turn: CGFloat = 0, flip: CGFloat = 1, squash: CGFloat = 1, byHands: Bool = false) {
+        guard let img, img.size.height > 0 else { return }
+        let w = h * img.size.width / img.size.height
+        g.saveGState()
+        g.translateBy(x: x, y: y); g.rotate(by: turn); g.scaleBy(x: flip * squash, y: 1 / squash)
+        img.draw(in: NSRect(x: -w / 2, y: byHands ? 0 : -h, width: w, height: h), from: .zero, operation: .sourceOver, fraction: 1,
+                 respectFlipped: true, hints: [.interpolation: NSNumber(value: NSImageInterpolation.high.rawValue)])
+        g.restoreGState()
+    }
+
     private func draw(in g: CGContext, t: Double, edge: CGFloat) {
-        let target: CGFloat = mood == .asleep ? 46 : 80
-        wing = frozenAt != nil ? target : wing + (target - wing) * 0.12
+        wing = frozenAt != nil ? wingTarget : wing + (wingTarget - wing) * 0.12
         drawWing(g, edge: edge, width: wing)
-        let floor: CGFloat = 30, mid = edge + wing / 2
-        var x = mid, cy: CGFloat = floor - 9, look: CGFloat = 0
-        g.setFillColor(mood == .needs ? Self.amber : Self.lilac)
-        switch mood {
-        case .working:
-            // Across the wing and back, tucking half into the notch at the end.
-            let reach = (wing - 6) / 2
-            x = edge + reach + reach * CGFloat(sin(t * 0.6))
-            look = cos(t * 0.6) > 0 ? 1.5 : -1.5
-            let w = CGFloat(sin(t * 4))
-            let rx = 13 * (1 + 0.06 * w), ry = 9 * (1 - 0.06 * w)
-            cy = floor - ry
-            dome(g, x: x, cy: cy, rx: rx, ry: ry, floor: floor)
-        case .done:
-            let p = (t * 1.5).truncatingRemainder(dividingBy: 1)
-            let hop = CGFloat(sin(p * .pi)) * 4
-            let land = CGFloat(max(0, 1 - p * 5))
-            let rx = 13 * (1 + 0.22 * land), ry = 9 * (1 - 0.22 * land)
-            cy = floor - ry - hop
-            g.addEllipse(in: CGRect(x: x - rx, y: cy - ry, width: rx * 2, height: ry * 2))
-            g.fillPath()
-        case .needs:
-            let yb: CGFloat = 32
-            let sw = CGFloat(sin(t * 2.6))
-            let bulbY = yb + 12 + sw * 2, br = 11 - sw * 0.6
-            // Spread along the wing's edge, a narrow neck, then the drop.
-            g.move(to: CGPoint(x: x - 13, y: yb - 2.5))
-            g.addCurve(to: CGPoint(x: x - 4, y: yb + 3), control1: CGPoint(x: x - 6, y: yb - 2), control2: CGPoint(x: x - 4, y: yb))
-            g.addCurve(to: CGPoint(x: x - br, y: bulbY), control1: CGPoint(x: x - 4, y: yb + 6), control2: CGPoint(x: x - br, y: bulbY - br * 0.7))
-            g.addArc(center: CGPoint(x: x, y: bulbY), radius: br, startAngle: .pi, endAngle: 0, clockwise: true)
-            g.addCurve(to: CGPoint(x: x + 4, y: yb + 3), control1: CGPoint(x: x + br, y: bulbY - br * 0.7), control2: CGPoint(x: x + 4, y: yb + 6))
-            g.addCurve(to: CGPoint(x: x + 13, y: yb - 2.5), control1: CGPoint(x: x + 4, y: yb), control2: CGPoint(x: x + 6, y: yb - 2))
-            g.closePath(); g.fillPath()
-            cy = bulbY - 1
-        case .asleep:
-            let b = CGFloat(sin(t * 1.4)) * 0.8
-            let rx = 15 + b, ry = 4.5 - b * 0.3
-            cy = floor - ry
-            dome(g, x: x, cy: cy, rx: rx, ry: ry, floor: floor)
-        }
-        if mood != .asleep {
-            g.setFillColor(CGColor(gray: 1, alpha: 0.55))
+        let mid = edge + wing / 2 - 2
+        let blinks = frozenAt == nil && t.truncatingRemainder(dividingBy: 3.7) < 0.13
+        func inWing(_ f: () -> Void) {
             g.saveGState()
-            g.translateBy(x: x - 6, y: cy - 4); g.rotate(by: -0.5)
-            g.addEllipse(in: CGRect(x: -2.6, y: -1.6, width: 5.2, height: 3.2)); g.fillPath()
+            g.clip(to: CGRect(x: edge - 24, y: 0, width: wing + 23, height: 31.5)); f()
             g.restoreGState()
         }
-        face(g, x: x, cy: cy, look: look, t: t)
-        switch mood {
-        case .done: sparkles(g, t: t, x: x, y: 8)
-        case .needs: bang(g, t: t, x: x + 15, y: 36)
-        case .asleep: zs(g, t: t, x: x + 10, y: 28)
-        case .working: break
-        }
-    }
-
-    /// A half-ellipse sitting on the wing's floor.
-    private func dome(_ g: CGContext, x: CGFloat, cy: CGFloat, rx: CGFloat, ry: CGFloat, floor: CGFloat) {
-        g.saveGState()
-        g.clip(to: CGRect(x: x - rx - 1, y: cy - ry - 1, width: rx * 2 + 2, height: floor - (cy - ry) + 1))
-        g.addEllipse(in: CGRect(x: x - rx, y: cy - ry, width: rx * 2, height: ry * 2))
-        g.fillPath()
-        g.restoreGState()
-        g.fill(CGRect(x: x - rx, y: cy, width: rx * 2, height: floor - cy))
-    }
-
-    private func face(_ g: CGContext, x: CGFloat, cy: CGFloat, look: CGFloat, t: Double) {
-        g.setFillColor(Self.ink); g.setStrokeColor(Self.ink)
-        g.setLineWidth(1.6); g.setLineCap(.round)
         switch mood {
         case .working:
-            let blink: CGFloat = t.truncatingRemainder(dividingBy: 3.6) < 0.12 ? 0.3 : 1
-            for d: CGFloat in [-4, 4] {
-                g.addEllipse(in: CGRect(x: x + d + look - 1.5, y: cy + 1 - 2.1 * blink, width: 3, height: 4.2 * blink))
+            // Stomping from one end of the wing to the other, half into the notch.
+            let step = CGFloat(sin(t * 5))
+            inWing {
+                put(g, blinks ? Self.walk.1 : Self.walk.0, x: mid + 17 * CGFloat(sin(t * 0.7)), y: 59 - abs(step) * 1.6, h: 56,
+                    turn: step * 0.05, flip: cos(t * 0.7) > 0 ? -1 : 1)
             }
-            g.fillPath()
         case .done:
-            for d: CGFloat in [-4, 4] {
-                g.addArc(center: CGPoint(x: x + d, y: cy + 2), radius: 2, startAngle: .pi * 1.1, endAngle: .pi * 1.9, clockwise: false)
-                g.strokePath()
-            }
+            let p = (t * 1.4).truncatingRemainder(dividingBy: 1)
+            inWing { put(g, Self.cheer, x: mid, y: 50 - CGFloat(sin(p * .pi)) * 2, h: 48, squash: p < 0.15 ? 1.05 : 1) }
+            sparkles(g, t: t, x: mid, y: 8)
         case .needs:
-            for d: CGFloat in [-4, 4] {
-                g.addEllipse(in: CGRect(x: x + d - 1.9, y: cy + 1.5 - 2.6, width: 3.8, height: 5.2))
+            if hangs {
+                put(g, blinks ? Self.hang.1 : Self.hang.0, x: mid, y: 29.5, h: 50, turn: CGFloat(sin(t * 2.2)) * 0.09, byHands: true)
+                bang(g, t: t, x: mid + 26, y: 46)
+            } else {
+                inWing { put(g, blinks ? Self.peek.1 : Self.peek.0, x: mid - 4, y: -6 + CGFloat(sin(t * 3)) * 0.6, h: 60, byHands: true) }
+                bang(g, t: t, x: mid + 25, y: 9)
             }
-            g.addEllipse(in: CGRect(x: x - 1.6, y: cy + 6.5 - 1.2, width: 3.2, height: 2.4))
-            g.fillPath()
         case .asleep:
-            for d: CGFloat in [-5, 5] {
-                g.addArc(center: CGPoint(x: x + d, y: cy), radius: 1.8, startAngle: .pi * 0.15, endAngle: .pi * 0.85, clockwise: false)
-                g.strokePath()
-            }
+            put(g, Self.sleep, x: mid - 2, y: 31.5, h: 21, squash: 1 + CGFloat(sin(t * 1.4)) * 0.025)
+            zs(g, t: t, x: mid + 14, y: 17)
         }
     }
 
     private func sparkles(_ g: CGContext, t: Double, x: CGFloat, y: CGFloat) {
         g.setFillColor(CGColor(red: 1, green: 0.91, blue: 0.65, alpha: 1))
-        for (dx, dy, ph) in [(-20.0, 4.0, 0.0), (18, 10, 1.3), (-12, 16, 2.4), (24, 0, 3.1)] {
+        for (dx, dy, ph) in [(-28.0, 4.0, 0.0), (27, 1, 1.3), (-27, 17, 2.4), (26, 16, 3.1)] {
             let a = max(0, sin(t * 5 + ph)); if a <= 0 { continue }
             let s = CGFloat(1.5 + a * 2.2), c = CGPoint(x: x + CGFloat(dx), y: y + CGFloat(dy))
             g.setAlpha(CGFloat(a))
@@ -342,22 +409,22 @@ final class DripView: NSView {
 
     private func bang(_ g: CGContext, t: Double, x: CGFloat, y: CGFloat) {
         g.setAlpha(CGFloat(0.55 + 0.45 * sin(t * 7)))
-        g.setFillColor(Self.amber)
+        g.setFillColor(CGColor(red: 1.0, green: 0.71, blue: 0.33, alpha: 1))
         g.fill(CGRect(x: x, y: y, width: 2.4, height: 7))
         g.fill(CGRect(x: x, y: y + 9, width: 2.4, height: 2.4))
         g.setAlpha(1)
     }
 
-    /// Small z's rising off a sleeping Drip, inside the wing.
+    /// Small z's rising off him asleep, inside the wing.
     private func zs(_ g: CGContext, t: Double, x: CGFloat, y: CGFloat) {
         for i in 0..<3 {
             let p = (t * 0.45 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-            let size = CGFloat(5 + p * 4)
+            let size = CGFloat(4 + p * 3)
             let s = NSAttributedString(string: "z", attributes: [
                 .font: NSFont.systemFont(ofSize: size, weight: .semibold),
                 .foregroundColor: NSColor(calibratedRed: 0.91, green: 0.93, blue: 0.98, alpha: CGFloat(max(0, 1 - p) * 0.9)),
             ])
-            s.draw(at: NSPoint(x: x + CGFloat(p) * 8, y: y - CGFloat(p) * 12 - size))
+            s.draw(at: NSPoint(x: x + CGFloat(p) * 5, y: y - CGFloat(p) * 7 - size))
         }
     }
 }

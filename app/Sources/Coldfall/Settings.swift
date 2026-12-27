@@ -300,9 +300,9 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
                                   target: self, action: #selector(toggleDrip(_:)))
         dripSwitch.state = UIState.load().dripOn ? .on : .off
         rtLines.append(dripSwitch)
-        rtLines.append(note("A little blob that lives by the camera on a Mac with a notch. It drifts about while "
-            + "desks work, hops when one finishes, hangs down in amber when one is waiting on a question, "
-            + "and sleeps when nothing runs. Click it to go to the desk it's reacting to."))
+        rtLines.append(note("A little black abominable snowman who lives by the camera on a Mac with a notch. He stomps about while "
+            + "desks work, throws his arms up when one finishes, hangs from the notch when one is waiting on a question, "
+            + "and sleeps when nothing runs. Point at him to see your desks and answer a question there; click him to go to the desk he's reacting to."))
         rtLines.append(caps("AGENTS FOUND ON DISK"))
         discoveredStack.orientation = .vertical
         discoveredStack.alignment = .leading

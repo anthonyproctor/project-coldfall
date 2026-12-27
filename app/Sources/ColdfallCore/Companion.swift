@@ -55,16 +55,6 @@ public struct Companion: Equatable {
             mood = .asleep; desk = nil
         }
     }
-
-    /// What hovering over Drip says.
-    public var tip: String {
-        switch mood {
-        case .needs: return "\(desk ?? "A desk") is waiting on a question. Click to go there."
-        case .done: return "\(desk ?? "A desk") just finished. Click to see it."
-        case .working: return "Desks are working."
-        case .asleep: return "Nothing's running."
-        }
-    }
 }
 
 /// Where the notch is, from what macOS says about the screen: the gap between

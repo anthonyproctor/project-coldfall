@@ -8,6 +8,14 @@ opens this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Drip is a small black abominable snowman now, with horns and one crooked fang. He stomps about while desks work, throws his arms up
+  when one finishes, and hangs from the notch by his hands when one is waiting on you.
+- Point at him and your desks drop down as cards: what waits on you first, then what just finished, reminders, and desks at
+  work. Click one to go there, or answer a question on its card. Answers show only when the whole question and its command
+  fit on the card, never for a file edit, and are sent only while the desk still asks it.
+
 ## [0.3.89] - 2026-12-26
 
 Scrolling in a desk no longer counts as writing in it

@@ -414,6 +414,22 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         if !CommandLine.arguments.contains("--snapshot") { connector.start() }
         drip.onClick = { [weak self] in self?.dripClicked() }
+        drip.cards = { [weak self] in self?.dripHand() ?? DripCards.Hand(cards: [], more: 0) }
+        drip.onCard = { [weak self] c in
+            guard let self else { return }
+            self.comeForward()
+            if let d = c.desk { self.showDesk(named: d) } else if let n = c.need { self.activity.onMain?(n) }
+        }
+        drip.onAnswer = { [weak self] c, o in
+            guard let self, let p = c.need?.prompt, let d = c.desk else { return "It has moved on. Click to open the desk." }
+            return self.answer(desk: d, asked: p, with: o)
+        }
+        drip.onDismiss = { [weak self] c in if let n = c.need { self?.activity.onDismiss?(n) } }
+        drip.onMore = { [weak self] in
+            guard let self else { return }
+            self.comeForward()
+            if !self.activityShowing { self.toggleActivity() }
+        }
         applyDrip()
         meter.onReport = { [weak self] r in self?.applyBudgets(r) }
 
@@ -898,6 +914,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 // `--drip`: Drip in each mood, in a stand-in notch, to <out>-drip.png.
                 if CommandLine.arguments.contains("--drip") {
                     guard let png = DripView.sheet().representation(using: .png, properties: [:]) else { exit(1) }
+                    // And the cards down, with made-up desks, to <out>-dripcards.png.
+                    let ask = Prompt(question: "Do you want to run this command?", context: ["git push origin retry-fix"],
+                                     options: [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again for git push commands"), .init(key: "3", label: "No")])
+                    let hand = DripCards.deal(needs: [.init(desk: "docs", what: "", options: ask.options, since: nil, prompt: ask),
+                                                      .init(desk: "hub", what: "Call the plumber before noon.", options: [], since: nil, kind: .reminder)],
+                                              finished: [("api", "Retry fix and its tests")],
+                                              busy: [.init(desk: "review", doing: "Reading the billing changes", model: nil, helpers: 0, since: nil),
+                                                     .init(desk: "site", doing: "Building", model: nil, helpers: 0, since: nil)])
+                    guard let cards = DripView.sheet(cards: hand).representation(using: .png, properties: [:]),
+                          (try? cards.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-dripcards.png"))) != nil else { exit(1) }
                     do { try png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-drip.png")) } catch { exit(1) }
                     exit(0)
                 }
@@ -1477,6 +1503,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         if !CommandLine.arguments.contains("--snapshot"),
            let g = CommandLine.arguments.firstIndex(of: "--wrap-selftest"), g + 1 < CommandLine.arguments.count {
             wrapSelfTest(CommandLine.arguments[g + 1].split(separator: ",").map(String.init))
+        }
+        // `--drip-selftest a,b`: start those desks, point at Drip without
+        // moving the real pointer, answer the first question on its card,
+        // move away, and print each step. For a throwaway home with stand-in
+        // agents, on a Mac with a notch; it quits when done.
+        if !CommandLine.arguments.contains("--snapshot"),
+           let g = CommandLine.arguments.firstIndex(of: "--drip-selftest"), g + 1 < CommandLine.arguments.count {
+            dripSelfTest(CommandLine.arguments[g + 1].split(separator: ",").map(String.init))
         }
         // `--grid-selftest a,b,c`: once a desk is up, put those beside it and
         // walk the grid (go to one, replace one, change places, take one
@@ -2541,6 +2575,35 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var wrapTimer: Timer?
     var wrapReading = false
     let wrapTail = Chat.Tail()
+
+    func dripSelfTest(_ names: [String]) {
+        var tick = 0, last = ""
+        var at = NSPoint(x: 5, y: 5)
+        drip.pointer = { at }
+        func say(_ s: String) { print("[\(Double(tick) / 4)s] \(s)"); fflush(stdout) }
+        Timer.inEveryMode(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            tick += 1
+            if tick == 8 { for n in names { self.openRemotely(n, show: false) } }
+            if tick == 28 {
+                guard let h = self.drip.home else { say("no notch on this Mac"); exit(2) }
+                at = h; self.drip.view.onHover?(); say("pointing at him, mood \(self.companion.mood)")
+            }
+            let now = self.drip.cardTiles.map { "\($0.card.title) [\($0.card.label)] \($0.card.what.replacingOccurrences(of: "\n", with: " / ")) \($0.answers.count) answers" }.joined(separator: "; ")
+            if now != last { last = now; say(now.isEmpty ? "cards shut" : "cards: \(now); \(self.drip.cardsFrame.map { "\(Int($0.width))x\(Int($0.height))" } ?? "")") }
+            if tick == 36, let c = self.drip.cardsFrame { at = NSPoint(x: c.midX, y: c.midY); say("onto the cards") }
+            if tick == 44 {
+                guard let t = self.drip.cardTiles.first(where: { !$0.answers.isEmpty }) else { say("nothing to answer"); exit(1) }
+                say("pressing \(t.card.options[0].label) on \(t.card.title): \(t.answers[0].accessibilityPerformPress())")
+                say("pressing it again: \(t.answers[0].accessibilityPerformPress())")
+            }
+            if tick == 56 {
+                for n in names { say("\(n) shows: " + (self.sessions[n]?.screenText(lines: 3) ?? "").replacingOccurrences(of: "\n", with: " / ")) }
+                at = NSPoint(x: 5, y: 5); say("moving away")
+            }
+            if tick == 64 { say("open \(self.drip.cardsFrame != nil), Coldfall in front \(NSApp.isActive)"); exit(0) }
+        }
+    }
 
     func wrapSelfTest(_ names: [String]) {
         var tick = 0, last: [String: String] = [:], reopened = 0
@@ -4552,14 +4615,20 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         if ui.dripOn && !CommandLine.arguments.contains("--snapshot") { drip.show() } else { drip.hide() }
     }
 
-    /// To the desk it's reacting to; otherwise just to Coldfall.
+    /// To the desk he's reacting to; otherwise just to Coldfall.
     func dripClicked() {
+        drip.closeCards()
+        comeForward()
+        if let d = companion.desk { showDesk(named: d) }
+    }
+
+    /// Coldfall in front, wherever it was.
+    func comeForward() {
         // Hidden or minimized, it comes back first.
         if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        if let d = companion.desk { showDesk(named: d) }
     }
 
     // MARK: - Family Connector
@@ -5567,9 +5636,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
 
     /// Fresh values for Activity, from what the controller already holds.
     /// Quota is read off the main thread every half minute.
-    func refreshActivity() {
-        guard activityShowing else { return }
-        let now = Date().timeIntervalSince1970
+    /// What waits on you and what desks are doing, for Activity and Drip's cards.
+    func activityNow(_ now: Double) -> (needs: [ActivityModel.Need], busy: [ActivityModel.Busy]) {
         let needs: [ActivityModel.Need] = feedItems().map { it in
             let since = it.noticeAt ?? sessions[it.desk]?.lastOutput?.timeIntervalSince1970
             if let p = it.prompt {
@@ -5591,6 +5659,23 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             return ActivityModel.Busy(desk: d.name, doing: s.detailLine ?? "Working", model: DeskState.load(d.name)?.model,
                                       helpers: working, since: s.lastOutput?.timeIntervalSince1970)
         }
+        return (needs, busy)
+    }
+
+    /// What drops from the notch when you point at Drip.
+    func dripHand() -> DripCards.Hand {
+        let a = activityNow(Date().timeIntervalSince1970)
+        let finished: [(desk: String, what: String)] = desks.compactMap { d in
+            guard !d.hidden, let s = sessions[d.name], s.started, lastActivity[d.name] == .ready else { return nil }
+            return (d.name, s.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Has an answer for you")
+        }
+        return DripCards.deal(needs: a.needs, finished: finished, busy: a.busy)
+    }
+
+    func refreshActivity() {
+        guard activityShowing else { return }
+        let now = Date().timeIntervalSince1970
+        let (needs, busy) = activityNow(now)
         let helpers = ActivityModel.helpers(helperLists, now: now)
         if !activityLimitsBusy, Date().timeIntervalSince(activityLimitsAt) > 30 {
             activityLimitsBusy = true

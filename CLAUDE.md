@@ -57,7 +57,7 @@ swift build -c release
 ./.build/release/Coldfall --snapshot /tmp/shot.png --by-priority      # the Desks section by priority instead of by group
 ./.build/release/Coldfall --snapshot /tmp/shot.png --all-desks        # the Desks section as every desk by name
 ./.build/release/Coldfall --snapshot /tmp/shot.png --settings Agents --settings-at "ssh hosts" --tailnet status.json   # a tab scrolled to a heading, with made-up Tailscale machines
-./.build/release/Coldfall --snapshot /tmp/shot.png --drip             # Drip in each mood in a stand-in notch, to shot-drip.png (a snapshot never shows the real one)
+./.build/release/Coldfall --snapshot /tmp/shot.png --drip             # Drip in each mood in a stand-in notch, to shot-drip.png, and his cards, to shot-dripcards.png (a snapshot never shows the real one)
 ../scripts/build-app.sh                                        # ~/Applications/Project Coldfall.app, or dist/ while that one runs
 ../scripts/install-app.sh                                      # dist/'s build into ~/Applications, once Coldfall has quit
 ../scripts/release-zip.sh                                      # the zip a GitHub release ships
@@ -111,6 +111,10 @@ Wrap Up & Stop (see `WrapUp` in the core) types a request with a one-time code a
 the conversation's record, ends with `WRAPPED UP <code>: next step`; `STAY OPEN <code>: why`, silence or anything else leaves it running
 with a notice. `--wrapping-demo api,docs` snapshots both rows, `--stop-prompt api` the question, to shot-stop.png. `--wrap-selftest a,b`
 (a throwaway home with stand-in agents that write `~/.claude/sessions/<pid>.json` and a transcript) runs it for real and quits (with a desk called `stay`, it also checks that a stop clears "stayed open" and leaves a reminder).
+
+Drip's pictures are `assets/drip/*.webp`, compiled in as `DripArt.swift` by `scripts/drip-art.sh` (run it after changing one). His cards
+(see `DripCards` in the core) offer answers only when all of a question can be read there. `--drip-selftest a,b` (a throwaway home with
+stand-in agents, on a Mac with a notch) points at him without moving the real pointer, answers from a card and quits.
 
 `coldfall-cli setup` prints what the Claude setup check finds (see `SetupCheck` in the core: settings files, hooks, memory
 index, the week's summaries, and the release notes Claude Code keeps in `~/.claude/cache/changelog.md`; it only reads).
