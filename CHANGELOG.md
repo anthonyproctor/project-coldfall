@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.90] - 2026-12-26
+
+Drip is a black yeti, and your desks drop down when you point at him
+
 ### Changed
 
 - Drip is a small black abominable snowman now, with horns and one crooked fang. He stomps about while desks work, throws his arms up
@@ -1949,7 +1953,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.89...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.90...HEAD
+[0.3.90]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.89...v0.3.90
 [0.3.89]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.88...v0.3.89
 [0.3.88]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.87...v0.3.88
 [0.3.87]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.86...v0.3.87
