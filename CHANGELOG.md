@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.93] - 2026-12-27
+
+Coldfall offers a fresh start for a conversation that keeps filling up.
+
 ### Changed
 
 - Opening a desk you haven't used for an hour now also offers a fresh start when its conversation was summarised five or more times in the
@@ -1987,7 +1991,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.92...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.93...HEAD
+[0.3.93]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.92...v0.3.93
 [0.3.92]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.91...v0.3.92
 [0.3.91]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.90...v0.3.91
 [0.3.90]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.89...v0.3.90
