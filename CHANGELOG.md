@@ -8,6 +8,22 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Coldfall no longer quits when a small panel closes while its main window is hidden or minimized.
+
+### Added
+
+- A new agent asks for a desk. When an agent file appears in a folder your desks work in, Needs You and Activity show it with **Add Desk**
+  and **Not Now**. Agents that were already there, or that a desk's own script starts, aren't asked about.
+- The yeti has a name: Soot (he was Drip). You can call him something else in Settings, Agents.
+- Ask Soot. Press Option Space in any app, type a question, and the answer comes up at the top of the screen you're on, without
+  bringing Coldfall forward. He looks in your desks and their notes, and in the calendar, mail and files your Claude account is
+  connected to: "when's my call with Dana, and what do I need?", "docs, eta?". Off until you turn it on in Settings, Agents.
+- He can only look. He is started with no way to send, write or change anything, and key files are closed to him. Each question
+  uses your Claude plan, nothing is saved, and he forgets the conversation after ten quiet minutes. You can
+  tell him about yourself in a file of your own.
+
 ## [0.3.91] - 2026-12-27
 
 A question settled without you no longer says it needs you

@@ -37,6 +37,8 @@ public struct UIState: Codable {
     public var wrapNoted: [String: Double] = [:]
     /// Whether the Claude setup is checked, and what the last look found (see SetupCheck).
     public var setup = SetupCheck.State()
+    /// Agent files already there or asked about, by folder (see NewAgents).
+    public var agentsKnown: NewAgents.Known = [:]
     /// Each agent's version when Coldfall last looked, to notice updates.
     public var agentVersions: [String: String] = [:]
     /// Updates not yet dismissed: runtime -> [from, to].
@@ -86,6 +88,10 @@ public struct UIState: Codable {
     public var compactRail: Bool = true
     /// Drip, the character in the notch (see Companion). Beta.
     public var dripOn: Bool = true
+    /// Asking him things from any app (see Assistant): off until turned on.
+    public var assistantOn: Bool = false
+    public var assistantKey: String = "option+space"
+    public var assistantName: String = "Soot"
     /// The simple window (View, Simple Window): the desk list and the desk,
     /// nothing else. Welcome turns it on for someone new to agents.
     public var simple: Bool = false
@@ -144,6 +150,7 @@ public struct UIState: Codable {
         offerFreshStart = try c.decodeIfPresent(Bool.self, forKey: .offerFreshStart) ?? true
         wrapNoted = try c.decodeIfPresent([String: Double].self, forKey: .wrapNoted) ?? [:]
         setup = (try? c.decodeIfPresent(SetupCheck.State.self, forKey: .setup)) ?? SetupCheck.State()
+        agentsKnown = (try? c.decodeIfPresent(NewAgents.Known.self, forKey: .agentsKnown)) ?? [:]
         wrappedUp = try c.decodeIfPresent([String: Double].self, forKey: .wrappedUp) ?? [:]
         wrapNext = try c.decodeIfPresent([String: String].self, forKey: .wrapNext) ?? [:]
         agentVersions = try c.decodeIfPresent([String: String].self, forKey: .agentVersions) ?? [:]
@@ -166,6 +173,9 @@ public struct UIState: Codable {
         prDismissed = try c.decodeIfPresent([String: String].self, forKey: .prDismissed) ?? [:]
         compactRail = try c.decodeIfPresent(Bool.self, forKey: .compactRail) ?? true
         dripOn = try c.decodeIfPresent(Bool.self, forKey: .dripOn) ?? true
+        assistantOn = try c.decodeIfPresent(Bool.self, forKey: .assistantOn) ?? false
+        assistantKey = try c.decodeIfPresent(String.self, forKey: .assistantKey) ?? "option+space"
+        assistantName = try c.decodeIfPresent(String.self, forKey: .assistantName) ?? "Soot"
         simple = try c.decodeIfPresent(Bool.self, forKey: .simple) ?? false
         memorySleep = try c.decodeIfPresent(Bool.self, forKey: .memorySleep) ?? false
         showHiddenFiles = try c.decodeIfPresent(Bool.self, forKey: .showHiddenFiles) ?? false

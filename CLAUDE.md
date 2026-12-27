@@ -112,7 +112,12 @@ the conversation's record, ends with `WRAPPED UP <code>: next step`; `STAY OPEN 
 with a notice. `--wrapping-demo api,docs` snapshots both rows, `--stop-prompt api` the question, to shot-stop.png. `--wrap-selftest a,b`
 (a throwaway home with stand-in agents that write `~/.claude/sessions/<pid>.json` and a transcript) runs it for real and quits (with a desk called `stay`, it also checks that a stop clears "stayed open" and leaves a reminder).
 
-Drip's pictures are `assets/drip/*.webp`, compiled in as `DripArt.swift` by `scripts/drip-art.sh` (run it after changing one). His cards
+Asking the yeti (see `Assistant` in the core, `AssistantPanel` in the app) runs `claude --print` as one kept process, read only by its
+arguments: test any change to them for real with made-up files, since a deny rule can look right and not match. `coldfall-cli assistant "q"`
+asks from a terminal (it uses the person's Claude plan). `--assistant-demo` snapshots the panel, to shot-assistant.png, and
+`--assistant-selftest "q"` runs it in a throwaway home with a stand-in `claude` on PATH. His settings are `assistant.md` and `assistant.json`.
+
+Soot (called Drip until 0.3.91, and still in the code) has his pictures in `assets/drip/*.webp`, compiled in as `DripArt.swift` by `scripts/drip-art.sh` (run it after changing one). His cards
 (see `DripCards` in the core) offer answers only when all of a question can be read there. `--drip-selftest a,b` (a throwaway home with
 stand-in agents, on a Mac with a notch) points at him without moving the real pointer, answers from a card and quits.
 
@@ -183,6 +188,9 @@ failure and fix. To try it live, give a throwaway desk a mistyped `command`.
 A desk's `model` (see `DeskModel` in the core) reaches Claude as `--model`, the one setting that beats an agent
 file's `model:` line (`ANTHROPIC_MODEL` does not); a desk with its own command gets `COLDFALL_CLAUDE_MODEL`.
 `--usage "Where it went"` snapshots the big-model list with Use Sonnet; it reads the real week, so keep it private.
+
+An agent file with no desk yet gets a card (see `NewAgents` in the core: names are listed every minute, a file is opened only when new);
+`--terminal out.txt --feed --feed-agent` snapshots Needs You with a made-up one.
 
 Pull request cards (see `PRWatch` in the core) come from your own `gh` every five minutes while Settings has them on;
 `--terminal out.txt --feed --feed-pr` snapshots Needs You with a made-up one.

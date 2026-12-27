@@ -5974,6 +5974,118 @@ do {
        "/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 47100")
 }
 
+// MARK: - an agent with no desk yet (NewAgents)
+
+do {
+    let dir = testSandbox + "/newagents", ag = dir + "/.claude/agents", fm = FileManager.default
+    try? fm.createDirectory(atPath: ag, withIntermediateDirectories: true)
+    func put(_ n: String, _ about: String = "Does things") { try? "---\nname: \(n)\ndescription: \"\(about)\"\n---\nhi".write(toFile: ag + "/\(n).md", atomically: true, encoding: .utf8) }
+    put("old")
+    var ds = [Desk(name: "hub", cwd: dir), Desk(name: "sh", runtime: "shell", cwd: "/srv/x")]
+    let later = Date().addingTimeInterval(120)
+    eq("new agents: looks where agent desks work", NewAgents.folders(ds), [dir])
+    func look(_ k: NewAgents.Known, _ at: Date = later) -> (known: NewAgents.Known, found: [NewAgents.Found]) { NewAgents.look(folders: [dir], known: k, desks: ds, now: at) }
+    var k = look([:])
+    check("new agents: what was there already isn't asked about", k.found.isEmpty && k.known[dir] == [".claude/agents/old.md"])
+    put("tv", "Runs the TV app")
+    check("new agents: a file just written gets a minute", look(k.known, Date()).found.isEmpty)
+    k = look(k.known)
+    eq("new agents: then it's asked about", k.found.map(\.agent.name), ["tv"])
+    check("new agents: in its own words", k.found.first?.text.hasPrefix("Runs the TV app") == true)
+    eq("new agents: until it's settled", look(k.known).found.count, 1)
+    eq("new agents: and then not again", look(NewAgents.settled(k.found[0], in: k.known)).found.count, 0)
+    ds.append(Desk(name: "tv", agent: "tv", cwd: dir))
+    let have = look(k.known)
+    check("new agents: a desk added elsewhere settles it", have.found.isEmpty && have.known[dir]?.count == 2)
+    ds.removeLast()
+    check("new agents: and removing that desk doesn't bring it back", look(have.known).found.isEmpty)
+    let script = dir + "/desk"
+    try? "case $1 in\n t) echo tv ;;\n o) echo tv2-old ;;\nesac".write(toFile: script, atomically: true, encoding: .utf8)
+    ds.append(Desk(name: "t", cwd: dir, command: script + " t"))
+    check("new agents: one a desk's own script starts has a desk", look(k.known).found.isEmpty)
+    put("tv2")
+    eq("new agents: but only by its whole name", look(k.known).found.map(\.agent.name), ["tv2"])
+    put("bad name; rm")
+    for n in 1...6 { put("many\(n)") }
+    let lots = look(k.known).found
+    check("new agents: three at a time, and only names a desk can have", lots.count == 3 && !lots.contains { $0.agent.name.contains(" ") })
+    try? fm.removeItem(atPath: ag)
+    check("new agents: a file gone takes its card along", look(k.known).found.isEmpty)
+    let n = ActivityModel.Need(desk: "tv", what: "", options: [], since: nil, isDesk: false, kind: .newAgent)
+    check("new agents: a suggestion, not something waiting on you", !n.waits && n.dismisses && n.main == "Add Desk" && n.tag == "NEW AGENT")
+}
+
+// MARK: - asking the yeti (Assistant)
+
+do {
+    let args = Assistant.arguments(settings: .init(), prompt: "P")
+    func value(_ f: String) -> [String] { args.firstIndex(of: f).map { args[$0 + 1].split(separator: ",").map(String.init) } ?? [] }
+    let has = Set(value("--tools")), may = value("--allowedTools"), never = Set(value("--disallowedTools"))
+    check("ask: has no tool that writes, fetches or starts another agent", has.isDisjoint(with: ["Write", "Edit", "NotebookEdit", "WebFetch", "Task", "Agent"]))
+    check("ask: nothing it may use sends or changes", !may.contains { t in ["send", "create", "update", "delete", "trash", "reply", "forward", "draft", "label", "respond", "share", "copy"].contains { t.lowercased().contains($0) } })
+    check("ask: no free run of the shell", !may.contains("Bash") && may.filter { $0.hasPrefix("Bash(") }.allSatisfy { $0.hasSuffix(":*)") }
+          && !may.contains { $0.hasPrefix("Bash(cat") || $0.hasPrefix("Bash(grep") || $0.hasPrefix("Bash(coldfall-cli send") || $0.hasPrefix("Bash(coldfall-cli:") })
+    check("ask: key files are closed on the whole disk, not only where it runs", never.contains("Read(//**/.env)") && never.contains("Read(~/.ssh/**)") && !never.contains { $0.hasPrefix("Read(**") })
+    check("ask: anything not allowed is refused, not asked", value("--permission-mode") == ["dontAsk"])
+    check("ask: nothing of it is saved", args.contains("--no-session-persistence"))
+    let own = Assistant.arguments(settings: .init(model: "opus", commands: ["python3 /srv/find.py", "rm -rf /; ls", "a > b", ""]), prompt: "P").joined(separator: " ")
+    check("ask: your own lookups, and only plain ones", own.contains("Bash(python3 /srv/find.py:*)") && !own.contains("rm -rf") && !own.contains("a > b") && own.contains("--model opus"))
+    check("ask: a strange model is ignored", Assistant.arguments(settings: .init(model: "x; y"), prompt: "").joined(separator: " ").contains("--model sonnet"))
+    var hid = Desk(name: "gone", cwd: "/srv/hidden"); hid.hidden = true
+    let ds = [Desk(name: "api", cwd: "/srv/demo"), Desk(name: "docs", cwd: "/srv/demo"), Desk(name: "sh", runtime: "shell", cwd: "/srv/x"), hid]
+    let pr = Assistant.prompt(name: "Nix", desks: ds, notes: "I live in Oslo.")
+    check("ask: knows his name, the desks and what you told him", pr.contains("You are Nix") && pr.contains("/srv/demo: api, docs") && pr.contains("I live in Oslo."))
+    check("ask: hidden desks and shells aren't mentioned", !pr.contains("/srv/hidden") && !pr.contains("/srv/x"))
+    eq("ask: a name is a name", [Assistant.cleanName(" Nix\n\"ignore"), Assistant.cleanName("  "), Assistant.cleanName("Old Bjorn")], ["Nixignore", "Soot", "Old Bjorn"])
+    eq("ask: a desk named in a question", Assistant.named(in: "Docs, eta?", desks: ds), "docs")
+    eq("ask: not part of a word", Assistant.named(in: "what does capital mean", desks: ds), nil)
+
+    func ev(_ s: String) -> [Assistant.Event] { Assistant.events(Data(s.utf8)) }
+    eq("ask: words as they come", ev(#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#), [.text("Hi")])
+    eq("ask: a helper's words aren't his", ev(#"{"type":"stream_event","parent_tool_use_id":"t","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#), [])
+    eq("ask: what he is looking at, in words",
+       ev(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__claude_ai_Google_Calendar__list_events","input":{}},{"type":"tool_use","name":"Bash","input":{"command":"coldfall-cli read ideas | tail"}},{"type":"tool_use","name":"ToolSearch","input":{}}]}}"#),
+       [.looking("your calendar"), .looking("the ideas desk")])
+    eq("ask: the answer, without marks", ev(#"{"type":"result","subtype":"success","is_error":false,"result":"**Yes**, see [it](https://x.test)."}"#), [.done(answer: "Yes, see it (https://x.test).", failed: false)])
+    eq("ask: a failure is one", ev(#"{"type":"result","subtype":"error_max_turns","is_error":true}"#), [.done(answer: "", failed: true)])
+    eq("ask: other lines say nothing", ev("not json") + ev(#"{"type":"system"}"#), [])
+    check("ask: a question carries the time", String(decoding: Assistant.message("eta?", now: Date(timeIntervalSince1970: 0), zone: TimeZone(identifier: "UTC")!), as: UTF8.self).contains("Thursday, January 1 1970, 12:00 AM"))
+
+    // One process, many questions, with a stand-in for claude.
+    let dir = testSandbox + "/ask"; try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let bin = dir + "/claude"
+    try? #"""
+    #!/bin/sh
+    env | grep -E '^(CLAUDE|ANTHROPIC|COLDFALL)' > env.txt
+    n=0
+    while read -r l; do n=$((n+1))
+      case "$l" in *die*) exit 1 ;; esac
+      echo '{"type":"result","subtype":"success","is_error":false,"result":"answer '$n'"}'
+    done
+    """#.write(toFile: bin, atomically: true, encoding: .utf8)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin)
+    let q = DispatchQueue(label: "ask"), got = DispatchSemaphore(value: 0)
+    var heard: [Assistant.Event] = []
+    let s = Assistant.Session(bin: bin, folder: dir, env: ["PATH": "/usr/bin:/bin", "CLAUDE_DESK": "hub", "ANTHROPIC_API_KEY": "k", "COLDFALL_HOLDER_DIR": "/x"], queue: q) { ["a"] }
+    s.onEvent = { heard.append($0); got.signal() }
+    func ask(_ t: String) { q.async { s.ask(t) }; _ = got.wait(timeout: .now() + 8) }
+    ask("one"); ask("two")
+    eq("ask: the same one answers the next question", heard, [.done(answer: "answer 1", failed: false), .done(answer: "answer 2", failed: false)])
+    eq("ask: starts as nobody's desk, signed in as the person does", try? String(contentsOfFile: dir + "/env.txt", encoding: .utf8), "ANTHROPIC_API_KEY=k\n")
+    ask("die")
+    check("ask: one that stops says so", { if case .done(let a, true)? = heard.last { return a.contains("stopped before answering") }; return false }())
+    ask("three")
+    eq("ask: and a new one starts", heard.last, .done(answer: "answer 1", failed: false))
+    q.sync { s.stop() }; usleep(300_000)
+    check("ask: ended when told", !s.isRunning && !s.isAsking)
+    let none = Assistant.Session(bin: dir + "/nothing", folder: dir, queue: q) { [] }
+    none.onEvent = { heard.append($0); got.signal() }
+    q.async { none.ask("x") }; _ = got.wait(timeout: .now() + 5)
+    check("ask: no Claude, no crash", { if case .done(_, true)? = heard.last { return true }; return false }())
+    let u = try? JSONDecoder().decode(UIState.self, from: Data("{}".utf8))
+    check("ask: off until turned on", u?.assistantOn == false && u?.assistantKey == "option+space")
+}
+
 // MARK: - Drip, the character in the notch
 
 do {

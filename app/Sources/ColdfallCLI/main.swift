@@ -432,6 +432,31 @@ case "attach":
     }
     attachDesk(name)
 
+case "assistant":
+    // What the yeti would say, from a terminal: the same process, limits and
+    // reading. Each question uses the person's Claude plan. Ctrl-C ends it.
+    let asked = Array(args.dropFirst())
+    guard !asked.isEmpty else { print("usage: coldfall-cli assistant \"question\" [\"another\"…]"); exit(2) }
+    let desksNow = DeskConfig.load()
+    guard let session = Assistant.session(desks: { desksNow }) else { print("Claude Code isn't installed on this Mac."); exit(1) }
+    var left = asked, began = Date(), looked: [String] = []
+    func next() {
+        guard !left.isEmpty else { session.stop(); exit(0) }
+        let q = left.removeFirst(); began = Date(); looked = []
+        print("\n> \(q)"); session.ask(q)
+    }
+    session.onEvent = { e in
+        switch e {
+        case .text: break
+        case .looking(let w): if !looked.contains(w) { looked.append(w) }
+        case .done(let a, let failed):
+            print(a); print(String(format: "  %.1fs%@%@", Date().timeIntervalSince(began), looked.isEmpty ? "" : ", looked at " + looked.joined(separator: ", "), failed ? ", failed" : ""))
+            next()
+        }
+    }
+    next()
+    dispatchMain()
+
 case "notify":
     // A desk asking for you in its own words, for what an agent can't do:
     // a permission prompt, an Allow dialog, a sign-in. Needs You and the

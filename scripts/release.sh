@@ -84,8 +84,8 @@ fi
 echo "core: Foundation only"
 (
   cd app
-  allowed='Sources/ColdfallCore/Bridge.swift Sources/ColdfallCore/Fanout.swift'
-  found=$(grep -rlnE '\.argv[[:space:]]*\(|"-p",' Sources/ | grep -v 'Sources/ColdfallTests/' | sort || true)
+  allowed='Sources/ColdfallCore/Assistant.swift Sources/ColdfallCore/Bridge.swift Sources/ColdfallCore/Fanout.swift'
+  found=$(grep -rlnE '\.argv[[:space:]]*\(|"-p",|"--print",' Sources/ | grep -v 'Sources/ColdfallTests/' | sort || true)
   for f in $found; do
     case " $allowed " in
       *" $f "*) ;;

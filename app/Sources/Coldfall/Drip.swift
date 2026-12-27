@@ -56,8 +56,13 @@ final class DripWindow {
         if let o = screenObserver { NotificationCenter.default.removeObserver(o); screenObserver = nil }
     }
 
+    /// While he is being asked something, that is what he shows.
+    var talking: CompanionMood? { didSet { if let t = talking { view.mood = t } } }
+    var listening = false { didSet { view.listening = listening; if listening { closeCards() } } }
+
     func set(_ c: Companion) {
-        if view.mood != c.mood { view.mood = c.mood }
+        let m = talking ?? c.mood
+        if view.mood != m { view.mood = m }
     }
 
     // MARK: - the cards under him
@@ -99,6 +104,7 @@ final class DripWindow {
             let keep = c.frame.insetBy(dx: -8, dy: -8)
             near = near || keep.contains(at) || (at.y >= keep.maxY && at.x >= min(keep.minX, p.frame.minX) && at.x <= max(keep.maxX, p.frame.maxX))
         }
+        if listening { near = false }
         hover.update(near: near, pressed: NSEvent.pressedMouseButtons != 0, at: now)
         if hover.isOpen != was { hover.isOpen ? openCards() : closeCards() }
         if hover.isOpen, now - cardsAt >= 1, NSEvent.pressedMouseButtons == 0 { fillCards() }
@@ -190,6 +196,9 @@ final class DripView: NSView {
     var onHover: (() -> Void)?
     /// The cards are down: he climbs back into the wing, out of their way.
     var cardsOpen = false { didSet { if cardsOpen != oldValue { needsDisplay = true; retrack() } } }
+    /// Being asked something: awake, and facing you.
+    var listening = false { didSet { if listening != oldValue { needsDisplay = true; retrack() } } }
+    static var portrait: NSImage? { walk.0 }
     /// A fixed moment to draw, for snapshots; nil means the clock.
     var frozenAt: Double?
     var running = false {
@@ -218,7 +227,7 @@ final class DripView: NSView {
         // Nobody can see him (display asleep, screen locked, covered): no frames.
         guard window?.occlusionState.contains(.visible) ?? false else { return }
         let now = CACurrentMediaTime()
-        let every = mood == .asleep || reduceMotion ? 1.0 / 8 : 1.0 / 30
+        let every = mood == .asleep && !listening || reduceMotion ? 1.0 / 8 : 1.0 / 30
         if now - lastDraw >= every { lastDraw = now; needsDisplay = true }
     }
 
@@ -226,9 +235,9 @@ final class DripView: NSView {
     private var k: CGFloat { notchHeight / 32 }
     /// The notch's right edge, in layout points.
     private var edge: CGFloat { notchWidth / k }
-    private var wingTarget: CGFloat { mood == .asleep ? 56 : 82 }
+    private var wingTarget: CGFloat { mood == .asleep && !listening ? 56 : 82 }
     /// Hanging below the wing, all of him.
-    private var hangs: Bool { mood == .needs && !cardsOpen }
+    private var hangs: Bool { mood == .needs && !cardsOpen && !listening }
 
     /// Where he and the notch are: what a pointer has to be on. Only this,
     /// not the see-through rest of the window.
@@ -386,6 +395,8 @@ final class DripView: NSView {
                 inWing { put(g, blinks ? Self.peek.1 : Self.peek.0, x: mid - 4, y: -6 + CGFloat(sin(t * 3)) * 0.6, h: 60, byHands: true) }
                 bang(g, t: t, x: mid + 25, y: 9)
             }
+        case .asleep where listening:
+            inWing { put(g, blinks ? Self.walk.1 : Self.walk.0, x: mid, y: 59 + CGFloat(sin(t * 1.6)) * 0.5, h: 56, turn: CGFloat(sin(t * 0.8)) * 0.02) }
         case .asleep:
             put(g, Self.sleep, x: mid - 2, y: 31.5, h: 21, squash: 1 + CGFloat(sin(t * 1.4)) * 0.025)
             zs(g, t: t, x: mid + 14, y: 17)

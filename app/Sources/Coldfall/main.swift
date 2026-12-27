@@ -273,6 +273,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             case .pullRequest:
                 guard let a = self.prShown.first(where: { $0.desk == n.desk }), let u = URL(string: a.pr.url), u.scheme == "https" else { self.openFeed(); return }
                 NSWorkspace.shared.open(u)
+            case .newAgent: if let a = self.newAgents.first(where: { $0.agent.name == n.desk }) { self.settleNewAgent(a, add: true) }
             default: self.openFeed()
             }
         }
@@ -282,6 +283,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             case .reminder, .stayedOpen: self.feed.onDismiss?(n.desk)
             case .memory: self.feed.onDismiss?(MemoryWindow.card)
             case .pullRequest: if let a = self.prShown.first(where: { $0.desk == n.desk }) { self.feed.onDismissPR?(a) }
+            case .newAgent: if let a = self.newAgents.first(where: { $0.agent.name == n.desk }) { self.settleNewAgent(a, add: false) }
             case .setup: self.feed.onDismissSetup?(self.ui.setup.shown(now: Date().timeIntervalSince1970))
             default: return
             }
@@ -343,7 +345,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         meter.onClick = { [weak self] in self?.openMeter() }
         meter.onNeedsYou = { [weak self] in self?.openFeed() }
         feed.items = { [weak self] in self?.feedItems() ?? [] }
-        feed.onSourcing = { [weak self] k, n in self?.sourcingChoice(k, n) }
+        feed.onSourcing = { [weak self] k, n in
+            guard let self else { return nil }
+            if let a = self.newAgents.first(where: { $0.key == k }) { self.settleNewAgent(a, add: n == 0); return nil }
+            return self.sourcingChoice(k, n)
+        }
         sidebar.sourcingDesks = Set(Sourcing.load().taken.map(\.desk))
         sidebar.onPostTaskDesk = { [weak self] i in
             guard let self, self.desks.indices.contains(i) else { return }
@@ -414,6 +420,18 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
         if !CommandLine.arguments.contains("--snapshot") { connector.start() }
         drip.onClick = { [weak self] in self?.dripClicked() }
+        ask.session = { [weak self] in Assistant.session(desks: { self?.desks ?? [] }) }
+        ask.deskNamed = { [weak self] q in Assistant.named(in: q, desks: self?.desks ?? []) }
+        ask.openDesk = { [weak self] n in self?.comeForward(); self?.showDesk(named: n) }
+        ask.onPose = { [weak self] p in
+            guard let self else { return }
+            self.drip.listening = p == .listening || p == .answered && self.ask.isOpen
+            self.drip.talking = p == .thinking ? .working : p == .answered ? .done : nil
+            if p == .answered { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if self.drip.talking == .done { self.drip.talking = nil } } }
+            self.drip.set(self.companion)
+        }
+        applyAssistant()
+        watchMainWindow()
         drip.cards = { [weak self] in self?.dripHand() ?? DripCards.Hand(cards: [], more: 0) }
         drip.onCard = { [weak self] c in
             guard let self else { return }
@@ -573,6 +591,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             guard let self, let on = n.object as? Bool else { return }
             self.ui.pushOn = on
             self.ui.save()
+        }
+        NotificationCenter.default.addObserver(forName: .coldfallAssistantChanged, object: nil, queue: .main) { [weak self] n in
+            guard let self, let c = n.object as? (on: Bool, key: String, name: String) else { return }
+            self.ui.assistantOn = c.on; self.ui.assistantKey = c.key; self.ui.assistantName = Assistant.cleanName(c.name)
+            self.ui.save()
+            self.applyAssistant()
         }
         NotificationCenter.default.addObserver(forName: .coldfallDripChanged, object: nil, queue: .main) {
             [weak self] n in
@@ -925,6 +949,25 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     guard let cards = DripView.sheet(cards: hand).representation(using: .png, properties: [:]),
                           (try? cards.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-dripcards.png"))) != nil else { exit(1) }
                     do { try png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-drip.png")) } catch { exit(1) }
+                    exit(0)
+                }
+                // `--assistant-demo`: asking the yeti, thinking and answered, to <out>-assistant.png.
+                if CommandLine.arguments.contains("--assistant-demo") {
+                    var pics: [NSBitmapImageRep] = []
+                    for asking in [true, false] {
+                        let v = AssistantPanel().demo(asking: asking)
+                        guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { exit(1) }
+                        v.cacheDisplay(in: v.bounds, to: r); pics.append(r)
+                    }
+                    let size = NSSize(width: 560, height: pics.reduce(20) { $0 + $1.size.height + 20 })
+                    let all = NSImage(size: size, flipped: true) { b in
+                        NSColor(calibratedRed: 0.80, green: 0.45, blue: 0.36, alpha: 1).setFill(); b.fill()
+                        var y: CGFloat = 20
+                        for p in pics { p.draw(in: NSRect(x: 20, y: y, width: p.size.width, height: p.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); y += p.size.height + 20 }
+                        return true
+                    }
+                    guard let t = all.tiffRepresentation, let png = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]),
+                          (try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-assistant.png"))) != nil else { exit(1) }
                     exit(0)
                 }
                 // `--activity-demo`: the Activity panel with made-up desks, to <out>-activity.png.
@@ -1311,6 +1354,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                         me.ui.setup = st
                         list = me.setupCard() + list
                     }
+                    // `--feed-agent`: plus a made-up agent file with no desk yet.
+                    if CommandLine.arguments.contains("--feed-agent") {
+                        me.newAgents = [NewAgents.Found(folder: "/srv/demo", file: ".claude/agents/garden-planner.md",
+                                                        agent: DiscoveredAgent(name: "garden-planner", runtime: "claude",
+                                                                               description: "Plans the beds, keeps the planting calendar, and says what to do this week.",
+                                                                               model: nil, path: "/srv/demo/.claude/agents/garden-planner.md", isProjectLevel: true))]
+                        list = me.newAgentCards() + list
+                    }
                     // `--feed-relay`: plus a made-up message from one desk to another, held for review.
                     if CommandLine.arguments.contains("--feed-relay"), me.desks.count >= 2 {
                         let a = me.desks[0].name, b = me.desks[1].name
@@ -1503,6 +1554,51 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         if !CommandLine.arguments.contains("--snapshot"),
            let g = CommandLine.arguments.firstIndex(of: "--wrap-selftest"), g + 1 < CommandLine.arguments.count {
             wrapSelfTest(CommandLine.arguments[g + 1].split(separator: ",").map(String.init))
+        }
+        // `--newagent-selftest <file>`: look once, put that agent file in the
+        // first desk's folder, look again, add its desk. Throwaway homes only.
+        if !CommandLine.arguments.contains("--snapshot"),
+           let g = CommandLine.arguments.firstIndex(of: "--newagent-selftest"), g + 1 < CommandLine.arguments.count, let dir = desks.first?.resolvedCwd {
+            let file = CommandLine.arguments[g + 1]
+            var n = 0
+            Timer.inEveryMode(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                n += 1
+                func say(_ s: String) { print("\(s): cards \(self.newAgentCards().map(\.desk)), known \(self.ui.agentsKnown.values.map(\.count)), desks \(self.desks.map(\.name)), shown \(self.visible?.desk.name ?? "-")"); fflush(stdout) }
+                if n == 2 { self.checkNewAgents() }
+                if n == 4 {
+                    say("first look")
+                    let to = dir + "/.claude/agents/" + (file as NSString).lastPathComponent
+                    try? FileManager.default.copyItem(atPath: file, toPath: to)
+                    try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-120)], ofItemAtPath: to)
+                    self.checkNewAgents()
+                }
+                if n == 6 { say("file added"); if let a = self.newAgents.first { self.settleNewAgent(a, add: true) } }
+                if n == 8 { say("desk added"); self.checkNewAgents() }
+                if n == 10 { say("looked again"); exit(0) }
+            }
+        }
+        // `--assistant-selftest "question"`: open the panel, ask that, and print
+        // each change, then check that closing the panel while
+        // Coldfall is hidden leaves it running. For a throwaway home with a stand-in `claude` on PATH.
+        if !CommandLine.arguments.contains("--snapshot"),
+           let g = CommandLine.arguments.firstIndex(of: "--assistant-selftest"), g + 1 < CommandLine.arguments.count {
+            let q = CommandLine.arguments[g + 1]
+            var last = "", n = 0
+            Timer.inEveryMode(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                n += 1
+                if n == 1 { print("shortcut given: \(self.askKey.set(GlobalKey.choices[1]) { [weak self] in self?.ask.toggle() })") }
+                // Asked from another app: Coldfall must not come forward for it.
+                if n == 6 { NSApp.hide(nil) }
+                if n == 8 { self.ask.open() }
+                if n == 12 { self.ask.test(q) }
+                if n == 48 { self.ask.test("and again") }
+                if n == 76 { self.ask.close() }
+                let now = "\(self.ask.state), yeti \(self.drip.view.mood) listening \(self.drip.view.listening), front app \(NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() ? "Coldfall" : "another"), hidden \(NSApp.isHidden)"
+                if now != last { last = now; print("[\(Double(n) / 4)s] \(now)"); fflush(stdout) }
+                if n == 88 { self.ask.end(); print("still here after closing it hidden: \(self.ask.state)"); exit(0) }
+            }
         }
         // `--drip-selftest a,b`: start those desks, point at Drip without
         // moving the real pointer, answer the first question on its card,
@@ -4040,7 +4136,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 st.unreachable = self.hostAnswers[h] == false
                 map[d.name] = st
             } }
-            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota(); self.readWrapNotes(); self.checkSetup() }
+            if self.sidebar.tick % 85 == 0 { self.sleepIdleDesks(); self.runSchedules(); self.checkPullRequests(); self.checkSourcing(); self.probeQuota(); self.readWrapNotes(); self.checkSetup(); self.checkNewAgents() }
             if self.sidebar.tick % 6 == 0, !CommandLine.arguments.contains("--snapshot") { self.readHelpers() }
             if self.sidebar.tick % 3 == 0 { self.refreshActivity() }
             self.sidebar.tick &+= 1
@@ -4616,6 +4712,24 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     // MARK: - Drip, in the notch
 
     let drip = DripWindow()
+    let ask = AssistantPanel()
+    private(set) var mainClosed = false
+    func watchMainWindow() {
+        for (n, closed) in [(NSWindow.willCloseNotification, true), (NSWindow.didBecomeKeyNotification, false)] {
+            NotificationCenter.default.addObserver(forName: n, object: window, queue: nil) { [weak self] _ in self?.mainClosed = closed }
+        }
+    }
+    let askKey = GlobalKey()
+
+    /// The shortcut and his name, from Settings. Never in a snapshot.
+    func applyAssistant() {
+        ask.name = Assistant.cleanName(ui.assistantName)
+        ask.end()
+        guard ui.assistantOn, !CommandLine.arguments.contains("--snapshot") else { askKey.set(nil) {}; return }
+        if !askKey.set(GlobalKey.choice(ui.assistantKey), { [weak self] in self?.ask.toggle() }) {
+            notifier.notice(id: "assistant.key", title: "\(GlobalKey.choice(ui.assistantKey).title) is taken", body: "Another app has that shortcut. Pick another in Settings, Agents, or click him.")
+        }
+    }
     var companion = Companion()
 
     /// Never in a snapshot: it would sit over the real notch.
@@ -4626,6 +4740,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// To the desk he's reacting to; otherwise just to Coldfall.
     func dripClicked() {
         drip.closeCards()
+        // With nothing waiting, clicking him is asking him.
+        if ui.assistantOn, companion.mood != .needs { ask.toggle(); return }
         comeForward()
         if let d = companion.desk { showDesk(named: d) }
     }
@@ -4766,11 +4882,68 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                                   prompt: nil, tail: n.text,
                                   unread: stayed ? "Stop it when you're ready." : "It stays until you dismiss it or a day passes, even if the desk is stopped.",
                                   notice: true, noticeAt: n.time, stayedOpen: stayed)
-        } + relayCards() + memoryCard() + setupCard() + sourcingCards() + prShown.compactMap { a in
+        } + relayCards() + memoryCard() + setupCard() + newAgentCards() + sourcingCards() + prShown.compactMap { a in
             guard let d = desks.first(where: { $0.name == a.desk }), !d.hidden else { return nil }
             return FeedPanel.Item(desk: a.desk, runtime: d.runtime, icon: d.icon, reason: a.headline,
                                   prompt: nil, tail: a.detail, unread: "", pr: a)
         }
+    }
+
+    // MARK: - an agent with no desk yet (NewAgents)
+
+    var newAgents: [NewAgents.Found] = []
+    var newAgentsBusy = false
+
+    func newAgentCards() -> [FeedPanel.Item] {
+        newAgents.map { a in
+            FeedPanel.Item(desk: a.agent.name, runtime: a.agent.runtime, icon: nil, reason: "is a new agent with no desk", prompt: nil, tail: a.text,
+                           unread: "", sourcing: .init(key: a.key, buttons: ["Add Desk", "Not Now"]), newAgent: true)
+        }
+    }
+
+    /// Every minute, in the background, never twice at once.
+    func checkNewAgents() {
+        guard !CommandLine.arguments.contains("--snapshot"), !newAgentsBusy else { return }
+        newAgentsBusy = true
+        let had = ui.agentsKnown, now = desks
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let r = NewAgents.look(folders: NewAgents.folders(now), known: had, desks: now)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.newAgentsBusy = false
+                // Something was settled while it looked: the next look says what's left.
+                guard self.ui.agentsKnown == had else { return }
+                if r.known != had { self.ui.agentsKnown = r.known; self.ui.save() }
+                guard r.found != self.newAgents else { return }
+                let before = Set(self.newAgents.map(\.key))
+                self.newAgents = r.found
+                if let a = r.found.first(where: { !before.contains($0.key) }), self.ui.notifyDesks {
+                    self.notifier.notice(id: "newagent", title: "New agent: \(a.agent.name)", body: "It has no desk yet. Needs You can add one.")
+                } else if r.found.isEmpty { self.notifier.clear(id: "newagent") }
+                if self.feed.isOpen { self.feed.refresh(force: false) }
+            }
+        }
+    }
+
+    /// Add its desk and open it, or don't ask about it again.
+    func settleNewAgent(_ a: NewAgents.Found, add: Bool) {
+        if add {
+            guard !desks.contains(where: { $0.name == a.agent.name }) else { return }
+            var d = Discovery.desk(from: a.agent, cwd: a.folder)
+            // In with the others that work in that folder, when they share a group.
+            let groups = Set(desks.filter { $0.runtime != "shell" && $0.resolvedCwd == a.folder }.map(\.group))
+            if groups.count == 1, let g = groups.first { d.group = g }
+            desks.append(d)
+            guard persist() else { return }
+            desks = DeskOrder.grouped(desks)
+        }
+        ui.agentsKnown = NewAgents.settled(a, in: ui.agentsKnown)
+        ui.save()
+        newAgents.removeAll { $0 == a }
+        if newAgents.isEmpty { notifier.clear(id: "newagent") }
+        guard add else { return }
+        refreshRail(); installMenu()
+        showDesk(named: a.agent.name)
     }
 
     // MARK: - the Claude setup check (SetupCheck)
@@ -5932,7 +6105,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         sessions.removeValue(forKey: entry.key)
     }
 
+    /// Only once the main window itself was closed. macOS also asks when a
+    /// small panel goes away while that window is hidden or minimized, and
+    /// answering yes then quit Coldfall from under its desks.
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool {
+        guard mainClosed else { return false }
         ExitLog.note("the last window closed: quitting follows")
         return true
     }
@@ -6033,6 +6210,7 @@ extension Notification.Name {
     static let coldfallMemoryHealChanged = Notification.Name("coldfallMemoryHealChanged")
     /// ["desk": name, "model": model or ""] from the usage window.
     static let coldfallSetDeskModel = Notification.Name("coldfallSetDeskModel")
+    static let coldfallAssistantChanged = Notification.Name("coldfallAssistantChanged")
     static let coldfallDripChanged = Notification.Name("coldfallDripChanged")
     static let coldfallInboxChanged = Notification.Name("coldfallInboxChanged")
     static let coldfallPushChanged = Notification.Name("coldfallPushChanged")

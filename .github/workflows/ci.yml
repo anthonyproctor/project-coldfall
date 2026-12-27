@@ -50,21 +50,22 @@ jobs:
           fi
           echo "clean"
 
-      # The app must not spend anybody's tokens by itself. Three things send
-      # a prompt, each only on a click: agent mail and fan out (checked here,
-      # the places that run a vendor's CLI with a prompt), and Wrap Up & Stop,
+      # The app must not spend anybody's tokens by itself. Four things send
+      # a prompt, each only when asked: agent mail, fan out and asking the yeti
+      # (Assistant; checked here, the places that run a vendor's CLI with a
+      # prompt), and Wrap Up & Stop,
       # which types one message into a desk the person is looking at.
       # Everything else Coldfall does is reading files, and any new place that
       # runs a vendor's CLI with a prompt has to be added here on purpose.
-      - name: only agent mail and fan out spend tokens
+      - name: only agent mail, fan out and the assistant spend tokens
         run: |
           cd app
-          allowed='Sources/ColdfallCore/Bridge.swift Sources/ColdfallCore/Fanout.swift'
-          found=$(grep -rlnE '\.argv[[:space:]]*\(|"-p",' Sources/ | grep -v 'Sources/ColdfallTests/' | sort)
+          allowed='Sources/ColdfallCore/Assistant.swift Sources/ColdfallCore/Bridge.swift Sources/ColdfallCore/Fanout.swift'
+          found=$(grep -rlnE '\.argv[[:space:]]*\(|"-p",|"--print",' Sources/ | grep -v 'Sources/ColdfallTests/' | sort)
           for f in $found; do
             case " $allowed " in
               *" $f "*) ;;
-              *) echo "::error::$f runs a vendor CLI with a prompt; only agent mail and fan out may"; exit 1 ;;
+              *) echo "::error::$f runs a vendor CLI with a prompt; only agent mail, fan out and the assistant may"; exit 1 ;;
             esac
           done
           echo "clean: $found"

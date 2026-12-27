@@ -32,6 +32,7 @@ public enum ActivityModel {
             switch kind {
             case .reminder: return "REMINDER"
             case .stayedOpen: return "STAYED OPEN"
+            case .newAgent: return "NEW AGENT"
             default: return "NEEDS YOU"
             }
         }
@@ -46,17 +47,18 @@ public enum ActivityModel {
             case .message: return "Review Message"
             case .setup: return "See What It Found"
             case .sourcing: return "See Task"
+            case .newAgent: return "Add Desk"
             }
         }
         /// Whether it can be put away from here. A question can only be answered.
         public var dismisses: Bool {
             switch kind {
-            case .reminder, .stayedOpen, .memory, .pullRequest, .setup: return true
+            case .reminder, .stayedOpen, .memory, .pullRequest, .setup, .newAgent: return true
             case .question, .message, .sourcing: return false
             }
         }
         /// Whether something is held up until you act.
-        public var waits: Bool { kind != .reminder && kind != .stayedOpen }
+        public var waits: Bool { kind != .reminder && kind != .stayedOpen && kind != .newAgent }
     }
 
     /// What put a card up.
@@ -68,6 +70,8 @@ public enum ActivityModel {
         /// Why a desk didn't stop when it was wrapped up (WrapUp).
         case stayedOpen
         case memory, pullRequest, message, setup, sourcing
+        /// An agent file with no desk yet (NewAgents).
+        case newAgent
     }
 
     public struct Busy: Equatable {

@@ -296,13 +296,31 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             + "details, hooks whose script is missing, a memory index too long to load, and release notes about "
             + "things you use. A card in Needs You says what it found. It only reads files on this Mac: no tokens, "
             + "nothing sent, nothing changed."))
-        let dripSwitch = NSButton(checkboxWithTitle: "Show Drip in the notch (beta)",
+        let dripSwitch = NSButton(checkboxWithTitle: "Show Soot, the yeti, in the notch (beta)",
                                   target: self, action: #selector(toggleDrip(_:)))
         dripSwitch.state = UIState.load().dripOn ? .on : .off
         rtLines.append(dripSwitch)
         rtLines.append(note("A little black abominable snowman who lives by the camera on a Mac with a notch. He stomps about while "
             + "desks work, throws his arms up when one finishes, hangs from the notch when one is waiting on a question, "
             + "and sleeps when nothing runs. Point at him to see your desks and answer a question there; click him to go to the desk he's reacting to."))
+        let a = UIState.load()
+        askSwitch.setButtonType(.switch); askSwitch.title = "Ask him things from any app"
+        askSwitch.state = a.assistantOn ? .on : .off
+        askKeys.addItems(withTitles: GlobalKey.choices.map(\.title))
+        askKeys.selectItem(withTitle: GlobalKey.choice(a.assistantKey).title)
+        askName.stringValue = a.assistantName
+        askName.widthAnchor.constraint(equalToConstant: 130).isActive = true
+        askSwitch.target = self; askKeys.target = self; askName.target = self
+        askSwitch.action = #selector(assistantChanged); askKeys.action = #selector(assistantChanged); askName.action = #selector(assistantChanged)
+        let knows = NSButton(title: "What He Knows…", target: self, action: #selector(editAssistantNotes))
+        knows.bezelStyle = .rounded
+        let askRow = NSStackView(views: [NSTextField(labelWithString: "Shortcut"), askKeys, NSTextField(labelWithString: "His name"), askName, knows])
+        askRow.spacing = 8
+        rtLines.append(askSwitch); rtLines.append(askRow)
+        rtLines.append(note("Press the shortcut anywhere, type a question, and the answer comes up at the top of the screen. He looks in your "
+            + "desks and their notes, and in the calendar, mail and files your Claude account is connected to. He can only look: he has no way to send, "
+            + "write or change anything, and never opens key files. Each question uses your Claude plan, and nothing is saved. "
+            + "Press Return after changing the name. What He Knows is a file for telling him about you and where things are."))
         rtLines.append(caps("AGENTS FOUND ON DISK"))
         discoveredStack.orientation = .vertical
         discoveredStack.alignment = .leading
@@ -937,6 +955,21 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         let ns = NSImage(size: rep.size)
         ns.addRepresentation(rep)
         return ns
+    }
+
+    private let askSwitch = NSButton(), askKeys = NSPopUpButton(), askName = NSTextField()
+    @objc private func assistantChanged() {
+        let key = GlobalKey.choices.first { $0.title == askKeys.titleOfSelectedItem }?.id ?? GlobalKey.choices[0].id
+        askName.stringValue = Assistant.cleanName(askName.stringValue)
+        NotificationCenter.default.post(name: .coldfallAssistantChanged, object: (on: askSwitch.state == .on, key: key, name: askName.stringValue))
+    }
+    /// Open what he is told about you, starting one if there isn't one.
+    @objc private func editAssistantNotes() {
+        let p = Assistant.notesPath
+        if !FileManager.default.fileExists(atPath: p) {
+            try? "Who you are, where you live, and where things are kept, a line each. For example:\n- I'm in Denver. My notes are in ~/notes.\n".write(toFile: p, atomically: true, encoding: .utf8)
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: p))
     }
 
     @objc private func toggleDrip(_ sender: NSButton) {

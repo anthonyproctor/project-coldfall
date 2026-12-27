@@ -38,6 +38,8 @@ final class FeedPanel: NSObject {
         var setup: [SetupCheck.Finding]? = nil
         /// A Claude sourcing task or proposal (Sourcing): its key and buttons.
         var sourcing: SourcingCard? = nil
+        /// Those buttons are for an agent with no desk yet (NewAgents).
+        var newAgent = false
         struct SourcingCard: Equatable {
             let key: String
             /// Button titles, the first the main one.
@@ -51,6 +53,7 @@ final class FeedPanel: NSObject {
         if it.pr != nil { return .pullRequest }
         if it.memory != nil { return .memory }
         if it.setup != nil { return .setup }
+        if it.newAgent { return .newAgent }
         return it.sourcing != nil ? .sourcing : .question
     }
     enum RelayChoice { case approve, edit, drop }

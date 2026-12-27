@@ -104,8 +104,37 @@ public enum Discovery {
 
     /// Agents that have no desk yet — the only ones worth offering.
     public static func undeskedAgents(in projectDir: String, desks: [Desk]) -> [DiscoveredAgent] {
-        let taken = Set(desks.compactMap { $0.agent } + desks.map { $0.name })
-        return agents(in: projectDir).filter { !taken.contains($0.name) }
+        agents(in: projectDir).filter { !hasDesk($0, desks: desks) }
+    }
+
+    /// Whether some desk starts this agent: by its name, in its own command,
+    /// or in the script that command runs (one script often starts them all).
+    public static func hasDesk(_ a: DiscoveredAgent, desks: [Desk]) -> Bool {
+        if desks.contains(where: { $0.agent == a.name || $0.name == a.name }) { return true }
+        var read = Set<String>()
+        for d in desks where d.host == nil {
+            guard let c = d.command else { continue }
+            if names(a.name, in: c) { return true }
+            guard let first = c.split(separator: " ").first.map({ NSString(string: $0.trimmingCharacters(in: CharacterSet(charactersIn: "'\""))).expandingTildeInPath }),
+                  first.hasPrefix("/"), read.insert(first).inserted,
+                  let size = (try? FileManager.default.attributesOfItem(atPath: first))?[.size] as? Int, size < 200_000,
+                  let script = try? String(contentsOfFile: first, encoding: .utf8) else { continue }
+            if names(a.name, in: script) { return true }
+        }
+        return false
+    }
+
+    /// `name` as a whole word: "docs" isn't named by "docs-old".
+    static func names(_ name: String, in text: String) -> Bool {
+        let part: (Character) -> Bool = { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        var from = text.startIndex
+        while !name.isEmpty, let r = text.range(of: name, range: from..<text.endIndex) {
+            let before = r.lowerBound == text.startIndex ? nil : text[text.index(before: r.lowerBound)]
+            let after = r.upperBound == text.endIndex ? nil : text[r.upperBound]
+            if before.map(part) != true, after.map(part) != true { return true }
+            from = r.upperBound
+        }
+        return false
     }
 
     public static func desk(from a: DiscoveredAgent, cwd: String) -> Desk {
@@ -119,20 +148,20 @@ public enum Discovery {
                     cwd: cwd, group: "discovered")
     }
 
+    /// One agent file, or nil when it can't be read.
+    static func agent(at path: String, suffix: String = ".md", runtime: String, projectLevel: Bool = true) -> DiscoveredAgent? {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        let fm = frontMatter(text)
+        let file = (path as NSString).lastPathComponent
+        return DiscoveredAgent(name: fm["name"] ?? String(file.dropLast(suffix.count)), runtime: runtime, description: fm["description"],
+                               model: fm["model"], path: path, isProjectLevel: projectLevel)
+    }
+
     private static func scan(dir: String, suffix: String, runtime: String,
                              projectLevel: Bool) -> [DiscoveredAgent] {
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
         return files.filter { $0.hasSuffix(suffix) }.compactMap { file in
-            let path = (dir as NSString).appendingPathComponent(file)
-            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
-            let fm = frontMatter(text)
-            let fallback = String(file.dropLast(suffix.count))
-            return DiscoveredAgent(name: fm["name"] ?? fallback,
-                                   runtime: runtime,
-                                   description: fm["description"],
-                                   model: fm["model"],
-                                   path: path,
-                                   isProjectLevel: projectLevel)
+            agent(at: (dir as NSString).appendingPathComponent(file), suffix: suffix, runtime: runtime, projectLevel: projectLevel)
         }.sorted { $0.name < $1.name }
     }
 
