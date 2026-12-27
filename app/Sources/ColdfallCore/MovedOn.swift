@@ -7,7 +7,14 @@
 // click, or its auto mode allowing the thing itself) left the desk saying
 // "needs you" while it worked, until the turn ended.
 //
-// Claude's own record of the conversation settles it. The model is only
+// Claude keeps a word for this: "waiting" in its session file for exactly as
+// long as a question is up, a helper agent's included, and "busy" or "idle"
+// again the moment it is settled (watched on 2.1.358, 2026-12-27). That is
+// asked first. It is the only thing that settles a helper's question while
+// the main conversation waits on its helpers: nothing new is written there,
+// and a desk said "needs you" for as long as the helpers ran.
+//
+// Without it, Claude's record of the conversation does. The model is only
 // asked again once every pending tool has its answer, so a reply from it
 // dated after the question means the question is behind it. Reading a file
 // on this Mac; nothing is sent.
@@ -17,6 +24,44 @@ import Foundation
 public enum MovedOn {
     /// A reply this soon after the mark is the one that led to the question.
     public static let margin: TimeInterval = 1
+
+    /// What Claude says it is doing, and since when.
+    public struct Status: Equatable {
+        public let state: String, at: Double
+        public init(state: String, at: Double) { self.state = state; self.at = at }
+    }
+
+    /// That, for the live session of this name. Nil when its Claude is too
+    /// old to say.
+    public static func status(named title: String, root: String = Helpers.sessionsRoot,
+                              alive: (Int32) -> Bool = { kill($0, 0) == 0 || errno == EPERM }) -> Status? {
+        var best: (at: Double, status: Status?)?
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] where f.hasSuffix(".json") {
+            guard let d = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent(f)),
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], o["name"] as? String == title,
+                  let pid = (o["pid"] as? NSNumber)?.int32Value, alive(pid) else { continue }
+            let at = (o["updatedAt"] as? NSNumber)?.doubleValue ?? 0
+            guard at > best?.at ?? -1 else { continue }
+            let since = (o["statusUpdatedAt"] as? NSNumber)?.doubleValue
+            best = (at, (o["status"] as? String).flatMap { s in since.map { Status(state: s, at: $0 / 1000) } })
+        }
+        return best?.status
+    }
+
+    /// Whether that puts the question behind it: it isn't waiting, and either
+    /// changed its mind since the question or never said it was.
+    public static func settled(_ s: Status?, since: Date, now: Date = Date()) -> Bool {
+        guard let s, s.state != "waiting" else { return false }
+        let age = now.timeIntervalSince(since)
+        return age >= 1 && s.at > since.timeIntervalSince1970 || age >= 5
+    }
+
+    /// How long a question is up before it is announced. Auto mode and other
+    /// devices settle some within seconds, and those are nobody's to answer.
+    public static let hold: TimeInterval = 6
+    public static func holdsAlert(asked: Date?, now: Date = Date()) -> Bool {
+        asked.map { now.timeIntervalSince($0) < hold } ?? false
+    }
 
     /// Whether the end of a Claude conversation holds a reply of the model's
     /// own (not a helper agent's) dated after `since`.

@@ -8,6 +8,11 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A desk no longer goes on saying it needs you after a background helper's question was settled without you. Coldfall goes
+  by Claude's own word for whether it is waiting, and announces a question only once it has stayed up for six seconds.
+
 ## [0.3.90] - 2026-12-26
 
 Drip is a black yeti, and your desks drop down when you point at him

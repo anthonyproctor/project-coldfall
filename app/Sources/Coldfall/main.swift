@@ -2821,7 +2821,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     func renameDeskState(from old: String, to new: String) {
         func move<V>(_ m: inout [String: V]) { if let v = m.removeValue(forKey: old) { m[new] = v } }
         move(&inventoryNews); move(&lastVisited); move(&memory)
-        move(&lastActivity); move(&lastAlerted); move(&phoneAlerted); move(&noticePhoned)
+        move(&lastActivity); move(&lastTold); move(&lastAlerted); move(&phoneAlerted); move(&noticePhoned)
         move(&prBannered); move(&ui.prDismissed)
         move(&wrapNotes); move(&ui.wrapNoted); move(&ui.wrappedUp); move(&ui.wrapNext); move(&wraps); move(&lastAnswer); move(&chatSources)
         if cutOff.remove(old) != nil { cutOff.insert(new) }
@@ -2837,7 +2837,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// And forgotten, for a desk that is gone.
     func forgetDeskState(_ name: String) {
         inventoryNews.removeValue(forKey: name); lastVisited.removeValue(forKey: name)
-        memory.removeValue(forKey: name); lastActivity.removeValue(forKey: name)
+        memory.removeValue(forKey: name); lastActivity.removeValue(forKey: name); lastTold.removeValue(forKey: name)
         lastAlerted.removeValue(forKey: name); phoneAlerted.removeValue(forKey: name)
         noticePhoned.removeValue(forKey: name)
         movedOnPaths.removeValue(forKey: name)
@@ -3946,8 +3946,11 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             guard !asking.isEmpty else { return }
             self.movedOnBusy = true
             DispatchQueue.global(qos: .utility).async {
-                var found: [(name: String, at: Date, path: String, wentOn: Bool)] = []
+                var found: [(name: String, at: Date, path: String?, wentOn: Bool)] = []
                 for a in asking {
+                    if MovedOn.settled(MovedOn.status(named: Reopen.title(of: a.desk)), since: a.at) {
+                        found.append((a.name, a.at, a.path, true)); continue
+                    }
                     guard let path = a.path ?? Reopen.claude(a.desk)?.path else { continue }
                     found.append((a.name, a.at, path, MovedOn.claude(path: path, since: a.at)))
                 }
@@ -3955,7 +3958,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     guard let self else { return }
                     self.movedOnBusy = false
                     for f in found {
-                        self.movedOnPaths[f.name] = (f.at, f.path)
+                        if let p = f.path { self.movedOnPaths[f.name] = (f.at, p) }
                         guard let s = self.sessions[f.name],
                               MovedOn.clears(wentOn: f.wentOn, screen: s.screenText(lines: 60)) else { continue }
                         s.agentMovedOn(since: f.at)
@@ -3995,20 +3998,23 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }
                 s.dropRepaint()
                 let a = s.activity
+                // What to announce: a question only once it has stayed up a moment.
+                let told = a == .blocked && s.desk.runtime == "claude" && MovedOn.holdsAlert(asked: s.askedAt) ? self.lastTold[name] ?? .quiet : a
                 if self.ui.notifyDesks, !CommandLine.arguments.contains("--snapshot") {
                     // On screen means any place in the grid, not only the one with the keys.
-                    let alert = NotifyRule.decide(from: self.lastActivity[name] ?? .quiet, to: a, signaled: s.isSignaled,
+                    let alert = NotifyRule.decide(from: self.lastTold[name] ?? .quiet, to: told, signaled: s.isSignaled,
                                                   appActive: front, deskVisible: self.slotIndex(of: s) != nil,
                                                   event: s.alertEvent, alerted: self.lastAlerted[name])
                     if alert != .silent { self.lastAlerted[name] = s.alertEvent ?? .distantPast }
                     self.notifier.deliver(alert, desk: name, activity: a, reason: s.detailLine)
                 }
-                if phones, !hiddenDesks.contains(name), let kind = PhoneRule.decide(activity: a, signaled: s.isSignaled, endedAsked: s.endedAsked,
+                if phones, !hiddenDesks.contains(name), let kind = PhoneRule.decide(activity: told, signaled: s.isSignaled, endedAsked: s.endedAsked,
                                                        event: s.alertEvent, alerted: self.phoneAlerted[name], idle: idle) {
                     self.phoneAlerted[name] = s.alertEvent
                     forPhones.append((name, kind))
                 }
                 self.lastActivity[name] = a
+                self.lastTold[name] = told
                 map[name] = DeskStatus(activity: a, lastOutput: s.lastOutput, running: s.started,
                                        memory: self.memory[name], news: self.inventoryNews[name] ?? 0,
                                        detail: s.started ? s.detailLine : nil,
@@ -4073,6 +4079,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var activityTimer: Timer?
     /// Each desk's state as of the last tick, to notice it change.
     var lastActivity: [String: DeskActivity] = [:]
+    /// The same, as last announced (see MovedOn.hold).
+    var lastTold: [String: DeskActivity] = [:]
     /// The agent's report each desk was last alerted for (see NotifyRule).
     var lastAlerted: [String: Date] = [:]
     /// Each desk's notice a phone was last told of, by its time (see Notice).

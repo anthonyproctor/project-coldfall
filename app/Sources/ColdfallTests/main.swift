@@ -1849,6 +1849,22 @@ do {
         check("moved on: the end alone is enough", MovedOn.claude(path: f, since: asked, bytes: 150))
         check("moved on: a file untouched since the question isn't read as news", !MovedOn.claude(path: f, since: Date().addingTimeInterval(60)))
         check("moved on: no file, nothing moved", !MovedOn.claude(path: testSandbox + "/none.jsonl", since: asked))
+        // Claude's own word for it.
+        let at = Date(timeIntervalSince1970: 1_000_000)
+        func said(_ s: String, _ t: Double, after: Double) -> Bool { MovedOn.settled(.init(state: s, at: 1_000_000 + t), since: at, now: at.addingTimeInterval(after)) }
+        check("moved on: waiting is waiting, however long", !said("waiting", 0.2, after: 9000))
+        check("moved on: busy again after the question settles it", said("busy", 4, after: 5) && said("idle", 1.5, after: 2))
+        check("moved on: not in the first second, before it has said", !said("busy", 0.1, after: 0.5))
+        check("moved on: never said it was waiting, so it wasn't for you", !said("busy", -60, after: 3) && said("busy", -60, after: 6))
+        check("moved on: a Claude that doesn't say settles nothing", !MovedOn.settled(nil, since: at, now: at.addingTimeInterval(900)))
+        check("moved on: a question is announced once it has stayed", MovedOn.holdsAlert(asked: at, now: at.addingTimeInterval(4)) && !MovedOn.holdsAlert(asked: at, now: at.addingTimeInterval(7)))
+        check("moved on: nothing asked, nothing held", !MovedOn.holdsAlert(asked: nil))
+        let ss = testSandbox + "/sess"; try? FileManager.default.createDirectory(atPath: ss, withIntermediateDirectories: true)
+        for (f, j) in [("1.json", #"{"pid":1,"name":"ideas","updatedAt":5000,"status":"busy","statusUpdatedAt":5000}"#), ("2.json", #"{"pid":2,"name":"ideas","updatedAt":9000,"status":"waiting","statusUpdatedAt":8000}"#),
+                       ("3.json", #"{"pid":3,"name":"ideas","updatedAt":99000,"status":"idle","statusUpdatedAt":99000}"#), ("4.json", #"{"pid":4,"name":"old","updatedAt":1}"#)] {
+            try? j.write(toFile: ss + "/" + f, atomically: true, encoding: .utf8) }
+        eq("moved on: the newest live session of that name", MovedOn.status(named: "ideas", root: ss, alive: { $0 != 3 }), .init(state: "waiting", at: 8))
+        eq("moved on: none for an older Claude", MovedOn.status(named: "old", root: ss, alive: { _ in true }), nil)
         check("moved on: choices still on screen keep the mark", !MovedOn.clears(wentOn: true, screen: "Do you want to proceed?\n❯ 1. Yes\n  2. No\n"))
         check("moved on: a working screen lets it go", MovedOn.clears(wentOn: true, screen: "● Running tests\n  esc to interrupt\n"))
         check("moved on: nothing went on, nothing clears", !MovedOn.clears(wentOn: false, screen: "● Running tests\n"))
