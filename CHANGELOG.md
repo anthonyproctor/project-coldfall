@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.89] - 2026-12-26
+
+Scrolling in a desk no longer counts as writing in it
+
 ### Fixed
 
 - Scrolling, clicking or moving the mouse in a desk no longer counts as writing a message. For a minute after, Wrap Up &
@@ -1937,7 +1941,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.88...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.89...HEAD
+[0.3.89]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.88...v0.3.89
 [0.3.88]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.87...v0.3.88
 [0.3.87]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.86...v0.3.87
 [0.3.86]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.85...v0.3.86
