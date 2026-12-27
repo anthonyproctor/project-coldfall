@@ -26,8 +26,11 @@ public struct ConversationInfo: Equatable {
     public let lastUsed: Date
     /// The model of the last turn, for pricing what picking it up costs.
     public let model: String
-    public init(path: String, tokens: Int, lastUsed: Date, model: String = "") {
-        self.path = path; self.tokens = tokens; self.lastUsed = lastUsed; self.model = model
+    /// How often it was summarised in the last week it was used (WrapNote).
+    /// Zero until `Reopen.counted` has looked.
+    public var summaries = 0
+    public init(path: String, tokens: Int, lastUsed: Date, model: String = "", summaries: Int = 0) {
+        self.path = path; self.tokens = tokens; self.lastUsed = lastUsed; self.model = model; self.summaries = summaries
     }
     /// What the first message after a break costs: the whole conversation
     /// written to cache again.
@@ -108,7 +111,20 @@ public enum Reopen {
 
     /// Whether a big conversation has sat long enough to be worth a word.
     public static func shouldAsk(_ c: ConversationInfo, now: Date = Date()) -> Bool {
-        c.tokens >= bigTokens && now.timeIntervalSince(c.lastUsed) >= staleAfter
+        (c.tokens >= bigTokens || c.summaries >= WrapNote.enough) && now.timeIntervalSince(c.lastUsed) >= staleAfter
+    }
+
+    /// The same conversation with its summaries counted. One that keeps
+    /// filling up looks small right after each summary: on 2026-12-27 a desk
+    /// summarised 78 times since September sat just under `bigTokens`, and
+    /// opened without a word. Counted back from when it was last used, so a
+    /// desk left for a month is judged by its last working week. Reads about
+    /// that week of the file, which can take ten seconds: never while someone
+    /// waits for a desk to open (see `WrapNote.Remembered`).
+    public static func counted(_ c: ConversationInfo?, now: Date = Date()) -> ConversationInfo? {
+        guard var c, now.timeIntervalSince(c.lastUsed) >= staleAfter else { return c }
+        c.summaries = WrapNote.Reader().count(c.path, now: c.lastUsed.timeIntervalSince1970)
+        return c
     }
 
     /// Whether to ask at all when this desk opens. A desk wrapped up on its
@@ -176,10 +192,12 @@ public enum Reopen {
         // reads it for a twentieth or less. Say it in dollars, not multiples.
         let cost = c.map { " That first message costs about \(usd($0.rebuildUsd)); once it's warm again, "
                          + "a turn on it costs about \(usd($0.warmUsd))." } ?? ""
+        let worn = c.map { $0.summaries >= WrapNote.enough ? " It filled up and was summarised \($0.summaries) times in the last week you used it, "
+                         + "and details get lost each time." : "" } ?? ""
         return Question(
             title: "Pick up where you left off in \(desk.name)?",
             body: "\(desk.name) will pick up this conversation right where it was. It's \(size)\(when), "
-                + "so your first message sends all of it once more, and the cache has lapsed.\(cost)\n\n"
+                + "so your first message sends all of it once more, and the cache has lapsed.\(cost)\(worn)\n\n"
                 + "If the topic has moved on, you can start a clean conversation instead. The desk keeps its "
                 + "name, folder, instructions and memory files; what was only said in the chat stays in the "
                 + "old conversation.\n\n" + back,

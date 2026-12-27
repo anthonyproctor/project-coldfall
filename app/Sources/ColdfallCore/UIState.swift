@@ -35,6 +35,8 @@ public struct UIState: Codable {
     public var wrapNext: [String: String] = [:]
     /// When each desk's "wrap up?" note was last put up (see WrapNote).
     public var wrapNoted: [String: Double] = [:]
+    /// How often each desk's conversation was summarised, as last counted (WrapNote).
+    public var summarised: [String: WrapNote.Remembered] = [:]
     /// Whether the Claude setup is checked, and what the last look found (see SetupCheck).
     public var setup = SetupCheck.State()
     /// Agent files already there or asked about, by folder (see NewAgents).
@@ -149,6 +151,7 @@ public struct UIState: Codable {
         dismissedOffers = try c.decodeIfPresent([String].self, forKey: .dismissedOffers) ?? []
         offerFreshStart = try c.decodeIfPresent(Bool.self, forKey: .offerFreshStart) ?? true
         wrapNoted = try c.decodeIfPresent([String: Double].self, forKey: .wrapNoted) ?? [:]
+        summarised = (try? c.decodeIfPresent([String: WrapNote.Remembered].self, forKey: .summarised)) ?? [:]
         setup = (try? c.decodeIfPresent(SetupCheck.State.self, forKey: .setup)) ?? SetupCheck.State()
         agentsKnown = (try? c.decodeIfPresent(NewAgents.Known.self, forKey: .agentsKnown)) ?? [:]
         wrappedUp = try c.decodeIfPresent([String: Double].self, forKey: .wrappedUp) ?? [:]

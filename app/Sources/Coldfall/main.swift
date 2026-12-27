@@ -1742,8 +1742,9 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         guard d.runtime == "claude", d.freshCommand() != nil, ui.offerFreshStart, !d.alwaysResume,
               !CommandLine.arguments.contains("--snapshot") else { s.startIfNeeded(); return }
         s.holding = true
+        let summarised = ui.summarised[d.name]
         DispatchQueue.global(qos: .userInitiated).async {
-            let convo = Reopen.claude(d)
+            let convo = WrapNote.remembered(summarised, for: Reopen.claude(d))
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 s.holding = false
@@ -2919,7 +2920,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         move(&inventoryNews); move(&lastVisited); move(&memory)
         move(&lastActivity); move(&lastTold); move(&lastAlerted); move(&phoneAlerted); move(&noticePhoned)
         move(&prBannered); move(&ui.prDismissed)
-        move(&wrapNotes); move(&ui.wrapNoted); move(&ui.wrappedUp); move(&ui.wrapNext); move(&wraps); move(&lastAnswer); move(&chatSources)
+        move(&wrapNotes); move(&ui.wrapNoted); move(&ui.summarised); move(&ui.wrappedUp); move(&ui.wrapNext); move(&wraps); move(&lastAnswer); move(&chatSources)
         if cutOff.remove(old) != nil { cutOff.insert(new) }
         helperLists.removeValue(forKey: old); helperReaders.removeValue(forKey: old)
         helpersWindows[old]?.close()        // it is titled and fed by the old name
@@ -2939,7 +2940,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         movedOnPaths.removeValue(forKey: name)
         Notice.clear(desk: name)
         prBannered.removeValue(forKey: name); ui.prDismissed.removeValue(forKey: name)
-        wrapNotes.removeValue(forKey: name); ui.wrapNoted.removeValue(forKey: name); ui.wrappedUp.removeValue(forKey: name)
+        wrapNotes.removeValue(forKey: name); ui.wrapNoted.removeValue(forKey: name); ui.summarised.removeValue(forKey: name); ui.wrappedUp.removeValue(forKey: name)
         ui.wrapNext.removeValue(forKey: name); wraps.removeValue(forKey: name)
         lastAnswer.removeValue(forKey: name); chatSources.removeValue(forKey: name); cutOff.remove(name)
         helperLists.removeValue(forKey: name); helperReaders.removeValue(forKey: name)
@@ -5013,28 +5014,38 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         guard !CommandLine.arguments.contains("--snapshot"), !wrapBusy, Date().timeIntervalSince(wrapLast) >= 600 else { return }
         wrapLast = Date()
         guard ui.offerFreshStart else { wrapNotes = [:]; return }
-        let asked = desks.filter { d in
-            !d.hidden && d.runtime == "claude" && d.host == nil && !d.alwaysResume && d.freshCommand() != nil
-                && d.claudeAccount() == nil && sessions[d.name]?.started == true
-        }.map { (name: $0.name, title: Reopen.title(of: $0)) }
-        guard !asked.isEmpty else { wrapNotes = [:]; return }
+        let could = desks.filter { d in
+            !d.hidden && d.runtime == "claude" && d.host == nil && !d.alwaysResume && d.freshCommand() != nil && d.claudeAccount() == nil
+        }
+        let asked = could.filter { sessions[$0.name]?.started == true }.map { (name: $0.name, title: Reopen.title(of: $0)) }
+        // Desks that aren't running, for when they're opened next.
+        let closed = could.filter { sessions[$0.name]?.started != true }, had = ui.summarised
+        guard !could.isEmpty else { wrapNotes = [:]; return }
         wrapBusy = true
         let reader = wrapReader
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let live = Helpers.sessions()
-            var counts: [String: Int] = [:], paths: Set<String> = []
+            var counts: [String: Int] = [:], paths: Set<String> = [], kept: [String: WrapNote.Remembered] = [:]
             for d in asked {
                 guard let s = live[d.title] else { continue }
                 let p = Helpers.transcript(session: s.id, cwd: s.cwd)
                 paths.insert(p)
-                counts[d.name] = reader.count(p)
+                let n = reader.count(p)
+                counts[d.name] = n
+                kept[d.name] = WrapNote.Remembered(path: p, count: n, used: Date().timeIntervalSince1970)
             }
             reader.keep(paths)
+            // A few each time: a long conversation takes seconds to read.
+            for d in closed.filter({ WrapNote.needsCount(had[$0.name]) }).prefix(3) {
+                kept[d.name] = WrapNote.count(closed: d) ?? WrapNote.Remembered(path: "", count: 0, used: Date().timeIntervalSince1970)
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.wrapBusy = false
                 // Turned off, or a desk stopped, while this was reading.
                 guard self.ui.offerFreshStart else { self.wrapNotes = [:]; return }
+                for (name, k) in kept where self.deskIndex(name) != nil { self.ui.summarised[name] = k }
+                if !kept.isEmpty { self.ui.save() }
                 self.applyWrapNotes(counts.filter { self.sessions[$0.key]?.started == true })
             }
         }

@@ -8,6 +8,11 @@ opens this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Opening a desk you haven't used for an hour now also offers a fresh start when its conversation was summarised five or more times in the
+  last week you used it. Before, only its size counted, and a conversation looks small right after each summary.
+
 ## [0.3.92] - 2026-12-27
 
 Ask Soot, the yeti in the notch, from any app, and a new agent now asks for a desk.

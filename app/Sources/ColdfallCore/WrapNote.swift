@@ -48,6 +48,39 @@ public enum WrapNote {
             + "Opening it again offers a clean conversation. Nothing is deleted.")
     }
 
+    /// A desk's count as last read in the background, kept so that opening
+    /// the desk reads nothing. It is about one conversation: after a fresh
+    /// start it no longer applies.
+    public struct Remembered: Codable, Equatable {
+        public let path: String, count: Int
+        /// When the conversation had last been used.
+        public let used: Double
+        public init(path: String, count: Int, used: Double) { self.path = path; self.count = count; self.used = used }
+    }
+
+    /// The count for the conversation about to be opened.
+    public static func remembered(_ r: Remembered?, for c: ConversationInfo?) -> ConversationInfo? {
+        // By its id, the file's name: the folder can be spelled two ways.
+        guard var c, let r, (r.path as NSString).lastPathComponent == (c.path as NSString).lastPathComponent else { return c }
+        c.summaries = r.count
+        return c
+    }
+
+    /// Whether a desk that isn't running needs counting: never counted, or
+    /// used since (from a terminal, or while Coldfall was closed).
+    /// One with no conversation is looked at again after a day.
+    public static func needsCount(_ r: Remembered?, now: Date = Date()) -> Bool {
+        guard let r else { return true }
+        guard let at = (try? FileManager.default.attributesOfItem(atPath: r.path))?[.modificationDate] as? Date else { return now.timeIntervalSince1970 - r.used > 86_400 }
+        return at.timeIntervalSince1970 > r.used + 60
+    }
+
+    /// Count a desk that isn't running. Nil when it has no conversation.
+    public static func count(closed d: Desk, root: String = Resume.claudeProjectsRoot, now: Date = Date()) -> Remembered? {
+        guard let c = Reopen.claude(d, root: root) else { return nil }
+        return Remembered(path: c.path, count: Reader().count(c.path, now: c.lastUsed.timeIntervalSince1970), used: c.lastUsed.timeIntervalSince1970)
+    }
+
     // As Claude writes the record. The same words quoted inside a message
     // have their quotes escaped, so they don't match.
     static let mark = Data(#""subtype":"compact_boundary""#.utf8)

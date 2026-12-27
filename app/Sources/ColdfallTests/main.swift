@@ -4210,6 +4210,37 @@ do {
     let small = ConversationInfo(path: "/x", tokens: 40_000, lastUsed: now.addingTimeInterval(-3 * 86_400))
     check("reopen: nor a small one, however old", !Reopen.shouldAsk(small, now: now))
 
+    // one that keeps filling up is small right after each summary
+    let ago60 = now.addingTimeInterval(-60)
+    let worn = ConversationInfo(path: "/x", tokens: 145_000, lastUsed: now.addingTimeInterval(-4 * 86_400), summaries: 5)
+    check("reopen: one summarised five times in its last week is, whatever its size", Reopen.shouldAsk(worn, now: now))
+    check("reopen: but not four", !Reopen.shouldAsk(ConversationInfo(path: "/x", tokens: 145_000, lastUsed: worn.lastUsed, summaries: 4), now: now))
+    check("reopen: nor just after it was used", !Reopen.shouldAsk(ConversationInfo(path: "/x", tokens: 145_000, lastUsed: ago60, summaries: 9), now: now))
+    let why = Reopen.question(desk: cpa, worn, wrappedAt: nil, now: now)
+    check("reopen: and says so, with picking up still the default", why.body.contains("summarised 5 times in the last week you used it") && !why.freshIsDefault)
+    check("reopen: a merely big one doesn't mention it", !Reopen.question(desk: cpa, big, wrappedAt: nil, now: now).body.contains("summarised"))
+    let old = now.addingTimeInterval(-30 * 86_400), wornPath = proj + "/worn.jsonl", iso = ISO8601DateFormatter()
+    var wornText = ""
+    for days in [40.0, 5, 4, 3, 2, 1, 0] {
+        let at = iso.string(from: old.addingTimeInterval(-days * 86_400 - 60))
+        wornText += #"{"type":"system","subtype":"compact_boundary","timestamp":""# + at + "\"}\n"
+    }
+    try? wornText.write(toFile: wornPath, atomically: true, encoding: .utf8)
+    eq("reopen: counted back from when it was last used, not from today",
+       Reopen.counted(ConversationInfo(path: wornPath, tokens: 1, lastUsed: old), now: now)?.summaries, 6)
+    // opening uses the count read earlier, and only for that conversation
+    let kept = WrapNote.Remembered(path: "/other/x", count: 7, used: 0)
+    let bare = ConversationInfo(path: "/x", tokens: 145_000, lastUsed: worn.lastUsed)
+    check("reopen: opening asks from the count read in the background", WrapNote.remembered(kept, for: bare).map { Reopen.shouldAsk($0, now: now) } == true)
+    eq("reopen: which a new conversation doesn't inherit",
+       WrapNote.remembered(WrapNote.Remembered(path: "/y", count: 7, used: 0), for: bare)?.summaries, 0)
+    check("reopen: a desk never counted, or used since, is counted", WrapNote.needsCount(nil) && WrapNote.needsCount(WrapNote.Remembered(path: wornPath, count: 6, used: 5)))
+    check("reopen: a desk with no conversation doesn't hold up the rest",
+          !WrapNote.needsCount(WrapNote.Remembered(path: "", count: 0, used: now.timeIntervalSince1970), now: now))
+    check("reopen: and one that hasn't changed isn't read again",
+          !WrapNote.needsCount(WrapNote.Remembered(path: wornPath, count: 6, used: Date().timeIntervalSince1970)))
+    eq("reopen: one just used isn't read at all", Reopen.counted(ConversationInfo(path: wornPath, tokens: 1, lastUsed: now), now: now)?.summaries, 0)
+
     // opening, not wrapped up: leads with picking up where it was
     let q = Reopen.question(desk: cpa, big, wrappedAt: nil, now: now)
     check("reopen: leads with what resuming does", q.body.hasPrefix("cpa will pick up this conversation right where it was"))

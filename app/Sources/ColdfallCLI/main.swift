@@ -137,8 +137,8 @@ case "reopen":
     let only = args.count > 1 ? args[1] : nil
     out(DeskConfig.load().filter { $0.runtime == "claude" && (only == nil || $0.name == only) }
         .compactMap { d -> [String: Any]? in
-            guard let c = Reopen.claude(d) else { return nil }
-            var o: [String: Any] = ["desk": d.name, "tokens": c.tokens,
+            guard let c = Reopen.counted(Reopen.claude(d)) else { return nil }
+            var o: [String: Any] = ["desk": d.name, "tokens": c.tokens, "summaries": c.summaries,
                                     "lastUsed": Reopen.ago(c.lastUsed), "wouldAsk": Reopen.shouldAsk(c),
                                     "canStartFresh": d.freshCommand() != nil]
             if Reopen.shouldAsk(c) { o["question"] = Reopen.question(desk: d, c, wrappedAt: nil).body }
