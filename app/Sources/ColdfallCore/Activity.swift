@@ -142,14 +142,54 @@ public struct ActivityState {
         }
     }
 
+    /// `bytes` without the mouse in them. A program that follows the mouse
+    /// (Claude Code does) is sent every click, wheel step and move, several
+    /// at once when they come fast. On 2026-12-26 a scroll through a desk
+    /// read as a message half written, and Wrap Up & Stop refused.
+    public static func withoutMouse(_ bytes: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [], i = 0
+        while i < bytes.count {
+            if bytes[i] == 27, i + 2 < bytes.count, bytes[i + 1] == 91 {
+                // ESC[M and three bytes: the oldest form.
+                if bytes[i + 2] == 77, i + 5 < bytes.count { i += 6; continue }
+                // ESC[<b;x;yM or m, and the same without the <.
+                var j = i + 2
+                if bytes[j] == 60 { j += 1 }
+                let digits = j
+                while j < bytes.count, (48...57).contains(bytes[j]) || bytes[j] == 59 { j += 1 }
+                if j < bytes.count, j > digits, bytes[j] == 77 || (bytes[j] == 109 && bytes[i + 2] == 60),
+                   bytes[digits..<j].filter({ $0 == 59 }).count == 2 { i = j + 1; continue }
+            }
+            out.append(bytes[i]); i += 1
+        }
+        return out
+    }
+
+    /// Characters in the half-written message, as far as the keys tell.
+    private var draftLength = 0
+
+    /// What a key does to the message being written. Keys that only look
+    /// around (Page Up, left and right, Esc) leave it as it was.
+    private mutating func noteDraft(_ bytes: [UInt8]) {
+        if ActivityState.isSubmit(bytes) || bytes == [3] || bytes == [21] { draftLength = 0 }      // sent, or cleared (^C, ^U)
+        else if bytes == [127] || bytes == [8] { draftLength = max(0, draftLength - 1) }
+        else if bytes == [27] || bytes == [9] { }
+        else if bytes.count >= 3, bytes[0] == 27, bytes[1] == 91 || bytes[1] == 79, bytes.count < 9, bytes.last != 65, bytes.last != 66,
+                bytes.dropFirst(2).allSatisfy({ $0 < 127 }), [67, 68, 70, 72, 90, 126].contains(bytes.last!), !bytes.starts(with: [27, 91, 50, 48, 48]) { }
+        // Text; or an arrow up or down, which can bring an old message back.
+        else { draftLength += max(1, String(decoding: bytes, as: UTF8.self).count) }
+        draftOpen = draftLength > 0
+    }
+
     /// You typed into the agent's pane. Enter sends what was there.
-    public mutating func noteTyping(_ bytes: [UInt8], at now: Date = Date()) {
-        guard !ActivityState.isReport(bytes) else { return }
+    public mutating func noteTyping(_ raw: [UInt8], at now: Date = Date()) {
+        let bytes = ActivityState.withoutMouse(raw)
+        guard !bytes.isEmpty, !ActivityState.isReport(bytes) else { return }
         keyAt = now
         // Only an answer answers: Return, Esc, or a choice's number. Moving
         // through the choices with the arrows is still the question open.
         if ActivityState.answers(bytes) { needsYou = false }
-        draftOpen = !ActivityState.isSubmit(bytes)
+        noteDraft(bytes)
     }
 
     /// Keys that answer a question: Return, Esc on its own, or one digit.

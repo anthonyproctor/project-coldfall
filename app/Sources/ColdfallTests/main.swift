@@ -4998,6 +4998,25 @@ do {
     check("draft: Enter sends it, and the hold lifts", !e.holdsDraft(at: at(7)))
     var f = ActivityState()
     f.noteTyping([27, 91, 73], at: at(0))
+    do {
+        func after(_ keys: String...) -> Bool {
+            var a = ActivityState(); for k in keys { a.noteTyping(Array(k.utf8), at: at(0)) }; return a.holdsDraft(at: at(1)) }
+        for (n, s) in [("wheel", "\u{1b}[<64;40;12M"), ("click", "\u{1b}[<0;40;12M"), ("release", "\u{1b}[<0;40;12m"), ("move", "\u{1b}[<35;41;12M"),
+                       ("old form", "\u{1b}[M !!"), ("without <", "\u{1b}[32;40;12M"), ("several at once", "\u{1b}[<64;40;12M\u{1b}[<64;40;12M\u{1b}[<65;4;1M")] {
+            check("draft: the mouse isn't typing (\(n))", !after(s))
+        }
+        var m = ActivityState(); m.noteSignal(.notify, at: at(0)); m.noteTyping(Array("\u{1b}[<0;40;12M".utf8), at: at(1))
+        check("draft: a click answers nothing and isn't a key", m.needsYou && m.keyAt == nil)
+        check("draft: text with a scroll beside it still is", after("hi\u{1b}[<64;40;12M") && after("hi", "\u{1b}[<64;40;12M"))
+        check("draft: looking around isn't writing", !after("\u{1b}[5~", "\u{1b}[6~", "\u{1b}[C", "\u{1b}[H", "\u{1b}", "\u{1b}[Z"))
+        check("draft: but leaves what was written", after("hi", "\u{1b}[D", "\u{1b}"))
+        check("draft: typed and deleted is nothing", !after("h", "i", "\u{7f}", "\u{7f}") && after("h", "i", "\u{7f}"))
+        check("draft: cleared with ^U or ^C", !after("half a thought", "\u{15}") && !after("half", "\u{03}"))
+        check("draft: a paste is writing", after("\u{1b}[200~a file\u{1b}[201~"))
+        check("draft: an arrow up can bring back an old message", after("\u{1b}[A"))
+        check("draft: accents and emoji are one each", !after("é", "\u{7f}") && !after("👍🏽", "\u{7f}"))
+        eq("draft: only the mouse is taken out", ActivityState.withoutMouse(Array("a\u{1b}[<0;1;2Mb\u{1b}[13u\u{1b}[A".utf8)), Array("ab\u{1b}[13u\u{1b}[A".utf8))
+    }
     check("draft: a focus report isn't typing", !f.holdsDraft(at: at(1)) && f.keyAt == nil)
 
     // Notifications: on the agent's word, for a desk you aren't watching.

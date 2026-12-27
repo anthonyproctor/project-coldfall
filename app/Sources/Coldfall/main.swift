@@ -2434,12 +2434,23 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // The same rules as a send: never into a question (Enter would answer
         // it), never over a message you're writing, never into a bare shell.
         let t = s.remoteTarget()
-        if !t.agent || t.blocked || t.draft {
+        if !t.agent || t.blocked {
             let a = NSAlert()
-            a.messageText = t.blocked ? "\(d.name) is waiting on a question" : (t.draft ? "You're writing in \(d.name)" : "\(d.name)'s agent isn't running")
-            a.informativeText = t.blocked ? "Answer it first, then Wrap Up & Stop." :
-                (t.draft ? "Send or clear what you're typing first, then Wrap Up & Stop." : "Only a shell is left, so there's nothing to wrap up. Stop the desk instead.")
+            a.messageText = t.agent ? "\(d.name) is waiting on a question" : "\(d.name)'s agent isn't running"
+            a.informativeText = t.agent ? "Answer it first, then Wrap Up & Stop." : "Only a shell is left, so there's nothing to wrap up. Stop the desk instead."
             a.runModal(); return
+        }
+        if t.draft {
+            // The keys say so, and they can be wrong: you can see the box.
+            let q = WrapUp.halfTyped(desk: d.name)
+            let a = NSAlert()
+            a.messageText = q.title
+            a.informativeText = q.body
+            a.addButton(withTitle: "Cancel")
+            a.addButton(withTitle: "Wrap Up Anyway")
+            guard a.runModal() == .alertSecondButtonReturn, sessions[d.name] === s else { return }
+            let again = s.remoteTarget()
+            guard again.agent, !again.blocked else { NSSound.beep(); return }
         }
         let code = WrapUp.code()
         if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }

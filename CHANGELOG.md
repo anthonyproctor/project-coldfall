@@ -8,6 +8,13 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Scrolling, clicking or moving the mouse in a desk no longer counts as writing a message. For a minute after, Wrap Up &
+  Stop refused with "You're writing in hub", and messages to that desk were held. Page Up, Page Down and text typed and then deleted don't
+  count either.
+- Wrap Up & Stop has a way past that question: Wrap Up Anyway, for when you can see the box is empty.
+
 ## [0.3.88] - 2026-12-26
 
 Reminders that look like reminders, and Activity cards that open the right place

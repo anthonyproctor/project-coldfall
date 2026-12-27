@@ -143,6 +143,13 @@ public enum WrapUp {
     /// Typed into the fresh conversation, for you to send or change.
     public static func pickUp(next: String) -> String { "Read your notes and pick up where we left off. Next: \(next)" }
 
+    /// Wrap Up, with something that looks half typed in the desk.
+    public static func halfTyped(desk: String) -> (title: String, body: String) {
+        ("Is something half typed in \(desk)?",
+         "You typed there in the last minute and haven't sent it. If its box is empty, Wrap Up Anyway. If it isn't, "
+            + "what's in it would be sent along with the request.")
+    }
+
     /// Stop, pressed on a desk that is wrapping up.
     public static func stopping(desk: String) -> (title: String, body: String) {
         ("\(desk) is wrapping up",
