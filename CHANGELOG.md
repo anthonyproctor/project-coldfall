@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.91] - 2026-12-27
+
+A question settled without you no longer says it needs you
+
 ### Fixed
 
 - A desk no longer goes on saying it needs you after a background helper's question was settled without you. Coldfall goes
@@ -1958,7 +1962,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.90...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.91...HEAD
+[0.3.91]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.90...v0.3.91
 [0.3.90]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.89...v0.3.90
 [0.3.89]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.88...v0.3.89
 [0.3.88]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.87...v0.3.88
