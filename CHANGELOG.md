@@ -15,6 +15,9 @@ opens this file.
   runtime written by hand in `desks.toml` is shown and kept too.
 - **Save to desks.toml saves what you typed.** It used to drop anything not first put in the list with **Add / Update**, and close.
 - **A long path in Settings scrolls as you type.** It used to wrap onto a second line that couldn't be seen, so the end of it seemed to vanish.
+- **The phone page on an always-on machine doesn't type into a question.** `coldfall-hub` now checks a desk's screen right before it sends
+  your message, as the Mac always has, and refuses if the desk is waiting on an answer, since Enter could have answered it. Answer keys
+  are pressed only while a question is up. This is only for desks that run on that machine; your Mac's own desks were never affected.
 
 ## [0.3.95] - 2026-12-28
 

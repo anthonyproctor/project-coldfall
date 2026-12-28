@@ -101,13 +101,17 @@ final class HubHost: InboxHost {
     }
 
     func inboxSend(_ name: String, text: String) -> RemoteOpen.Answer {
-        guard tmux.running().contains(name) else { return RemoteOpen.Answer(.notRunning, "\(name) isn't running.") }
-        return tmux.send(name, text: text) ? RemoteOpen.Answer(.sent, "Sent to \(name).")
-                                           : RemoteOpen.Answer(.notRunning, "Couldn't type into \(name).")
+        tmux.inboxSend(name, text: text) { blocked(name, screen: $0) }
+    }
+
+    /// Whether the agent has said it needs an answer, as of this moment.
+    private func blocked(_ name: String, screen: String) -> Bool {
+        for s in signals.read() { lastSignal[s.desk] = s }
+        return activity(name, screen: screen).0 == "blocked"
     }
 
     func inboxPress(_ name: String, keys: [UInt8]) -> RemoteOpen.Answer {
-        tmux.press(name, keys: keys) ? RemoteOpen.Answer(.pressed, "Pressed.") : RemoteOpen.Answer(.notRunning, "\(name) isn't running.")
+        tmux.inboxPress(name, keys: keys) { blocked(name, screen: $0) }
     }
 
     func inboxOpen(_ name: String) -> RemoteOpen.Answer {

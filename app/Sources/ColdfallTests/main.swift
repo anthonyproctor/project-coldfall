@@ -2349,6 +2349,41 @@ do {
             eq("tmux desks: no tmux server, nothing running", none.running(), [])
         }
 
+        // The phone's send and keys on the hub: never into a question, and
+        // keys only into one (what the Mac has always done).
+        do {
+            var screen = "", typed: [[String]] = []
+            let t = TmuxDesks(run: { args in
+                switch args.first {
+                case "list-sessions": return (0, "cf-market\n")
+                case "capture-pane": return (0, screen)
+                case "send-keys": typed.append(args); return (0, "")
+                default: return (0, "")
+                }
+            })
+            func send(_ text: String = "3 more please", signalled: Bool = false) -> RemoteOpen.Outcome { typed = []; return t.inboxSend("market", text: text) { _ in signalled }.outcome }
+            func press(signalled: Bool = false) -> RemoteOpen.Outcome { typed = []; return t.inboxPress("market", keys: [0x31]) { _ in signalled }.outcome }
+            let menu = "Do you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No (esc)\n\nEsc to cancel\n"
+            let boxed = "│ Do you want to proceed?   │\n│   1. Yes                  │\n│ ❯ 2. No                   │\n╰───────────────────────────╯\n"
+            let idle = "● Two things left:\n  1. the tests\n  2. the notes\n\n────────\n❯ \n────────\n  ? for shortcuts\n"
+            let echoed = "❯ 1. fix the tests\n  2. write the notes\n\n● Done.\n\n────────\n❯ \n────────\n"
+            for (what, s) in [("a menu", menu), ("a menu in a frame", boxed), ("Codex's menu", "Allow command?\n\n› 1. Yes\n  2. No\n")] {
+                screen = s
+                check("hub send: \(what) is never typed into, signal or not", send() == .blocked && typed.isEmpty && send(signalled: true) == .blocked && typed.isEmpty)
+                check("hub keys: \(what) takes an answer", press() == .pressed && typed.count == 1)
+            }
+            for (what, s) in [("a list in its reply", idle), ("a list you sent", echoed)] {
+                screen = s
+                check("hub send: \(what) isn't a question", send() == .sent && typed.count == 2)
+                check("hub keys: \(what) takes no keys", press() == .notAsking && typed.isEmpty)
+            }
+            screen = idle
+            check("hub send: the agent's own word is enough to refuse", send(signalled: true) == .blocked && typed.isEmpty)
+            check("hub keys: and enough to answer", press(signalled: true) == .pressed)
+            check("hub send: nothing typed for an empty message", send("  \n") == .notAnAgent && typed.isEmpty)
+            check("hub send: nor into a desk that isn't running", t.inboxSend("deals", text: "hi") { _ in false }.outcome == .notRunning && typed.isEmpty)
+        }
+
         // The hub's proof that it checked the phone itself (Inbox.hubProof).
         do {
             let tok = String(repeating: "k", count: 40), at = Date(timeIntervalSince1970: 1_796_700_000)

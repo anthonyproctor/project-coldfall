@@ -59,7 +59,38 @@ public struct TmuxDesks {
         return r.status == 0 && f.hasPrefix("/") ? f : nil
     }
 
-    /// Type `text` into the desk and press Enter, as the phone's send does.
+    /// The phone's send, with the refusals the Mac makes (RemoteOpen.refuseSend):
+    /// a desk stopped on a question isn't typed into, since Enter would answer it.
+    ///
+    /// The screen is read here, right before typing, because a question can
+    /// come up after the page last looked. `signalled` says whether the agent
+    /// itself has reported needing an answer, given that screen; either is
+    /// enough to refuse.
+    public func inboxSend(_ desk: String, text: String, signalled: (String) -> Bool) -> RemoteOpen.Answer {
+        let names = running()
+        let now = names.contains(desk) ? screen(desk, lines: 0) : nil
+        let target = now.map { RemoteOpen.Target(running: true, agent: true, blocked: signalled($0) || Prompt.menuUp(on: $0)) }
+        guard names.contains(desk) else { return RemoteOpen.Answer(.notRunning, "\(desk) isn't running.") }
+        if let no = RemoteOpen.refuseSend(desk, names: names, hidden: [], target: target, text: text) { return no }
+        return send(desk, text: text) ? RemoteOpen.Answer(.sent, "Sent to \(desk).")
+                                      : RemoteOpen.Answer(.notRunning, "Couldn't type into \(desk).")
+    }
+
+    /// The phone's answer to a question: pressed only while one is up, so a key
+    /// meant for a question that has gone doesn't land in the input box.
+    public func inboxPress(_ desk: String, keys: [UInt8], signalled: (String) -> Bool) -> RemoteOpen.Answer {
+        guard running().contains(desk), let now = screen(desk, lines: 0) else {
+            return RemoteOpen.Answer(.notRunning, "\(desk) isn't running.")
+        }
+        guard signalled(now) || Prompt.menuUp(on: now) else {
+            return RemoteOpen.Answer(.notAsking, "\(desk) isn't asking anything right now.")
+        }
+        return press(desk, keys: keys) ? RemoteOpen.Answer(.pressed, "Pressed.")
+                                       : RemoteOpen.Answer(.notRunning, "Couldn't type into \(desk).")
+    }
+
+    /// Type `text` into the desk and press Enter, whatever is on its screen.
+    /// The phone's goes through `inboxSend`.
     @discardableResult
     public func send(_ desk: String, text: String) -> Bool {
         let s = Self.pane(desk)
