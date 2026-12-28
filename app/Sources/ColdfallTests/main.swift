@@ -7205,6 +7205,52 @@ do {
     check("fan out: a merge that failed is a failure, with why",
           whyMerge.hasPrefix("the slices ran but the merge failed: claude failed (exit status 1): not signed in."))
 
+    // Read-only that is only asked for has to be asked for everywhere. Agent
+    // mail said "Do not edit…" to a runtime with no flag of its own; fan
+    // out's slice and merge prompts didn't, though it starts several such
+    // agents at once in real project folders (to 0.3.94).
+    eq("read-only: the sentence", Bridge.readOnlyAsk, "Do not edit, delete, commit, push, or make any external change. Answer only.")
+    let demo = Slice(label: "api", cwd: "/srv/demo/api")
+    for rt in Bridge.known {
+        let asked = !rt.readOnlyEnforced
+        let prompts = [
+            ("agent mail", Bridge.framePrompt(thread: "", ask: "What is wrong here?", enforced: rt.readOnlyEnforced)),
+            ("a fan-out slice", Fanout.slicePrompt(question: "What is wrong here?", slice: demo, among: ["api", "web"], enforced: rt.readOnlyEnforced)),
+            ("the fan-out merge", Fanout.mergePrompt(question: "What is wrong here?", answers: [("api", "Nothing.")], failed: ["web"], enforced: rt.readOnlyEnforced)),
+        ]
+        for (what, prompt) in prompts {
+            eq("read-only: \(rt.name) is \(asked ? "asked" : "not asked, its flag does it,") in \(what)",
+               prompt.components(separatedBy: Bridge.readOnlyAsk).count - 1, asked ? 1 : 0)
+        }
+        eq("read-only: and the panels say which, for \(rt.name)", Bridge.readOnlyNote(rt),
+           rt.isLocal ? "local — nothing leaves this machine"
+                      : (asked ? "read-only asked for in the prompt only, not enforced" : "cannot write"))
+    }
+    eq("read-only: the runtimes that have to be asked", Bridge.known.filter { !$0.readOnlyEnforced }.map(\.name),
+       ["antigravity", "copilot", "grok", "ollama"])
+    let slicePrompt = Fanout.slicePrompt(question: "What is wrong here?", slice: demo, among: ["api", "web"], enforced: false)
+    check("read-only: a slice is told before the question", slicePrompt.range(of: Bridge.readOnlyAsk).map { a in
+        slicePrompt.range(of: "## The question").map { a.lowerBound < $0.lowerBound } ?? false } ?? false)
+    check("fan out: the slice prompt still names its folder and its slice",
+          slicePrompt.hasPrefix("Your working directory is `/srv/demo/api`.") && slicePrompt.contains("Your slice is `api`")
+          && slicePrompt.contains("one of 2 readers") && slicePrompt.contains("api, web"))
+    let merging = Fanout.mergePrompt(question: "What is wrong here?", answers: [("api", "Nothing.")], failed: ["web"], enforced: true)
+    check("fan out: the merge prompt counts every slice and names the missing",
+          merging.hasPrefix("You asked the same question of 2 slices") && merging.contains("### api\n\nNothing.")
+          && merging.contains("1 slice(s) failed and are missing below: `web`."))
+
+    // And through a run: what the stand-in was actually handed, slice and merge.
+    try? fm.removeItem(atPath: mail + "/.mode")
+    for (name, asked) in [("copilot", true), ("antigravity", true), ("claude", false), ("codex", false)] {
+        for f in ["a", "mail"] { try? fm.removeItem(atPath: root + "/args-" + f) }
+        let went = fan(standing(name, name == "codex" ? "final" : "ok"), [slices[0]])
+        var finished = false
+        if case .success? = went.result { finished = true }
+        check("read-only: \(name)'s fan-out runs", finished)
+        eq("read-only: \(name)'s slice is \(asked ? "asked" : "not asked") when it runs", args("a").contains(Bridge.readOnlyAsk), asked)
+        eq("read-only: and so is its merge", args("mail").contains(Bridge.readOnlyAsk), asked)
+    }
+
     // Cancel: the slice is stopped, nothing merges, and its thread says so.
     try? "hang".write(toFile: work + "/a/.mode", atomically: true, encoding: .utf8)
     try? fm.removeItem(atPath: root + "/args-a")

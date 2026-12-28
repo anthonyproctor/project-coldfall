@@ -110,10 +110,7 @@ final class MailboxPanel: NSWindowController {
             readonlyNote.stringValue = "no runtimes found on PATH"; return
         }
         // Never overstate the guarantee.
-        readonlyNote.stringValue = rt.isLocal
-            ? "local — nothing leaves this machine"
-            : (rt.readOnlyEnforced ? "cannot write"
-                                   : "read-only asked for in the prompt only, not enforced")
+        readonlyNote.stringValue = Bridge.readOnlyNote(rt)
         // The honest framing: read-only stops writes, not reads.
         let scope = box.effectiveScope(deskCwd: cwd)
         if rt.isLocal {

@@ -139,6 +139,83 @@ public enum Fanout {
     /// hangs the whole run and reports nothing.
     public static var sliceTimeout: TimeInterval = 600
 
+    // MARK: the prompts
+    //
+    // Built here, with nothing run, so what each runtime is told can be
+    // checked for every one of them.
+
+    /// What one slice's reader is asked. `enforced` is the runtime's
+    /// `readOnlyEnforced`: without a vendor flag stopping it, the prompt is
+    /// the only thing asking it to change nothing, so it has to say so.
+    public static func slicePrompt(question: String, slice: Slice, among labels: [String], enforced: Bool) -> String {
+        // The frame has to say READ THE FILES, not just name the directory.
+        // A headless agent handed a question and a path can answer from the
+        // question alone and produce something fluent with nothing behind
+        // it — which is the worst failure available here, because it reads
+        // exactly like a review. Naming the files up front also means the
+        // human's message can be the question and nothing else.
+        let listing = (try? FileManager.default
+            .contentsOfDirectory(atPath: slice.cwd).sorted().prefix(40)
+            .joined(separator: ", ")) ?? ""
+
+        return """
+        Your working directory is `\(slice.cwd)`. Read the files in it before \
+        you answer. Everything below refers to what is in that directory, and \
+        nowhere else.\(Bridge.readOnlyParagraph(enforced: enforced))
+
+        \(listing.isEmpty ? "" : "It contains: \(listing)\n")
+        ## The question
+
+        \(question)
+
+        ## How to answer
+
+        You are one of \(labels.count) readers, each looking at a different \
+        directory of the same project: \(labels.joined(separator: ", ")). \
+        Your slice is `\(slice.label)`. The answers get reconciled afterwards.
+
+        - Answer for YOUR SLICE ONLY. Do not speculate about the others — say \
+        "outside my slice" and move on.
+        - Ground every point in a file you actually opened. Cite it as \
+        `file:line`. A claim with no file behind it is worse than no claim.
+        - If the slice raises nothing worth reporting, say so in one line \
+        rather than finding something to say.
+        """
+    }
+
+    /// What the merge is asked: every slice's answer, and which are missing.
+    public static func mergePrompt(question: String, answers: [(label: String, reply: String)],
+                                   failed: [String], enforced: Bool) -> String {
+        let body = answers.map { "### \($0.label)\n\n\($0.reply)" }.joined(separator: "\n\n")
+        let missing = failed.map { "`\($0)`" }.joined(separator: ", ")
+        let failedNote = failed.isEmpty ? ""
+            : "\n\n\(failed.count) slice(s) failed and are missing below: \(missing). "
+                + "Say so in your answer: nothing here covers them.\n"
+        return """
+        You asked the same question of \(answers.count + failed.count) slices of one codebase and \
+        got the answers below.\(failedNote)\(Bridge.readOnlyParagraph(enforced: enforced))
+
+        ## The question
+
+        \(question)
+
+        ## The answers
+
+        \(body)
+
+        ## What to do now
+
+        Reconcile them into ONE answer. Specifically:
+
+        - Lead with what matters most across the whole thing, not slice by slice.
+        - Where two slices found the SAME problem, say so and name both — a fault \
+        that repeats is a different and worse finding than one that does not.
+        - Where they contradict each other, say which is right and why, or say \
+        plainly that it cannot be settled from here.
+        - Drop anything that reads as filler. A short answer is a fine answer.
+        """
+    }
+
     static func pct(_ d: Double) -> String { String(format: "%.0f%%", d) }
     static func shortDate(_ t: Double) -> String {
         let f = DateFormatter(); f.dateFormat = "EEE h:mm a"
@@ -274,39 +351,8 @@ extension Mailbox {
             let path = (runDir as NSString)
                 .appendingPathComponent(String(format: "%02d-%@.md", i + 1, slice.label))
 
-            // The frame has to say READ THE FILES, not just name the directory.
-            // A headless agent handed a question and a path can answer from the
-            // question alone and produce something fluent with nothing behind
-            // it — which is the worst failure available here, because it reads
-            // exactly like a review. Naming the files up front also means the
-            // human's message can be the question and nothing else.
-            let listing = (try? FileManager.default
-                .contentsOfDirectory(atPath: slice.cwd).sorted().prefix(40)
-                .joined(separator: ", ")) ?? ""
-
-            let framed = """
-            Your working directory is `\(slice.cwd)`. Read the files in it before \
-            you answer. Everything below refers to what is in that directory, and \
-            nowhere else.
-
-            \(listing.isEmpty ? "" : "It contains: \(listing)\n")
-            ## The question
-
-            \(question)
-
-            ## How to answer
-
-            You are one of \(slices.count) readers, each looking at a different \
-            directory of the same project: \(slices.map(\.label).joined(separator: ", ")). \
-            Your slice is `\(slice.label)`. The answers get reconciled afterwards.
-
-            - Answer for YOUR SLICE ONLY. Do not speculate about the others — say \
-            "outside my slice" and move on.
-            - Ground every point in a file you actually opened. Cite it as \
-            `file:line`. A claim with no file behind it is worse than no claim.
-            - If the slice raises nothing worth reporting, say so in one line \
-            rather than finding something to say.
-            """
+            let framed = Fanout.slicePrompt(question: question, slice: slice, among: slices.map(\.label),
+                                            enforced: rt.readOnlyEnforced)
 
             runOne(rt: rt, prompt: framed, cwd: slice.cwd, thread: path,
                    heading: "\(rt.name) · \(slice.label)", timeout: timeout, cancel: cancel) { reply, failed in
@@ -348,35 +394,10 @@ extension Mailbox {
             // none, so this step is not optional and not a summary — it is the
             // deliverable, and the slice threads are its working.
             let mergePath = (runDir as NSString).appendingPathComponent("merge.md")
-            let body = good.map { "### \($0.label)\n\n\($0.reply)" }.joined(separator: "\n\n")
-            let missing = ordered.filter(\.failed).map { "`\($0.label)`" }.joined(separator: ", ")
-            let failedNote = ordered.count > good.count
-                ? "\n\n\(ordered.count - good.count) slice(s) failed and are missing below: \(missing). "
-                    + "Say so in your answer: nothing here covers them.\n"
-                : ""
-            let mergePrompt = """
-            You asked the same question of \(ordered.count) slices of one codebase and \
-            got the answers below.\(failedNote)
-
-            ## The question
-
-            \(question)
-
-            ## The answers
-
-            \(body)
-
-            ## What to do now
-
-            Reconcile them into ONE answer. Specifically:
-
-            - Lead with what matters most across the whole thing, not slice by slice.
-            - Where two slices found the SAME problem, say so and name both — a fault \
-            that repeats is a different and worse finding than one that does not.
-            - Where they contradict each other, say which is right and why, or say \
-            plainly that it cannot be settled from here.
-            - Drop anything that reads as filler. A short answer is a fine answer.
-            """
+            let mergePrompt = Fanout.mergePrompt(question: question,
+                                                 answers: good.map { ($0.label, $0.reply) },
+                                                 failed: ordered.filter(\.failed).map(\.label),
+                                                 enforced: rt.readOnlyEnforced)
 
             try? ("# Merge\n\nReconciling \(good.count) of \(ordered.count) slices.\n")
                 .write(toFile: mergePath, atomically: true, encoding: .utf8)

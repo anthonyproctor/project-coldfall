@@ -319,7 +319,7 @@ Two agents from different companies hand work back and forth through an **append
 - **Vendor-agnostic.** Anything with a headless mode can join. No adapter, no SDK, no coupling to anyone's release train.
 - **The thread is the context.** Every headless invocation starts with no memory, so the file carries the conversation. This is why it appends and never replaces — overwriting a thread once destroyed a long exchange by replacing it with an answer from a session that had never read it.
 - **Inspectable.** The exchange is a file you can read, diff and keep.
-- **The responder cannot write**, enforced by the vendor's own flag rather than asked for politely: `claude -p --permission-mode plan`, `codex exec --sandbox read-only`. Where a vendor offers no such flag, Project Coldfall says so in the interface instead of implying a guarantee it cannot make.
+- **The responder cannot write**, enforced by the vendor's own flag rather than asked for politely: `claude -p --permission-mode plan`, `codex exec --sandbox read-only`. Where a vendor offers no such flag, the prompt asks it to change nothing, in agent mail and in every fan-out slice and merge, and Project Coldfall says so in the interface instead of implying a guarantee it cannot make.
 
 ### Read-only is not private
 

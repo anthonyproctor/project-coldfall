@@ -105,6 +105,26 @@ public enum Bridge {
         return r
     }
 
+    /// What a runtime is told when no flag of its vendor's stops it writing.
+    /// One sentence, in one place: agent mail had it and fan out didn't, so
+    /// fan out started several of these agents in real project folders with
+    /// nothing asking them to leave the files alone (to 0.3.94).
+    public static let readOnlyAsk = "Do not edit, delete, commit, push, or make any external change. Answer only."
+
+    /// That sentence as a paragraph for a prompt, or nothing when the vendor
+    /// enforces read-only itself. Every prompt Coldfall sends goes through this.
+    public static func readOnlyParagraph(enforced: Bool) -> String {
+        enforced ? "" : "\n\n" + readOnlyAsk
+    }
+
+    /// What can be promised about a runtime writing, in the words the panels
+    /// show. Never overstated: asked for is not enforced.
+    public static func readOnlyNote(_ rt: Runtime) -> String {
+        rt.isLocal ? "local — nothing leaves this machine"
+            : (rt.readOnlyEnforced ? "cannot write"
+                                   : "read-only asked for in the prompt only, not enforced")
+    }
+
     /// Wraps the thread so the responder knows it is reviewing, not driving.
     public static func framePrompt(thread: String, ask: String, enforced: Bool) -> String {
         var p = """
@@ -114,9 +134,7 @@ public enum Bridge {
         Be precise. Challenge claims that are not supported. Cite file paths and line \
         numbers. If you disagree with the other agent, say so plainly and say why.
         """
-        if !enforced {
-            p += "\n\nDo not edit, delete, commit, push, or make any external change. Answer only."
-        }
+        p += readOnlyParagraph(enforced: enforced)
         if !thread.isEmpty {
             p += "\n\nTHREAD SO FAR (oldest first):\n\n\(thread)"
         }

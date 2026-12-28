@@ -19,6 +19,10 @@ opens this file.
   nothing where its answer should be has failed, even when it reports success, as Antigravity does when a tool needs a permission.
   What it printed goes in the thread as a note from Coldfall that no agent is ever sent. A failed slice shows a red cross and the
   reason, is left out of the merge, and is named when the run finishes. Threads written before this keep whatever was saved in them.
+- **Fan out asks agents that can't be held to read-only not to change anything.** Agent mail has always told an agent with no
+  read-only setting of its own (Antigravity, Copilot, Grok, Ollama) not to edit, delete, commit or push. Fan out didn't, though it
+  starts several of them at once in your project's folders. Every slice and the merge now say it, and the Fan out window says, as
+  agent mail does, when read-only is only asked for and not enforced. Claude and Codex were never affected: their own settings stop them.
 
 ## [0.3.94] - 2026-12-28
 

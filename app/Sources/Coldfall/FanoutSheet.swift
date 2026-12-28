@@ -28,6 +28,10 @@ final class FanoutSheet: NSWindowController {
     private let rootLabel = NSTextField(labelWithString: "")
     private let listStack = NSStackView()
     private let exposureLine = NSTextField(wrappingLabelWithString: "")
+    /// Whether this runtime can write, in agent mail's words. A fan-out starts
+    /// several agents in real project folders, so "asked, not enforced" is
+    /// said here too, before Run.
+    private let writeLine = NSTextField(labelWithString: "")
     private let budgetLine = NSTextField(labelWithString: "")
     private let adviceLine = NSTextField(wrappingLabelWithString: "")
     private let runBtn = NSButton()
@@ -111,6 +115,11 @@ final class FanoutSheet: NSWindowController {
         rootRow.distribution = .gravityAreas
 
         exposureLine.font = .systemFont(ofSize: 11)
+        writeLine.font = .systemFont(ofSize: 11)
+        writeLine.stringValue = "\(rt.name): \(Bridge.readOnlyNote(rt))"
+        writeLine.textColor = rt.isLocal || rt.readOnlyEnforced ? .secondaryLabelColor : .systemOrange
+        // A local runtime's line says what the one above it already does.
+        writeLine.isHidden = rt.isLocal
 
         listStack.orientation = .vertical
         listStack.alignment = .leading
@@ -161,7 +170,7 @@ final class FanoutSheet: NSWindowController {
         buttons.orientation = .horizontal
         buttons.distribution = .gravityAreas
 
-        let stack = NSStackView(views: [head, rootRow, scroll, exposureLine,
+        let stack = NSStackView(views: [head, rootRow, scroll, exposureLine, writeLine,
                                         budgetLine, adviceLine, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
