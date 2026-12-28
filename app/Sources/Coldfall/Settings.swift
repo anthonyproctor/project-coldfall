@@ -29,6 +29,10 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     /// desk list here has been edited since.
     private var openedWith: String?
     private var dirty = false
+    /// The desk form as last filled in or applied. Different from what it
+    /// shows now: something was typed that isn't in the list yet.
+    private var filled = DeskForm()
+    private var unsaved: Bool { dirty || form != filled }
     private var projectDir = FileManager.default.currentDirectoryPath
     private let discoveredStack = NSStackView()
     private let hostsStack = NSStackView()
@@ -52,7 +56,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         // Edited elsewhere while this is open: with nothing changed here,
         // just show the new list.
         reloadObserver = NotificationCenter.default.addObserver(forName: .coldfallDesksReloaded, object: nil, queue: .main) { [weak self] _ in
-            guard let self, !self.dirty else { return }
+            guard let self, !self.unsaved else { return }
             self.reloadFromDisk()
         }
         w.center()
@@ -97,7 +101,8 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         tScroll.hasVerticalScroller = true; tScroll.borderType = .bezelBorder
         tScroll.translatesAutoresizingMaskIntoConstraints = false
 
-        runtime.addItems(withTitles: ["claude", "codex", "antigravity", "copilot", "grok", "ollama"])
+        runtime.addItems(withTitles: DeskForm.runtimes)
+        filled = form
         let form = NSStackView(views: [
             caps("DESK"),
             field(name, "name, e.g. api"),
@@ -661,6 +666,12 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         return box
     }
 
+    /// Pick a desk in the list, for a snapshot of its form.
+    func select(desk n: String) {
+        guard let i = desks.firstIndex(where: { $0.name == n }) else { return }
+        table.selectRowIndexes([i], byExtendingSelection: false)
+    }
+
     func numberOfRows(in t: NSTableView) -> Int { desks.count }
 
     func tableView(_ t: NSTableView, viewFor col: NSTableColumn?, row: Int) -> NSView? {
@@ -682,14 +693,25 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         let r = table.selectedRow
         guard desks.indices.contains(r) else { return }
         editing = r
-        let d = desks[r]
-        name.stringValue = d.name
-        group.stringValue = d.group ?? ""
-        cwd.stringValue = d.cwd ?? ""
-        command.stringValue = d.command ?? ""
-        account.stringValue = d.account ?? ""
-        budget.stringValue = d.budget.map { $0 == $0.rounded() ? String(Int($0)) : String($0) } ?? ""
-        runtime.selectItem(withTitle: d.runtime)
+        fill(DeskForm(desks[r]))
+    }
+
+    /// The desk form, as its fields read now.
+    private var form: DeskForm {
+        var f = DeskForm()
+        f.name = name.stringValue; f.group = group.stringValue; f.cwd = cwd.stringValue
+        f.command = command.stringValue; f.account = account.stringValue; f.budget = budget.stringValue
+        f.runtime = runtime.titleOfSelectedItem
+        return f
+    }
+
+    private func fill(_ f: DeskForm) {
+        name.stringValue = f.name; group.stringValue = f.group; cwd.stringValue = f.cwd
+        command.stringValue = f.command; account.stringValue = f.account; budget.stringValue = f.budget
+        runtime.removeAllItems()
+        runtime.addItems(withTitles: DeskForm.menu(for: f.runtime))
+        if let r = f.runtime { runtime.selectItem(withTitle: r) }
+        filled = form
     }
 
     /// Only agents without a desk are worth showing; the rest is noise.
@@ -801,24 +823,22 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         table.reloadData(); refreshHosts()
     }
 
-    @objc private func addOrUpdate() {
-        let n = name.stringValue.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { NSSound.beep(); return }
-        // Start from the desk being edited, so what this form does not show
-        // (agent, model, default, trimmed MCP servers) survives the edit.
-        var d = desks.first(where: { $0.name == n }) ?? Desk(name: n)
-        d.group = group.stringValue.isEmpty ? nil : group.stringValue
-        d.cwd = cwd.stringValue.isEmpty ? nil : cwd.stringValue
-        d.command = command.stringValue.isEmpty ? nil : command.stringValue
-        d.runtime = runtime.titleOfSelectedItem ?? "claude"
-        let acct = account.stringValue.trimmingCharacters(in: .whitespaces)
-        d.account = acct.isEmpty || d.runtime != "claude" ? nil : acct
-        let cap = Double(budget.stringValue.replacingOccurrences(of: "$", with: "")
-            .trimmingCharacters(in: .whitespaces))
-        d.budget = cap.flatMap { $0 > 0 ? $0 : nil }
-        if let i = desks.firstIndex(where: { $0.name == n }) { desks[i] = d } else { desks.append(d) }
+    @objc private func addOrUpdate() { applyForm() }
+
+    /// Put what the form says into the desk list. False, with the name field
+    /// ready to type in, when it has no name.
+    @discardableResult
+    private func applyForm() -> Bool {
+        guard let next = form.applied(to: desks) else {
+            NSSound.beep()
+            window?.makeFirstResponder(name)
+            return false
+        }
+        desks = next
+        filled = form
         dirty = true
         table.reloadData()
+        return true
     }
 
     @objc private func toggleConfirmStart(_ sender: NSButton) {
@@ -860,7 +880,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     }
 
     /// Whether Settings can be rebuilt without dropping unsaved desk edits.
-    var canRebuild: Bool { !dirty }
+    var canRebuild: Bool { !unsaved }
 
     @objc private func copyServeCommand() {
         guard let c = serveCommand else { return }
@@ -890,7 +910,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     /// Settings is built once; to show the link (or take it away), open it
     /// again on this tab. Not with unsaved desk edits, which that would drop.
     private func rebuildForInbox() {
-        guard !dirty else { return }
+        guard !unsaved else { return }
         // A moment for the listener to open its port, so the check above
         // sees it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
@@ -1059,6 +1079,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         guard desks.indices.contains(table.selectedRow) else { return }
         desks.remove(at: table.selectedRow)
         dirty = true
+        filled = form       // still showing the removed desk: Save must not add it back
         table.reloadData()
         refreshDiscovered(); refreshHosts()
     }
@@ -1068,6 +1089,8 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         openedWith = DeskSync.snapshot()
         dirty = false
         table.reloadData()
+        // The form too, or it would still show the desk as it was.
+        fill(desks.first { $0.name == form.deskName }.map(DeskForm.init) ?? DeskForm())
     }
 
     /// What the chosen theme is, where its colours come from, and what to
@@ -1132,6 +1155,9 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             if a.runModal() == .alertFirstButtonReturn { reloadFromDisk() }
             return
         }
+        // What was typed counts without pressing Add / Update first. With no
+        // name there is no desk to save it to, so stay open and say so.
+        if form != filled, !applyForm() { return }
         // The theme goes out with the desks. Saving used to rebuild the file
         // from the desk list alone, which silently deleted [theme].
         // Appearance applies itself as it's chosen; this keeps it as it is.

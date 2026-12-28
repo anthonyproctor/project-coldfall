@@ -463,6 +463,54 @@ do {
           after3.components(separatedBy: "[desk.one]").count == 2)
 }
 
+// The desk form in Settings. Changing only the starter shell desk's folder
+// saved it as a Claude desk: "shell" wasn't in the runtime menu, and a blank
+// menu was read as claude.
+do {
+    let shell = Desk(name: "shell", runtime: "shell")
+    var f = DeskForm(shell)
+    eq("desk form: a plain terminal shows its runtime", f.runtime, "shell")
+    check("desk form: the runtime menu has shell", DeskForm.menu(for: "claude").contains("shell"))
+    f.cwd = "/srv/demo"
+    let moved = f.applied(to: [shell])
+    eq("desk form: a new folder is kept", moved?.first?.cwd, "/srv/demo")
+    eq("desk form: and a plain terminal stays one", moved?.first?.runtime, "shell")
+    f.runtime = nil
+    eq("desk form: nothing picked keeps the runtime it has", f.applied(to: [shell])?.first?.runtime, "shell")
+
+    let byHand = Desk(name: "old", runtime: "gemini")
+    eq("desk form: a runtime written by hand is in its menu", DeskForm.menu(for: "gemini").last, "gemini")
+    eq("desk form: and only once for one it lists", DeskForm.menu(for: "codex"), DeskForm.runtimes)
+    eq("desk form: and survives an edit", DeskForm(byHand).applied(to: [byHand])?.first?.runtime, "gemini")
+
+    // The form can tell "typed, not applied" from "just showing the desk".
+    var typed = DeskForm(shell)
+    check("desk form: just shown is not an edit", typed == DeskForm(shell))
+    typed.cwd = "/srv/demo"
+    check("desk form: a typed folder is", typed != DeskForm(shell))
+
+    // What the form doesn't show is kept, and the other desks are untouched.
+    var api = Desk(name: "api", agent: "backend", runtime: "claude", model: "opus", isDefault: true)
+    api.mcpOff = ["browser"]; api.account = "~/.claude-second"; api.budget = 50
+    var g = DeskForm(api)
+    eq("desk form: a whole budget has no decimals", g.budget, "50")
+    g.group = "work"
+    let both = g.applied(to: [shell, api])
+    eq("desk form: an edit adds no desk", both?.map(\.name), ["shell", "api"])
+    eq("desk form: agent kept", both?.last?.agent, "backend")
+    eq("desk form: model kept", both?.last?.model, "opus")
+    eq("desk form: default kept", both?.last?.isDefault, true)
+    eq("desk form: MCP servers kept", both?.last?.mcpOff, ["browser"])
+    eq("desk form: account kept", both?.last?.account, "~/.claude-second")
+    g.runtime = "codex"
+    eq("desk form: an account is only for claude", g.applied(to: [api])?.first?.account, nil)
+
+    var new = DeskForm()
+    check("desk form: no name, no desk", new.applied(to: [shell]) == nil)
+    new.name = "  docs "
+    eq("desk form: a new name adds a desk", new.applied(to: [shell])?.map(\.name), ["shell", "docs"])
+}
+
 // New setups follow the Mac; a file with no mode is an older setup and stays
 // dark, so nobody's terminal turns white because they updated.
 do {
