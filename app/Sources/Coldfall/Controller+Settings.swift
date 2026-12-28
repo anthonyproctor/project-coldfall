@@ -14,9 +14,10 @@ extension Controller {
 
         let a = NSAlert()
         a.messageText = "Remove Project Coldfall's files?"
-        let body = Uninstall.summary(items: items, recorders: recorders, doneHook: DoneSignal.isInstalled)
+        let doneOn = DoneSignal.isInstalled, guardOn = EditGuard.installedAnywhere(desks: desks)
+        let body = Uninstall.summary(items: items, recorders: recorders, doneHook: doneOn, editGuard: guardOn)
         a.informativeText = body
-        if items.isEmpty && recorders.isEmpty {
+        if items.isEmpty && recorders.isEmpty && !doneOn && !guardOn {
             a.addButton(withTitle: "OK")
             a.runModal(); return
         }
