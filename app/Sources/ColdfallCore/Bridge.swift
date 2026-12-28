@@ -180,8 +180,14 @@ extension Bridge {
             return n
         }
 
+        /// Every line ending as "\n". To Swift "\r\n" is one character that
+        /// isn't "\n", so splitting on "\n" left such output as one line.
+        static func lines(_ text: String) -> String {
+            text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        }
+
         static func end(of text: String, _ max: Int) -> String {
-            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let t = Failure.lines(text).trimmingCharacters(in: .whitespacesAndNewlines)
             return t.count > max ? "…" + t.suffix(max) : t
         }
     }
@@ -360,7 +366,7 @@ public struct Mailbox {
     /// line of it is quoted, so nothing a CLI printed can look like the start
     /// of the next message and `context` can tell where the note ends.
     public func note(_ text: String, to path: String) {
-        let quoted = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let quoted = Bridge.Failure.lines(text).split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator: "\n")
         append(quoted, who: Mailbox.noteWho, to: path)
     }
