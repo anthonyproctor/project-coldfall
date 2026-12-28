@@ -8,6 +8,12 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The phone page on an always-on machine doesn't type into a question.** `coldfall-hub` now checks a desk's screen right before it sends
+  your message, as the Mac always has, and refuses if the desk is waiting on an answer, since Enter could have answered it. Answer keys
+  are pressed only while a question is up. This is only for desks that run on that machine; your Mac's own desks were never affected.
+
 ## [0.3.95] - 2026-12-28
 
 Fixes from a contributor's review: a failed agent run is never saved as an answer, and removing Coldfall leaves nothing behind in Claude's settings.

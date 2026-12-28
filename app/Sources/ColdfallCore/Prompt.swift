@@ -87,6 +87,22 @@ public struct Prompt: Equatable {
         return nil
     }
 
+    /// Whether a menu is up on this screen, waiting for a key: numbered
+    /// options with the selection arrow on one of them, and no input box
+    /// under it. A numbered list in a reply has no arrow; one you sent has the
+    /// arrow of the message, but the empty input box's arrow comes after it.
+    /// Unlike `parse`, which may read a list as a question, this decides
+    /// whether typing is safe, so it is given the visible screen only.
+    public static func menuUp(on screen: String) -> Bool {
+        let arrows: Set<Character> = ["❯", "›", "▶", ">"]
+        let frame: Set<Character> = [" ", "\t", "│", "┃", "|"]
+        let last = screen.split(separator: "\n").last { line in
+            line.first { !frame.contains($0) }.map(arrows.contains) ?? false
+        }
+        guard let last, option(bare(last)) != nil else { return false }
+        return parse(screen: screen, within: .max) != nil
+    }
+
     /// The key to press for an option, only if the screen still shows the
     /// question it was read from. The option alone isn't enough: "1. Yes" is
     /// the same on every permission prompt, and a click meant for one command
