@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.94] - 2026-12-28
+
+Close a desk by asking, from the Mac or your phone, and updates say what they do to running desks.
+
 ### Added
 
 - **Close a desk by asking.** Tell a desk "close yourself", on the Mac or from the Claude app on your phone, or tell your hub desk "close
@@ -2001,7 +2005,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.93...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.94...HEAD
+[0.3.94]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.93...v0.3.94
 [0.3.93]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.92...v0.3.93
 [0.3.92]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.91...v0.3.92
 [0.3.91]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.90...v0.3.91
