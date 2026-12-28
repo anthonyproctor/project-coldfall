@@ -131,4 +131,197 @@ extension Controller {
             }
         }
     }
+
+    func dripSelfTest(_ names: [String]) {
+        var tick = 0, last = ""
+        var at = NSPoint(x: 5, y: 5)
+        drip.pointer = { at }
+        func say(_ s: String) { print("[\(Double(tick) / 4)s] \(s)"); fflush(stdout) }
+        Timer.inEveryMode(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            tick += 1
+            if tick == 8 { for n in names { self.openRemotely(n, show: false) } }
+            if tick == 28 {
+                guard let h = self.drip.home else { say("no notch on this Mac"); exit(2) }
+                at = h; self.drip.view.onHover?(); say("pointing at him, mood \(self.companion.mood)")
+            }
+            let now = self.drip.cardTiles.map { "\($0.card.title) [\($0.card.label)] \($0.card.what.replacingOccurrences(of: "\n", with: " / ")) \($0.answers.count) answers" }.joined(separator: "; ")
+            if now != last { last = now; say(now.isEmpty ? "cards shut" : "cards: \(now); \(self.drip.cardsFrame.map { "\(Int($0.width))x\(Int($0.height))" } ?? "")") }
+            if tick == 36, let c = self.drip.cardsFrame { at = NSPoint(x: c.midX, y: c.midY); say("onto the cards") }
+            if tick == 44 {
+                guard let t = self.drip.cardTiles.first(where: { !$0.answers.isEmpty }) else { say("nothing to answer"); exit(1) }
+                say("pressing \(t.card.options[0].label) on \(t.card.title): \(t.answers[0].accessibilityPerformPress())")
+                say("pressing it again: \(t.answers[0].accessibilityPerformPress())")
+            }
+            if tick == 56 {
+                for n in names { say("\(n) shows: " + (self.sessions[n]?.screenText(lines: 3) ?? "").replacingOccurrences(of: "\n", with: " / ")) }
+                at = NSPoint(x: 5, y: 5); say("moving away")
+            }
+            if tick == 64 { say("open \(self.drip.cardsFrame != nil), Coldfall in front \(NSApp.isActive)"); exit(0) }
+        }
+    }
+
+    func wrapSelfTest(_ names: [String]) {
+        var tick = 0, last: [String: String] = [:], reopened = 0
+        func say(_ s: String) { print("[\(tick)s] \(s)"); fflush(stdout) }
+        Timer.inEveryMode(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            tick += 1
+            if tick == 2 { for n in names { self.openRemotely(n, show: false) } }
+            if tick == 6 {
+                for n in names { if let s = self.sessions[n] { self.wrapUp(s.desk, s) } }
+                say("sent; on screen: \(self.visible?.desk.name ?? "none")")
+            }
+            // As if you went on typing to a desk called "carry".
+            if tick == 9 { self.sessions["carry"]?.typeOnBehalf(RemoteOpen.keystrokes("one more thing")) }
+            guard tick > 6 else { return }
+            for n in names {
+                let row = self.sidebar.status[n]?.detail ?? "-"
+                let now = "running \(self.sessions[n]?.started == true), wrapping \(self.wraps[n] != nil), row \(row), next \(self.ui.wrapNext[n] ?? "-"), notice \(Notice.all().first { $0.desk == n }?.text ?? "-")"
+                if last[n] != now { last[n] = now; say("\(n): \(now)") }
+            }
+            if let w = NSApp.modalWindow, reopened > 0 {
+                func buttons(_ v: NSView) -> [NSButton] { (v as? NSButton).map { [$0] } ?? v.subviews.flatMap(buttons) }
+                func words(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(words) }
+                say("asked: " + words(w.contentView!).joined(separator: " | ").prefix(330).replacingOccurrences(of: "\n", with: " "))
+                buttons(w.contentView!).first { $0.title == "Start Fresh" }?.performClick(nil)
+            }
+            if self.wraps.isEmpty, reopened == 0, let i = self.deskIndex(names[0]) {
+                reopened = tick
+                DispatchQueue.main.async { self.show(i); if self.visible?.started != true { self.startWaiting() } }
+            }
+            // Stopping a desk takes its "stayed open" down; a reminder outlives
+            // the stop and goes when dismissed.
+            if reopened > 0, tick == reopened + 9, let s = self.sessions["stay"] {
+                self.endDesk(s.desk)
+                say("stopped stay: notice \(Notice.all().first { $0.desk == "stay" }?.text ?? "-")")
+                Notice.add(desk: names[0], text: "buy milk")
+                if let g = self.sessions[names[0]] {
+                    let d = g.desk; self.endDesk(d)
+                    let need = { self.feedItems().first { $0.desk == d.name } }
+                    say("stopped \(d.name): card \(need().map { "\($0.reason ?? "") / \($0.tail)" } ?? "-")")
+                    self.activity.onDismiss?(.init(desk: d.name, what: "buy milk", options: [], since: nil, kind: .reminder))
+                    say("dismissed: card \(need()?.tail ?? "-")")
+                }
+                exit(0)
+            }
+            if reopened > 0, tick == reopened + 12 {
+                say("\(names[0]) now shows: " + (self.sessions[names[0]]?.screenText(lines: 6) ?? "not running").replacingOccurrences(of: "\n", with: " / "))
+                exit(0)
+            }
+            if tick > 170 { say("gave up"); exit(1) }
+        }
+    }
+
+    func gridSelfTest(_ names: [String]) {
+        func say(_ what: String) {
+            let on = slots.map { $0.session?.desk.name ?? "-" }
+            let sizes = slots.map { "\(Int($0.view.frame.width))x\(Int($0.view.frame.height))" }
+            let running = Set(sessions.filter { $0.value.started }.map(\.key))
+            let row = DeskTabs.list(desks, current: visible?.desk.name, running: running, onScreen: onScreen.map(\.desk.name))
+            let seen = onScreen.filter(\.isVisible).map(\.desk.name)
+            print("grid: \(what): on screen \(on) keys \(visible?.desk.name ?? "-") tabs \(row) seen \(seen) title \(window.title) cells \(sizes)")
+            fflush(stdout)
+        }
+        var steps: [(String, () -> Void)] = []
+        say("start")
+        for n in names { steps.append(("open \(n) beside", { [self] in if let i = deskIndex(n) { openBeside(i) } })) }
+        if let first = slots.first?.session?.desk.name {
+            steps.append(("choose \(first), already on screen", { [self] in if let i = deskIndex(first) { show(i) } }))
+        }
+        if let spare = desks.first(where: { d in !names.contains(d.name) && d.name != visible?.desk.name && !d.hidden }) {
+            steps.append(("choose \(spare.name), not on screen", { [self] in if let i = deskIndex(spare.name) { show(i) } }))
+        }
+        steps.append(("drag the first onto the last", { [self] in
+            guard let s = slots.first?.session, let last = slots.last else { return }
+            let pt = last.view.convert(NSPoint(x: last.view.bounds.midX, y: last.view.bounds.midY), to: nil)
+            headerDragged(s, to: pt, dropped: false)
+            headerDragged(s, to: pt, dropped: true)
+        }))
+        // The menu bar is rebuilt whenever desks or keys change; twice here,
+        // because a menu kept between builds raised on the second (0.3.43).
+        steps.append(("rebuild the menu bar twice", { [self] in installMenu(); installMenu() }))
+        // Every tab has its desk's right-click menu, also for a desk from a
+        // group the list isn't showing.
+        steps.append(("tab menus", { [self] in
+            for s in onScreen {
+                let titles = tabMenu(s.desk.name)?.items.map { $0.isSeparatorItem ? "-" : $0.title } ?? []
+                print("grid: tab menu for \(s.desk.name): \(titles.count) items: \(titles.prefix(6))")
+            }
+        }))
+        // Clicking a group is a look at its desks: the list changes, the
+        // desks on screen do not.
+        steps.append(("look at another group", { [self] in
+            guard let other = desks.first(where: { $0.group != visible?.desk.group && !$0.hidden }) else { return }
+            print("grid: the list showed \(sidebar.shownOrder)")
+            sidebar.browse(other.group)
+            print("grid: looking at \(other.group ?? "General"), the list shows \(sidebar.shownOrder)")
+        }))
+        steps.append(("show only the one with the keys", { [self] in showOnlyThis(nil) }))
+        steps.append(("show all side by side, from the last tab", { [self] in
+            let m = tabMenu(tabRow.last ?? "")
+            print("grid: the last tab's menu starts \(m?.items.prefix(3).map { $0.isSeparatorItem ? "-" : $0.title } ?? [])")
+            if let it = m?.items.first(where: { $0.action == #selector(showAllBeside(_:)) }) { showAllBeside(it) }
+        }))
+        steps.append(("take the one with the keys off", { [self] in closeBeside() }))
+        steps.append(("take the first off", { [self] in closeSlot(0) }))
+        var i = 0
+        Timer.inEveryMode(withTimeInterval: 1.2, repeats: true) { t in
+            guard i < steps.count else { t.invalidate(); print("grid: done"); fflush(stdout); exit(0) }
+            steps[i].1(); say(steps[i].0); i += 1
+        }
+    }
+
+    func tabsSelfTest() {
+        func say(_ what: String) {
+            let l = ui.tabLayout
+            let row = l.arrange(tabRowNames(), current: visible?.desk.name).map { item -> String in
+                switch item {
+                case .tab(let n, let g): return g.map { "\(n)(\(l.groups[$0].name))" } ?? n
+                case .label(let g, let hidden): return "[\(l.groups[g].name)\(hidden > 0 ? " +\(hidden)" : "")]"
+                }
+            }
+            print("tabs: \(what): \(row.joined(separator: " ")) drawn \(tabs.drawnRow)")
+            fflush(stdout)
+        }
+        ui.tabLayout = TabLayout()
+        refreshTabs(sidebar.status)
+        say("start")
+        var steps: [(String, () -> Void)] = []
+        steps.append(("drag the last tab to the front", { [self] in
+            guard let last = tabRow.last, let first = tabRow.first else { return }
+            tabs.dragForTest(last, before: first)
+        }))
+        steps.append(("group the first tab", { [self] in
+            guard let first = tabRow.first else { return }
+            changeTabs { $0.newGroup(named: "Classes", with: first) }
+        }))
+        steps.append(("add the last tab to the group from its menu", { [self] in
+            guard let last = tabRow.last else { return }
+            changeTabs { $0.add(last, to: 0, shown: self.tabRow) }
+        }))
+        steps.append(("drag the ungrouped tab between the group's two", { [self] in
+            guard tabRow.count >= 3 else { return }
+            tabs.dragForTest(tabRow[2], before: tabRow[1])
+        }))
+        steps.append(("drag that tab past the end, out of the group", { [self] in
+            guard tabRow.count >= 3 else { return }
+            tabs.dragForTest(tabRow[1], before: nil)
+        }))
+        steps.append(("fold the group", { [self] in changeTabs { $0.toggle(0) } }))
+        steps.append(("unfold it and drop a tab where it already stands", { [self] in
+            changeTabs { $0.toggle(0) }
+            guard tabRow.count >= 2 else { return }
+            tabs.dragForTest(tabRow[0], before: tabRow[1])
+        }))
+        steps.append(("drag the outside tab onto the group's front", { [self] in
+            guard let last = tabRow.last, let first = tabRow.first else { return }
+            tabs.dragForTest(last, before: first)
+        }))
+        var i = 0
+        Timer.inEveryMode(withTimeInterval: 0.8, repeats: true) { t in
+            guard i < steps.count else { t.invalidate(); print("tabs: done"); fflush(stdout); exit(0) }
+            steps[i].1(); say(steps[i].0); i += 1
+        }
+    }
 }
