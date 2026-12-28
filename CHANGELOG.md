@@ -8,6 +8,12 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The reader changes with the theme.** Picking another theme, or the Mac switching between light and dark, repainted everything but
+  the reader and Activity, which kept the old background until Coldfall was reopened, so text could end up dark on dark. Both change at once
+  now, in the reader's own window too, and a file you're reading or editing stays where it was.
+
 ## [0.3.95] - 2026-12-28
 
 Fixes from a contributor's review: a failed agent run is never saved as an answer, and removing Coldfall leaves nothing behind in Claude's settings.

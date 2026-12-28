@@ -238,6 +238,10 @@ extension Controller {
         Theme.paint(rail, Theme.ui.sidebar)
         for sl in slots { Theme.paint(sl.view, Theme.ui.sidebar) }
         Theme.paint(center, Theme.ui.sidebar)
+        Theme.paint(readerPane, Theme.ui.editor)
+        if let w = readerWindow { Theme.apply(to: w) }
+        reader.restyle()
+        activity.restyle()
         tabs.restyle()
         for s in sessions.values { s.applyColor() }
         sidebar.restyle()
