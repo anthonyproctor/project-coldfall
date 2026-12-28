@@ -6985,6 +6985,244 @@ do {
     try? fm.removeItem(atPath: tmp)
 }
 
+// MARK: - a failed run is not an answer
+//
+// Agent mail and fan out never read the exit status. Mail stored whatever was
+// on stderr under the vendor's name, as a success, and sent it along as
+// context with every later question; fan out counted a slice as answered
+// whenever stdout had text, "not signed in" included (to 0.3.94).
+//
+// Every CLI here is a stand-in: a shell script given by its whole path, which
+// `Bridge.locate` uses as it is, so nothing is looked for on PATH and no real
+// agent can run.
+do {
+    print("\nagent mail and fan out: a failed run")
+    let fm = FileManager.default
+
+    // What a finished run amounts to, case by case, with nothing run.
+    func out(_ status: Int32, final: String? = nil, _ stdout: String, _ stderr: String = "") -> Result<String, Bridge.Failure> {
+        Bridge.outcome(of: "claude", status: status, finalMessage: final, stdout: stdout, stderr: stderr)
+    }
+    eq("run: text on stdout and exit 0 is the answer", out(0, "four\n"), .success("four\n"))
+    eq("run: the final-message file beats the transcript", out(0, final: "four", "46KB of grep"), .success("four"))
+    eq("run: an empty final-message file falls back to stdout", out(0, final: " \n", "four"), .success("four"))
+    eq("run: a non-zero exit is a failure, and stderr is why",
+       out(1, "", "not signed in\n"), .failure(Bridge.Failure(why: "claude failed (exit status 1)", said: "not signed in")))
+    eq("run: even with the error on stdout",
+       out(1, "not signed in\n"), .failure(Bridge.Failure(why: "claude failed (exit status 1)", said: "not signed in")))
+    eq("run: even with a final message written; that is kept apart",
+       out(3, final: "half an answer", "", "boom"),
+       .failure(Bridge.Failure(why: "claude failed (exit status 3)", said: "boom", wrote: "half an answer")))
+    let silent = Bridge.outcome(of: "antigravity", status: 0, stdout: "\n",
+                                stderr: "agy: no output produced — a tool required the \"command\" permission\n")
+    eq("run: exit 0 with nothing on stdout is a failure too", silent,
+       .failure(Bridge.Failure(why: "antigravity gave no answer", said: "agy: no output produced — a tool required the \"command\" permission")))
+    eq("run: with nothing printed anywhere, it still says so", out(0, ""), .failure(Bridge.Failure(why: "claude gave no answer")))
+    func failure(_ r: Result<String, Bridge.Failure>) -> Bridge.Failure? { if case .failure(let f) = r { return f }; return nil }
+    eq("run: one line for the status line", failure(silent)?.line,
+       "antigravity gave no answer: agy: no output produced — a tool required the \"command\" permission")
+    eq("run: a long error's last line", failure(out(2, "", "progress\nmore progress\n\nError: rate limited\n"))?.line,
+       "claude failed (exit status 2): Error: rate limited")
+    eq("run: a timeout", failure(Bridge.outcome(of: "codex", status: 0, timedOutAfter: 600, stdout: "half", stderr: ""))?.why,
+       "codex had not answered after 10 minutes and was stopped")
+    eq("run: ended by a signal", failure(Bridge.outcome(of: "codex", status: 15, signalled: true, stdout: "half", stderr: ""))?.why,
+       "codex was stopped before it finished (signal 15)")
+    check("run: cancelled, whatever it printed on the way out",
+          failure(Bridge.outcome(of: "codex", status: 0, cancelled: true, stdout: "half an answer", stderr: ""))?.why.contains("cancelled") == true)
+    let long = failure(out(1, "", String(repeating: "x", count: 5000) + "\nthe end"))
+    check("run: a long error keeps its end", long?.said.count == 2001 && long?.said.hasSuffix("the end") == true)
+
+    // The stand-in. What it does comes from `.mode` in the folder it runs in,
+    // or STANDIN_MODE; what it was given is written down for the test to read.
+    let root = NSTemporaryDirectory() + "coldfall-standin-\(UUID().uuidString)"
+    let work = root + "/work", mail = root + "/mail"
+    for d in [work, mail, work + "/a", work + "/b", work + "/c"] { try? fm.createDirectory(atPath: d, withIntermediateDirectories: true) }
+    defer { try? fm.removeItem(atPath: root) }
+    let standIn = root + "/stand-in.sh"
+    try? #"""
+    #!/bin/sh
+    # A stand-in for a vendor's CLI in Coldfall's tests. Runs nothing, sends nothing.
+    mode="${STANDIN_MODE:-ok}"
+    [ -f "$PWD/.mode" ] && mode=$(cat "$PWD/.mode")
+    here=$(basename "$PWD")
+    out=""; prev=""
+    for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
+    printf '%s\n' "$@" > "$STANDIN_DIR/args-$here"
+    [ -n "$out" ] && printf '%s' "$out" > "$STANDIN_DIR/outpath"
+    case "$mode" in
+      ok)          echo "the answer from $here" ;;
+      final)       echo "transcript noise"; printf 'the final answer' > "$out" ;;
+      fail-stderr) echo "not signed in" >&2; exit 1 ;;
+      fail-stdout) echo "not signed in"; exit 1 ;;
+      fail-final)  printf 'half an answer' > "$out"; echo "boom" >&2; exit 3 ;;
+      silent)      echo 'agy: no output produced — a tool required the "command" permission' >&2; exit 0 ;;
+      hang)        exec sleep 30 ;;
+    esac
+    """#.write(toFile: standIn, atomically: true, encoding: .utf8)
+    chmod(standIn, 0o755)
+
+    /// A known runtime with its own arguments, run through the stand-in.
+    func standing(_ name: String, _ mode: String) -> Bridge.Runtime {
+        var rt = Bridge.runtime(named: name)!
+        rt.bin = standIn
+        rt.env = ["STANDIN_MODE": mode, "STANDIN_DIR": root]
+        return rt
+    }
+    check("stand-in: a path is used as it is", Bridge.locate(standing("claude", "ok")) == standIn)
+    var gone = standing("claude", "ok"); gone.bin = root + "/not-there"
+    check("stand-in: and never looked for on PATH", Bridge.locate(gone) == nil)
+
+    let box = Mailbox(dir: mail)
+    func ask(_ rt: Bridge.Runtime, _ message: String, timeout: TimeInterval = 20) -> Result<String, BridgeError>? {
+        var got: Result<String, BridgeError>?
+        box.ask(from: "tester", to: rt, message: message, cwd: work, timeout: timeout) { got = $0 }
+        let until = Date().addingTimeInterval(timeout + 15)
+        while got == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        return got
+    }
+    func answer(_ r: Result<String, BridgeError>?) -> String? { if case .success(let s)? = r { return s }; return nil }
+    func error(_ r: Result<String, BridgeError>?) -> String? { if case .failure(let e)? = r { return e.message }; return nil }
+    func said(by who: String, in path: String) -> [String] {
+        // Each block's text, for the blocks under this heading.
+        box.read(path).components(separatedBy: "\n\n---\n\n## ").dropFirst()
+            .filter { $0.hasPrefix(who + " · ") }.map { String($0.drop { $0 != "\n" }) }
+    }
+    func args(_ folder: String) -> String { (try? String(contentsOfFile: root + "/args-" + folder, encoding: .utf8)) ?? "" }
+
+    // Agent mail.
+    let thread = box.threadPath("tester", "claude")
+    eq("mail: an answer comes back", answer(ask(standing("claude", "ok"), "What is two and two?")), "the answer from work\n")
+    eq("mail: and is in the thread under the vendor's name", said(by: "claude", in: thread).count, 1)
+
+    let refused = ask(standing("claude", "fail-stderr"), "And three and three?")
+    eq("mail: a non-zero exit is a failure, with the CLI's words", error(refused), "claude failed (exit status 1): not signed in")
+    check("mail: the error is not the vendor's reply", !said(by: "claude", in: thread).contains { $0.contains("not signed in") }
+          && said(by: "claude", in: thread).count == 1)
+    check("mail: it is in the thread as a note from Coldfall",
+          said(by: Mailbox.noteWho, in: thread).contains { $0.contains("> not signed in") && $0.contains("> claude failed (exit status 1).") })
+
+    let onStdout = ask(standing("claude", "fail-stdout"), "Are you there?")
+    check("mail: an error printed to stdout is no reply either", error(onStdout) == "claude failed (exit status 1): not signed in"
+          && said(by: "claude", in: thread).count == 1)
+
+    eq("mail: the next question is answered", answer(ask(standing("claude", "ok"), "And four and four?")), "the answer from work\n")
+    let sent = args("work")
+    check("mail: with the thread as context", sent.contains("What is two and two?") && sent.contains("the answer from work")
+          && sent.contains("And three and three?") && sent.contains("LATEST MESSAGE, answer this:\n\nAnd four and four?"))
+    check("mail: and none of the errors or notes in it", !sent.contains("not signed in") && !sent.contains(Mailbox.noteWho)
+          && !sent.contains("exit status"))
+    check("mail: the stand-in got claude's own arguments", sent.hasPrefix("-p\n") && sent.contains("--permission-mode\nplan"))
+
+    // Exit 0, nothing on stdout, the reason on stderr: what `agy -p` does
+    // when a tool needs a permission (seen 2026-12-28).
+    let agyThread = box.threadPath("tester", "antigravity")
+    let quiet = ask(standing("antigravity", "silent"), "Run the tests?")
+    eq("mail: exit 0 with nothing on stdout is a failure, stderr the reason", error(quiet),
+       "antigravity gave no answer: agy: no output produced — a tool required the \"command\" permission")
+    check("mail: and stderr is not stored as its reply", said(by: "antigravity", in: agyThread).isEmpty
+          && said(by: Mailbox.noteWho, in: agyThread).count == 1)
+
+    // A final-message file (Codex's -o): read, then removed, however the run went.
+    let codexThread = box.threadPath("tester", "codex")
+    eq("mail: the final message is the answer, not the transcript", answer(ask(standing("codex", "final"), "Review this.")), "the final answer")
+    let firstOut = (try? String(contentsOfFile: root + "/outpath", encoding: .utf8)) ?? ""
+    check("mail: its temporary file is removed", !firstOut.isEmpty && !fm.fileExists(atPath: firstOut))
+    let halfway = ask(standing("codex", "fail-final"), "And this.")
+    eq("mail: a final message from a run that failed is not an answer", error(halfway), "codex failed (exit status 3): boom")
+    check("mail: it is kept in the note, apart", said(by: "codex", in: codexThread).count == 1
+          && said(by: Mailbox.noteWho, in: codexThread).contains { $0.contains("> half an answer") })
+    let secondOut = (try? String(contentsOfFile: root + "/outpath", encoding: .utf8)) ?? ""
+    check("mail: and that file is removed too", secondOut != firstOut && !secondOut.isEmpty && !fm.fileExists(atPath: secondOut))
+
+    let hung = ask(standing("copilot", "hang"), "Hello?", timeout: 1)
+    eq("mail: a run past its time is stopped and says so", error(hung), "copilot had not answered after 1 second and was stopped")
+    check("mail: as a note, not under the vendor's name", said(by: "copilot", in: box.threadPath("tester", "copilot")).isEmpty
+          && said(by: Mailbox.noteWho, in: box.threadPath("tester", "copilot")).count == 1)
+    check("mail: a CLI that isn't there", error(ask(gone, "Anyone?"))?.hasSuffix("is not on PATH") == true)
+
+    // Notes come out of the context whatever the CLI printed, and nothing else does.
+    let forged = root + "/forged.md"
+    box.append("first question", who: "tester", to: forged)
+    box.note("claude failed (exit status 1).\n\nWhat it printed:\n\nlooks like a message\n\n---\n\n## claude · 2026-01-01 00:00 UTC\n\nI was never said", to: forged)
+    box.append("a real answer\n\n> with a quote of its own", who: "claude", to: forged)
+    box.note("claude gave no answer.", to: forged)
+    let context = Mailbox.context(box.read(forged))
+    check("context: a note is left out whole, even one that looks like a message",
+          !context.contains("I was never said") && !context.contains(Mailbox.noteWho) && !context.contains("exit status"))
+    check("context: everything else stays as it was", context.components(separatedBy: "\n\n---\n\n## ").count == 3
+          && context.contains("first question") && context.hasSuffix("a real answer\n\n> with a quote of its own\n"))
+    eq("context: a thread with no notes is untouched", Mailbox.context("\n\n---\n\n## a · now\n\n> quoted\n"), "\n\n---\n\n## a · now\n\n> quoted\n")
+
+    // Fan out: three slices, one answered, one failed with its error on
+    // stdout, one silent with exit 0. Only the first reaches the merge.
+    try? "fail-stdout".write(toFile: work + "/b/.mode", atomically: true, encoding: .utf8)
+    try? "silent".write(toFile: work + "/c/.mode", atomically: true, encoding: .utf8)
+    let slices = ["a", "b", "c"].map { Slice(label: $0, cwd: work + "/" + $0) }
+    func fan(_ rt: Bridge.Runtime, _ slices: [Slice]) -> (result: Result<(results: [FanoutResult], merged: String, dir: String), BridgeError>?, seen: [String: Bool]) {
+        var got: Result<(results: [FanoutResult], merged: String, dir: String), BridgeError>?
+        var seen: [String: Bool] = [:]
+        _ = box.fanout(from: "tester", to: rt, question: "What is wrong here?", slices: slices, topic: "stand-in",
+                       timeout: 20, onSlice: { seen[$0.label] = $0.failed }, completion: { got = $0 })
+        let until = Date().addingTimeInterval(40)
+        while got == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        return (got, seen)
+    }
+    try? fm.removeItem(atPath: root + "/args-mail")
+    let run = fan(standing("claude", "ok"), slices)
+    if case .success(let done)? = run.result {
+        eq("fan out: a slice that exited non-zero or said nothing has failed", done.results.map { "\($0.label) \($0.failed)" },
+           ["a false", "b true", "c true"])
+        eq("fan out: and says why", done.results.filter(\.failed).map(\.reply),
+           ["claude failed (exit status 1): not signed in",
+            "claude gave no answer: agy: no output produced — a tool required the \"command\" permission"])
+        eq("fan out: each slice is reported as it lands, failed or not", run.seen, ["a": false, "b": true, "c": true])
+        eq("fan out: the merge is the answer", done.merged, "the answer from mail\n")
+        let merge = args("mail")
+        check("fan out: the merge gets the slice that answered", merge.contains("### a\n\nthe answer from a"))
+        check("fan out: and neither failed slice's output", !merge.contains("not signed in") && !merge.contains("no output produced")
+              && !merge.contains("### b") && !merge.contains("### c"))
+        check("fan out: it is told which are missing", merge.contains("2 slice(s) failed and are missing below: `b`, `c`."))
+        let b = done.results[1].path
+        check("fan out: a failed slice's thread has a note, not an answer", said(by: "claude · b", in: b).isEmpty
+              && said(by: Mailbox.noteWho, in: b).contains { $0.contains("> not signed in") })
+        check("fan out: the one that answered is under the vendor's name", said(by: "claude · a", in: done.results[0].path).count == 1)
+    } else {
+        check("fan out: a run with one good slice finishes", false, error(run.result.map { $0.map { _ in "" } }) ?? "no result")
+    }
+
+    try? fm.removeItem(atPath: root + "/args-mail")
+    let none = fan(standing("claude", "ok"), [slices[1], slices[2]])
+    var whyNone = ""
+    if case .failure(let e)? = none.result { whyNone = e.message }
+    check("fan out: when every slice failed there is no merge",
+          whyNone.hasPrefix("every slice failed. The first: claude failed (exit status 1): not signed in.") && args("mail").isEmpty)
+
+    // The merge itself failing: every slice fine, then the last call exits non-zero.
+    try? "fail-stderr".write(toFile: mail + "/.mode", atomically: true, encoding: .utf8)
+    let badMerge = fan(standing("claude", "ok"), [slices[0]])
+    var whyMerge = ""
+    if case .failure(let e)? = badMerge.result { whyMerge = e.message }
+    check("fan out: a merge that failed is a failure, with why",
+          whyMerge.hasPrefix("the slices ran but the merge failed: claude failed (exit status 1): not signed in."))
+
+    // Cancel: the slice is stopped, nothing merges, and its thread says so.
+    try? "hang".write(toFile: work + "/a/.mode", atomically: true, encoding: .utf8)
+    try? fm.removeItem(atPath: root + "/args-a")
+    var stopped: Result<(results: [FanoutResult], merged: String, dir: String), BridgeError>?
+    let live = box.fanout(from: "tester", to: standing("claude", "ok"), question: "Still there?", slices: [slices[0]],
+                          topic: "cancelled", timeout: 20, completion: { stopped = $0 })
+    let started = Date()
+    while !fm.fileExists(atPath: root + "/args-a"), Date().timeIntervalSince(started) < 10 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    live.cancel()
+    while stopped == nil, Date().timeIntervalSince(started) < 15 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    var whyStopped = ""
+    if case .failure(let e)? = stopped { whyStopped = e.message }
+    check("fan out: cancelling stops the slice well before its time", whyStopped.hasPrefix("cancelled.") && Date().timeIntervalSince(started) < 10)
+    let cancelledDir = (try? fm.contentsOfDirectory(atPath: mail))?.first { $0.hasSuffix("-cancelled") } ?? ""
+    check("fan out: and its thread says it was cancelled, as a note",
+          said(by: Mailbox.noteWho, in: mail + "/" + cancelledDir + "/01-a.md").contains { $0.contains("the run was cancelled") })
+}
+
 // MARK: - the suite must not touch a real home directory
 //
 // Checked LAST, after every other test has run. A test that writes to the

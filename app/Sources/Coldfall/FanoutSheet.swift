@@ -21,7 +21,8 @@ final class FanoutSheet: NSWindowController {
     private let box: Mailbox
     private let fromName: String
     private let question: String
-    private var onDone: (String, String) -> Void = { _, _ in }
+    /// The merged answer, the run's folder, and the slices that failed.
+    private var onDone: (String, String, [String]) -> Void = { _, _, _ in }
 
     private var rows: [(dir: String, check: NSButton)] = []
     private let rootLabel = NSTextField(labelWithString: "")
@@ -41,6 +42,8 @@ final class FanoutSheet: NSWindowController {
     private var state: [String: SliceState] = [:]
     private var startedAt: [String: Date] = [:]
     private var finishedAt: [String: Date] = [:]
+    /// Why a slice has no answer, in one line.
+    private var whyFailed: [String: String] = [:]
     private var ticker: Timer?
     private var mergeRow: NSTextField?
     private var mergeStarted: Date?
@@ -57,7 +60,7 @@ final class FanoutSheet: NSWindowController {
     ]
 
     init(root: String, runtime: Bridge.Runtime, box: Mailbox, from: String,
-         question: String, onDone: @escaping (String, String) -> Void) {
+         question: String, onDone: @escaping (String, String, [String]) -> Void) {
         self.root = root
         self.rt = runtime
         self.box = box
@@ -261,9 +264,12 @@ final class FanoutSheet: NSWindowController {
                 if let s = startedAt[d], let f = finishedAt[d] {
                     clock = "  " + Self.elapsed(since: s, to: f)
                 }
-            case .failed: glyph = "✗"
+            case .failed:
+                glyph = "✗"
+                if let why = whyFailed[d] { clock = "  " + (why.count > 70 ? String(why.prefix(70)) + "…" : why) }
             }
             r.title = "\(glyph)  \(d)\(clock)"
+            r.toolTip = st == .failed ? whyFailed[d] : nil
             r.contentTintColor = st == .failed ? .systemRed
                 : (st == .done ? .systemGreen : nil)
         }
@@ -348,13 +354,17 @@ final class FanoutSheet: NSWindowController {
 
         live = box.fanout(from: fromName, to: rt, question: question, slices: slices,
                    topic: "review",
-                   onProgress: { [weak self] done, total, label in
+                   // A slice that failed (a non-zero exit, a timeout, nothing
+                   // printed) is shown as failed, with why. Every slice used
+                   // to get a tick here, whatever had happened to it.
+                   onSlice: { [weak self] r in
                        guard let self else { return }
-                       // A slice that produced nothing is recorded as failed by
-                       // the caller; here we only know it finished. The merge
-                       // reports the real count.
-                       self.state[label] = .done
-                       self.finishedAt[label] = Date()
+                       self.state[r.label] = r.failed ? .failed : .done
+                       if r.failed { self.whyFailed[r.label] = r.reply }
+                       self.finishedAt[r.label] = Date()
+                   },
+                   onProgress: { [weak self] done, total, _ in
+                       guard let self else { return }
                        self.progress.stringValue = "\(done)/\(total)"
                        self.redrawStatuses()
                    },
@@ -368,9 +378,9 @@ final class FanoutSheet: NSWindowController {
                        self.spinner.stopAnimation(nil)
                        self.ticker?.invalidate(); self.ticker = nil
                        switch result {
-                       case .success(let (_, merged, dir)):
+                       case .success(let (results, merged, dir)):
                            self.close()
-                           self.onDone(merged, dir)
+                           self.onDone(merged, dir, results.filter(\.failed).map(\.label))
                        case .failure(let e):
                            self.runBtn.isEnabled = true
                            self.progress.stringValue = ""

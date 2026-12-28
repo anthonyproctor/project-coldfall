@@ -29,7 +29,9 @@ public enum Bridge {
 
     public struct Runtime {
         public var name: String
-        public let bin: String
+        /// The CLI's name, looked for on PATH; or a whole path, used as it is
+        /// (see `Bridge.locate`).
+        public var bin: String
         /// argv for a headless, read-only answer. `out` is a file the runtime
         /// may write its FINAL message to; without it some CLIs return their
         /// entire working transcript, which buries the answer.
@@ -123,6 +125,145 @@ public enum Bridge {
     }
 }
 
+// MARK: - one headless run
+
+extension Bridge {
+
+    /// Why a run has no answer.
+    public struct Failure: Error, Equatable {
+        /// One line of Coldfall's own, with no full stop: "claude failed (exit status 1)".
+        public let why: String
+        /// What the CLI printed about it: stderr, or stdout when stderr was
+        /// empty and the exit status said the text there was no answer. The
+        /// end of it, if it was long.
+        public let said: String
+        /// What it had written where an answer goes (its final message, or
+        /// stdout) before it failed. Kept for the person to read, never as
+        /// the answer.
+        public let wrote: String
+
+        public init(why: String, said: String = "", wrote: String = "") {
+            self.why = why; self.said = Failure.end(of: said, 2000); self.wrote = Failure.end(of: wrote, 4000)
+        }
+
+        /// One line, for a status line or an alert: why, and the CLI's last word on it.
+        public var line: String {
+            let last = said.split(separator: "\n")
+                .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return last.isEmpty ? why : "\(why): \(last.count > 240 ? String(last.prefix(240)) + "…" : last)"
+        }
+
+        /// The whole of it, for the thread (see `Mailbox.note`).
+        public var note: String {
+            var n = "\(why). This is a note from Coldfall, not an answer, and it is never sent to an agent."
+            if !said.isEmpty { n += "\n\nWhat it printed:\n\n\(said)" }
+            if !wrote.isEmpty { n += "\n\nWhat it had written, which was not kept as its answer:\n\n\(wrote)" }
+            return n
+        }
+
+        static func end(of text: String, _ max: Int) -> String {
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.count > max ? "…" + t.suffix(max) : t
+        }
+    }
+
+    /// What a finished run amounts to: its answer, or why there is none.
+    ///
+    /// The answer is the final-message file when the CLI wrote one, and stdout
+    /// otherwise. Stderr is never an answer. So:
+    ///
+    /// - stopped (timed out, cancelled, ended by a signal): a failure;
+    /// - a non-zero exit: a failure, even with text where the answer goes. A
+    ///   CLI that prints "not signed in" to stdout and exits 1 has not answered,
+    ///   and half an answer before an error can't be told from a whole one;
+    /// - exit 0 with nothing where the answer goes: a failure too, with stderr
+    ///   as the reason. `agy -p` does exactly this when a tool needs a
+    ///   permission nobody is there to give.
+    public static func outcome(of name: String, status: Int32, signalled: Bool = false,
+                               timedOutAfter: TimeInterval? = nil, cancelled: Bool = false,
+                               finalMessage: String? = nil, stdout: String, stderr: String) -> Result<String, Failure> {
+        func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let answer = finalMessage.flatMap { blank($0) ? nil : $0 } ?? stdout
+        if cancelled {
+            return .failure(Failure(why: "\(name) was stopped: the run was cancelled"))
+        }
+        if let t = timedOutAfter {
+            let span = t < 60 ? (Int(t) == 1 ? "1 second" : "\(Int(t)) seconds")
+                              : (Int(t / 60) == 1 ? "a minute" : "\(Int(t / 60)) minutes")
+            return .failure(Failure(why: "\(name) had not answered after \(span) and was stopped", said: stderr, wrote: answer))
+        }
+        if signalled {
+            return .failure(Failure(why: "\(name) was stopped before it finished (signal \(status))", said: stderr, wrote: answer))
+        }
+        if status != 0 {
+            // With nothing on stderr, stdout is where it said what went wrong.
+            return .failure(blank(stderr) ? Failure(why: "\(name) failed (exit status \(status))", said: answer)
+                                          : Failure(why: "\(name) failed (exit status \(status))", said: stderr, wrote: answer))
+        }
+        if blank(answer) {
+            return .failure(Failure(why: "\(name) gave no answer", said: stderr))
+        }
+        return .success(answer)
+    }
+
+    /// Where a runtime's CLI is, or nil when it isn't installed. A `bin` that
+    /// is already a path is used as it is and never looked for: the tests give
+    /// their stand-ins that way, so no test can find the real CLI through PATH
+    /// and spend somebody's tokens.
+    public static func locate(_ rt: Runtime) -> String? {
+        guard rt.bin.hasPrefix("/") else { return DeskConfig.which(rt.bin) }
+        return FileManager.default.isExecutableFile(atPath: rt.bin) ? rt.bin : nil
+    }
+
+    /// One headless run of `rt`, waited for: what agent mail and fan out both
+    /// do. Blocks until it ends or `timeout` passes, so never on the main thread.
+    ///
+    /// `register` gets the process once it has started (fan out keeps it, to
+    /// stop it); `cancelled` is asked when it has ended, since a CLI that is
+    /// told to stop may exit 0 with half an answer.
+    static func run(_ rt: Runtime, bin: String, prompt: String, cwd: String, timeout: TimeInterval,
+                    register: ((Process) -> Void)? = nil,
+                    cancelled: () -> Bool = { false }) -> Result<String, Failure> {
+        // The file is ours, so it goes when the run does, however that went.
+        // It used to stay behind unless the answer was read from it.
+        let finalFile = rt.hasFinalMessageFlag
+            ? NSTemporaryDirectory() + "coldfall-reply-\(UUID().uuidString).txt" : nil
+        defer { if let f = finalFile { try? FileManager.default.removeItem(atPath: f) } }
+
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = rt.argv(prompt, finalFile)
+        p.currentDirectoryURL = URL(fileURLWithPath: cwd)
+        // A nested agent session refuses to start; clear the marker.
+        var env = ProcessInfo.processInfo.environment
+        env["CLAUDECODE"] = ""; env["CLAUDE_CODE_ENTRYPOINT"] = ""
+        env.merge(rt.env) { $1 }
+        p.environment = env
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out; p.standardError = err
+        p.standardInput = FileHandle.nullDevice
+        do { try p.run() } catch {
+            return .failure(Failure(why: "could not start \(rt.bin)", said: error.localizedDescription))
+        }
+        register?(p)
+
+        // Both pipes drained at once (a deadlock otherwise: it hung a live
+        // run for sixteen minutes), with an upper bound, because a run with
+        // no ceiling hangs unreported.
+        let (d, e, timedOut) = Subprocess.drain(p, out: out, err: err, timeout: timeout)
+        return outcome(of: rt.name,
+                       // A process that had to be ended may not have a status to read yet.
+                       status: timedOut ? 0 : p.terminationStatus,
+                       signalled: !timedOut && p.terminationReason == .uncaughtSignal,
+                       timedOutAfter: timedOut ? timeout : nil,
+                       cancelled: cancelled(),
+                       finalMessage: finalFile.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) },
+                       stdout: String(decoding: d, as: UTF8.self),
+                       stderr: String(decoding: e, as: UTF8.self))
+    }
+}
+
 /// One append-only thread between two runtimes.
 public struct Mailbox {
     public var dir: String
@@ -136,6 +277,13 @@ public struct Mailbox {
     public var scope: String?
     public var legacyOutbound: String?
     public var legacyInbound: String?
+
+    /// A mailbox in a folder of your choosing (a test's, a picture's).
+    public init(dir: String, runner: String? = nil, scope: String? = nil,
+                legacyOutbound: String? = nil, legacyInbound: String? = nil) {
+        self.dir = dir; self.runner = runner; self.scope = scope
+        self.legacyOutbound = legacyOutbound; self.legacyInbound = legacyInbound
+    }
 
     public static let configPath = NSString(string: "~/.config/coldfall/bridge.toml").expandingTildeInPath
     public static let defaultDir = NSString(string: "~/.local/share/coldfall/mail").expandingTildeInPath
@@ -186,60 +334,70 @@ public struct Mailbox {
         }
     }
 
-    /// Ask `to` to answer, with the whole thread as context. Appends the reply.
+    /// Whose heading a note from Coldfall itself goes under: a run that
+    /// failed, and what its CLI printed. Not a desk's name, not a runtime's.
+    public static let noteWho = "Note from Coldfall"
+
+    /// A note of Coldfall's own in a thread, for the person reading it. Every
+    /// line of it is quoted, so nothing a CLI printed can look like the start
+    /// of the next message and `context` can tell where the note ends.
+    public func note(_ text: String, to path: String) {
+        let quoted = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator: "\n")
+        append(quoted, who: Mailbox.noteWho, to: path)
+    }
+
+    /// A thread as a responder is given it: everything but Coldfall's notes.
+    public static func context(_ thread: String) -> String {
+        let open = "\n\n---\n\n## \(noteWho) · "
+        var out = "", rest = Substring(thread)
+        while let at = rest.range(of: open) {
+            out += rest[..<at.lowerBound]
+            // The heading line, a blank line, then the quoted lines.
+            var end = rest[at.upperBound...].range(of: "\n\n").map(\.upperBound) ?? rest.endIndex
+            while end < rest.endIndex, rest[end] == ">" {
+                end = rest[end...].firstIndex(of: "\n").map { rest.index(after: $0) } ?? rest.endIndex
+            }
+            rest = rest[end...]
+        }
+        return out + rest
+    }
+
     /// Where the responder will actually be able to read.
     public func effectiveScope(deskCwd: String) -> String { scope ?? deskCwd }
 
+    /// Ask `to` to answer, with the whole thread as context. Appends the reply.
+    ///
+    /// A run that failed (a non-zero exit, a timeout, or nothing where the
+    /// answer should be, whatever the exit status) is a `.failure`, and what
+    /// the CLI printed about it goes in the thread as a note from Coldfall. It
+    /// used to be appended under the vendor's name and returned as a success,
+    /// so "not signed in" read as the agent's reply and went along as context
+    /// with every later question (to 0.3.94).
     public func ask(from: String, to rt: Bridge.Runtime, message: String, cwd deskCwd: String,
+             timeout: TimeInterval = Fanout.sliceTimeout,
              completion: @escaping (Result<String, BridgeError>) -> Void) {
         let cwd = effectiveScope(deskCwd: deskCwd)
         let path = threadPath(from, rt.name)
         append(message, who: from, to: path)
-        let thread = read(path)
-        let prompt = Bridge.framePrompt(thread: thread, ask: message, enforced: rt.readOnlyEnforced)
+        // Coldfall's own notes about runs that failed stay out of what the
+        // responder is told: an error is not part of the conversation.
+        let prompt = Bridge.framePrompt(thread: Mailbox.context(read(path)), ask: message,
+                                        enforced: rt.readOnlyEnforced)
 
-        guard let bin = DeskConfig.which(rt.bin) else {
+        guard let bin = Bridge.locate(rt) else {
             completion(.failure(BridgeError(message: "\(rt.bin) is not on PATH"))); return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let finalFile = rt.hasFinalMessageFlag
-                ? NSTemporaryDirectory() + "coldfall-reply-\(UUID().uuidString).txt" : nil
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: bin)
-            p.arguments = rt.argv(prompt, finalFile)
-            p.currentDirectoryURL = URL(fileURLWithPath: cwd)
-            // A nested agent session refuses to start; clear the marker.
-            var env = ProcessInfo.processInfo.environment
-            env["CLAUDECODE"] = ""; env["CLAUDE_CODE_ENTRYPOINT"] = ""
-            env.merge(rt.env) { $1 }
-            p.environment = env
-            let out = Pipe(), err = Pipe()
-            p.standardOutput = out; p.standardError = err
-            p.standardInput = FileHandle.nullDevice
-            do { try p.run() } catch {
-                DispatchQueue.main.async { completion(.failure(BridgeError(message: "could not start \(rt.bin): \(error)"))) }
-                return
+            switch Bridge.run(rt, bin: bin, prompt: prompt, cwd: cwd, timeout: timeout) {
+            case .success(let reply):
+                self.append(reply, who: rt.name, to: path)
+                DispatchQueue.main.async { completion(.success(reply)) }
+            case .failure(let f):
+                // Never under the vendor's heading: it did not say this.
+                self.note(f.note, to: path)
+                DispatchQueue.main.async { completion(.failure(BridgeError(message: f.line))) }
             }
-            let (d, e, timedOut) = Subprocess.drain(p, out: out, err: err, timeout: Fanout.sliceTimeout)
-            if timedOut {
-                let note = "gave up after \(Int(Fanout.sliceTimeout / 60)) minutes. It was stopped."
-                self.append(note, who: rt.name, to: path)
-                DispatchQueue.main.async { completion(.failure(BridgeError(message: note))) }
-                return
-            }
-            var reply = ""
-            if let f = finalFile, let only = try? String(contentsOfFile: f, encoding: .utf8),
-               !only.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                reply = only                       // just the answer
-                try? FileManager.default.removeItem(atPath: f)
-            } else {
-                reply = String(data: d, encoding: .utf8) ?? ""
-            }
-            if reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                reply = String(data: e, encoding: .utf8) ?? "(no output)"
-            }
-            append(reply, who: rt.name, to: path)
-            DispatchQueue.main.async { completion(.success(reply)) }
         }
     }
 }

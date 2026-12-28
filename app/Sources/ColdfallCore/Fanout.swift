@@ -202,8 +202,12 @@ public final class FanoutCancel {
 
 public struct FanoutResult {
     public let label: String
+    /// The slice's answer; for one that failed, a line saying why (the CLI's
+    /// own words are in its thread, as a note).
     public let reply: String
     public let path: String
+    /// No answer: a non-zero exit, a timeout, or nothing printed. A failed
+    /// slice is left out of the merge.
     public let failed: Bool
 }
 
@@ -226,12 +230,15 @@ extension Mailbox {
     /// `onProgress` fires on the main queue as each slice lands, because a
     /// fan-out takes minutes and a progress-free wait is indistinguishable from
     /// a hang — the same reason a starting desk paints a line before its CLI
-    /// has booted.
+    /// has booted. `onSlice` fires just before it with how that slice went, so
+    /// a failed one can be shown as failed and not as finished.
     public func fanout(from: String,
                        to rt: Bridge.Runtime,
                        question: String,
                        slices: [Slice],
                        topic: String,
+                       timeout: TimeInterval = Fanout.sliceTimeout,
+                       onSlice: @escaping (FanoutResult) -> Void = { _ in },
                        onProgress: @escaping (Int, Int, String) -> Void = { _, _, _ in },
                        onMerge: @escaping () -> Void = {},
                        completion: @escaping (Result<(results: [FanoutResult], merged: String, dir: String), BridgeError>) -> Void) -> FanoutCancel {
@@ -241,7 +248,7 @@ extension Mailbox {
             completion(.failure(BridgeError(message: "nothing to fan out across")))
             return cancel
         }
-        guard DeskConfig.which(rt.bin) != nil else {
+        guard Bridge.locate(rt) != nil else {
             completion(.failure(BridgeError(message: "\(rt.bin) is not on PATH")))
             return cancel
         }
@@ -302,15 +309,14 @@ extension Mailbox {
             """
 
             runOne(rt: rt, prompt: framed, cwd: slice.cwd, thread: path,
-                   heading: "\(rt.name) · \(slice.label)", ask: question, from: from,
-                   register: { cancel.add($0) }) { reply, failed in
+                   heading: "\(rt.name) · \(slice.label)", timeout: timeout, cancel: cancel) { reply, failed in
+                let result = FanoutResult(label: slice.label, reply: reply, path: path, failed: failed)
                 lock.lock()
-                results.append(FanoutResult(label: slice.label, reply: reply,
-                                            path: path, failed: failed))
+                results.append(result)
                 done += 1
                 let n = done
                 lock.unlock()
-                DispatchQueue.main.async { onProgress(n, slices.count, slice.label) }
+                DispatchQueue.main.async { onSlice(result); onProgress(n, slices.count, slice.label) }
                 group.leave()
             }
         }
@@ -332,7 +338,8 @@ extension Mailbox {
             guard !good.isEmpty else {
                 DispatchQueue.main.async {
                     completion(.failure(BridgeError(
-                        message: "every slice failed. The threads are in \(runDir)")))
+                        message: "every slice failed. The first: \(ordered.first?.reply ?? "no reason given"). "
+                            + "The threads are in \(runDir)")))
                 }
                 return
             }
@@ -342,8 +349,10 @@ extension Mailbox {
             // deliverable, and the slice threads are its working.
             let mergePath = (runDir as NSString).appendingPathComponent("merge.md")
             let body = good.map { "### \($0.label)\n\n\($0.reply)" }.joined(separator: "\n\n")
+            let missing = ordered.filter(\.failed).map { "`\($0.label)`" }.joined(separator: ", ")
             let failedNote = ordered.count > good.count
-                ? "\n\n\(ordered.count - good.count) slice(s) failed and are missing below.\n"
+                ? "\n\n\(ordered.count - good.count) slice(s) failed and are missing below: \(missing). "
+                    + "Say so in your answer: nothing here covers them.\n"
                 : ""
             let mergePrompt = """
             You asked the same question of \(ordered.count) slices of one codebase and \
@@ -376,12 +385,14 @@ extension Mailbox {
             // The merge reads nothing but the answers it was handed, so it runs
             // in the mailbox directory rather than anywhere near the source.
             self.runOne(rt: rt, prompt: mergePrompt, cwd: self.dir, thread: mergePath,
-                        heading: "\(rt.name) · merge", ask: question, from: from,
-                        register: { cancel.add($0) }) { merged, failed in
+                        heading: "\(rt.name) · merge", timeout: timeout, cancel: cancel) { merged, failed in
                 DispatchQueue.main.async {
-                    if failed {
+                    if cancel.isCancelled {
                         completion(.failure(BridgeError(
-                            message: "the slices ran but the merge failed. They are in \(runDir)")))
+                            message: "cancelled. Whatever finished is in \(runDir)")))
+                    } else if failed {
+                        completion(.failure(BridgeError(
+                            message: "the slices ran but the merge failed: \(merged). They are in \(runDir)")))
                     } else {
                         completion(.success((ordered, merged, runDir)))
                     }
@@ -392,62 +403,27 @@ extension Mailbox {
     }
 
     /// One headless invocation, appended to its own thread. Shares the
-    /// mailbox's rules: append never replace, read-only where the vendor
-    /// enforces it, and the cwd is the privacy boundary.
+    /// mailbox's rules, and its runner (`Bridge.run`): append never replace,
+    /// read-only where the vendor enforces it, the cwd is the privacy
+    /// boundary, and a run that failed is a note from Coldfall in the thread,
+    /// never the vendor's answer. `done` gets the answer, or one line saying
+    /// why there is none.
     private func runOne(rt: Bridge.Runtime, prompt: String, cwd: String, thread: String,
-                        heading: String, ask: String, from: String,
+                        heading: String,
                         timeout: TimeInterval = Fanout.sliceTimeout,
-                        register: ((Process) -> Void)? = nil,
+                        cancel: FanoutCancel,
                         done: @escaping (String, Bool) -> Void) {
-        guard let bin = DeskConfig.which(rt.bin) else { done("\(rt.bin) is not on PATH", true); return }
+        guard let bin = Bridge.locate(rt) else { done("\(rt.bin) is not on PATH", true); return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let finalFile = rt.hasFinalMessageFlag
-                ? NSTemporaryDirectory() + "coldfall-fan-\(UUID().uuidString).txt" : nil
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: bin)
-            p.arguments = rt.argv(prompt, finalFile)
-            p.currentDirectoryURL = URL(fileURLWithPath: cwd)
-            var env = ProcessInfo.processInfo.environment
-            env["CLAUDECODE"] = ""; env["CLAUDE_CODE_ENTRYPOINT"] = ""
-            env.merge(rt.env) { $1 }
-            p.environment = env
-            let out = Pipe(), err = Pipe()
-            p.standardOutput = out; p.standardError = err
-            p.standardInput = FileHandle.nullDevice
-            do { try p.run() } catch {
-                self.append("could not start \(rt.bin): \(error)", who: heading, to: thread)
-                done("could not start \(rt.bin): \(error)", true); return
+            switch Bridge.run(rt, bin: bin, prompt: prompt, cwd: cwd, timeout: timeout,
+                              register: { cancel.add($0) }, cancelled: { cancel.isCancelled }) {
+            case .success(let reply):
+                self.append(reply, who: heading, to: thread)
+                done(reply, false)
+            case .failure(let f):
+                self.note(f.note, to: thread)
+                done(f.line, true)
             }
-            register?(p)
-
-            // Both pipes drained at once (a deadlock otherwise: it hung a live
-            // run for sixteen minutes), with an upper bound, because a slice
-            // with no ceiling can hang the whole run unreported.
-            let (d, e, timedOut) = Subprocess.drain(p, out: out, err: err, timeout: timeout)
-            if timedOut {
-                let mins = Int(timeout / 60)
-                let note = "gave up after \(mins) minutes. The process was killed; "
-                    + "nothing was written."
-                self.append(note, who: heading, to: thread)
-                done(note, true)
-                return
-            }
-
-            var reply = ""
-            if let f = finalFile, let only = try? String(contentsOfFile: f, encoding: .utf8),
-               !only.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                reply = only
-                try? FileManager.default.removeItem(atPath: f)
-            } else {
-                reply = String(data: d, encoding: .utf8) ?? ""
-            }
-            var failed = false
-            if reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                reply = String(data: e, encoding: .utf8) ?? "(no output)"
-                failed = true
-            }
-            self.append(reply, who: heading, to: thread)
-            done(reply, failed)
         }
     }
 }

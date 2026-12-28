@@ -146,10 +146,15 @@ final class MailboxPanel: NSWindowController {
         }
         let root = box.effectiveScope(deskCwd: cwd)
         let sheet = FanoutSheet(root: root, runtime: rt, box: box, from: fromName,
-                                question: q) { [weak self] _, dir in
+                                question: q) { [weak self] _, dir, failed in
             guard let self else { return }
             self.compose.string = ""
-            self.status.stringValue = "done — merged answer in "
+            // The sheet has closed by now, so this line is where a slice that
+            // failed gets said: the merged answer doesn't cover it.
+            let missing = failed.isEmpty ? ""
+                : (failed.count == 1 ? "1 slice failed (\(failed[0])) and isn't in it  ·  "
+                                     : "\(failed.count) slices failed (\(failed.joined(separator: ", "))) and aren't in it  ·  ")
+            self.status.stringValue = "done — \(missing)merged answer in "
                 + ((dir as NSString).appendingPathComponent("merge.md") as NSString)
                     .abbreviatingWithTildeInPath
             NSWorkspace.shared.selectFile(

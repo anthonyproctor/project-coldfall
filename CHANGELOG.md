@@ -13,6 +13,12 @@ opens this file.
 - **Removing Coldfall's files takes the edit guard out of Claude's settings.** It used to delete the guard's script and leave its two
   hooks behind, so Claude Code tried to run a missing command around every edit, in every session. Both come out now, in each Claude
   account, with your own hooks left alone, and the question says so before you confirm.
+- **A failed run is no longer saved as the agent's answer.** Agent mail and fan out never looked at how the agent's program ended, so
+  "not signed in" could go into the thread under the agent's name and be sent along with every later question, and a fan-out slice that
+  only printed an error counted as answered and went into the merge. Now a run that exits with an error, runs out of time, or prints
+  nothing where its answer should be has failed, even when it reports success, as Antigravity does when a tool needs a permission.
+  What it printed goes in the thread as a note from Coldfall that no agent is ever sent. A failed slice shows a red cross and the
+  reason, is left out of the merge, and is named when the run finishes. Threads written before this keep whatever was saved in them.
 
 ## [0.3.94] - 2026-12-28
 
