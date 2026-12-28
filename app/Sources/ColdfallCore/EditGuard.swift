@@ -182,6 +182,15 @@ public enum EditGuard {
         return installed(in: j)
     }
 
+    /// Whether any Claude account desks use has an entry of Coldfall's left,
+    /// even one of the two: what removing Coldfall's files has to take out.
+    public static func installedAnywhere(desks: [Desk], home: String = NSHomeDirectory()) -> Bool {
+        DoneSignal.claudeSettings(desks: desks, home: home).contains { s in
+            guard FileManager.default.fileExists(atPath: s), let j = DoneSignal.readJSON(s) else { return false }
+            return removing(from: j) != nil
+        }
+    }
+
     /// Turn it on in each Claude account desks use. One line per file.
     @discardableResult
     public static func install(desks: [Desk], home: String = NSHomeDirectory(),

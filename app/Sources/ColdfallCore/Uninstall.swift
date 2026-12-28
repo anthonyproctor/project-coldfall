@@ -2,12 +2,21 @@
 //
 // Coldfall never reimplements an agent, so leaving should cost nothing: the
 // CLIs, their logins, conversations, hooks and memory files are the vendors'
-// and are not touched. What Coldfall has of its own is two folders, plus one
-// thing it changed elsewhere — if live Claude limits were turned on, it set
-// `statusLine` in that account's settings.json to its recorder script (which
-// still runs whatever statusline was there before).
+// and are not touched. What Coldfall has of its own is two folders, plus what
+// it added to the agents' settings when the person turned something on:
 //
-// This lists all of it, undoes the statusline, and deletes the folders. It is
+// - live Claude limits set `statusLine` in that account's settings.json to
+//   its recorder script (which still runs whatever statusline was there before);
+// - the done hook put entries in each Claude account's settings.json and in
+//   Codex's hooks.json;
+// - the edit guard put a PreToolUse and a PostToolUse entry in each Claude
+//   account's settings.json.
+//
+// All three run a script in the config folder, so deleting that folder without
+// taking them out leaves the agent running a command that isn't there, in
+// every session and not only in desks.
+//
+// This lists all of it, undoes each of those, and deletes the folders. It is
 // here rather than in the app so the list can be tested against a fake home
 // instead of someone's real one.
 
@@ -123,10 +132,11 @@ public enum Uninstall {
     }
 
     /// What the alert says, built here so the wording is testable.
-    public static func summary(items: [Item], recorders: [String], doneHook: Bool = false) -> String {
+    public static func summary(items: [Item], recorders: [String], doneHook: Bool = false,
+                               editGuard: Bool = false) -> String {
         var body = "Your agents are not touched. Claude Code, Codex and the rest keep their logins, "
                  + "conversations, settings and hooks, and work from a terminal exactly as before.\n\n"
-        guard !items.isEmpty || !recorders.isEmpty || doneHook else {
+        guard !items.isEmpty || !recorders.isEmpty || doneHook || editGuard else {
             return body + "There is nothing of Coldfall's left to remove."
         }
         body += "This deletes:\n"
@@ -139,10 +149,15 @@ public enum Uninstall {
             body += "\nand takes Coldfall's done hook out of Claude Code's and Codex's hooks, "
                   + "leaving every other hook there.\n"
         }
+        if editGuard {
+            body += "\nand takes Coldfall's edit guard out of Claude Code's hooks (the two that run "
+                  + "around each edit), leaving every other hook there.\n"
+        }
         return body + "\nYour desk list goes with it. Afterwards, quit Project Coldfall and drag it to the Trash."
     }
 
-    /// Undo the statusline everywhere, then delete Coldfall's folders. The
+    /// Undo the statusline everywhere, take Coldfall's hooks out of the agents'
+    /// settings, then delete Coldfall's folders. The
     /// app itself is not touched: dragging it to the Trash stays the person's
     /// own move, and this says so rather than doing it behind their back.
     @discardableResult
@@ -154,15 +169,22 @@ public enum Uninstall {
         for s in settingsFiles(desks: desks, home: home) {
             if let line = revertStatusline(settings: s) { log.append(line) }
         }
-        // The script lives in the config folder this call was given, which is
-        // deleted below anyway. Not DoneSignal.scriptPath: a test passing a
-        // temp configRoot deleted the real hook on every run (v0.3.24-0.3.27).
         // Held desks first: their holders live in the data folder about to go.
         for d in Holder.endAll(root: (dataRoot as NSString).appendingPathComponent("holders")) {
             log.append("ended the held desk \(d)")
         }
+        // Each script lives in the config folder this call was given, which is
+        // deleted below anyway. Never DoneSignal.scriptPath or
+        // EditGuard.scriptPath: a test passing a temp configRoot deleted the
+        // real done hook on every run (v0.3.24-0.3.27).
         log += DoneSignal.uninstall(desks: desks, home: home,
                                     script: (configRoot as NSString).appendingPathComponent("done-hook.sh"))
+            .map { labelled("done hook", $0) }
+        // The edit guard's entries too. Left in, Claude Code ran a script that
+        // was no longer there around every edit, in every session (to 0.3.94).
+        log += EditGuard.uninstall(desks: desks, home: home,
+                                   script: (configRoot as NSString).appendingPathComponent(EditGuard.marker))
+            .map { labelled("edit guard", $0) }
         for root in [configRoot, dataRoot] where FileManager.default.fileExists(atPath: root) {
             do {
                 try FileManager.default.removeItem(atPath: root)
@@ -172,5 +194,10 @@ public enum Uninstall {
             }
         }
         return log
+    }
+
+    /// "Removed from …" says nothing once two hooks come out of one file.
+    static func labelled(_ what: String, _ line: String) -> String {
+        "\(what): " + line.prefix(1).lowercased() + line.dropFirst()
     }
 }

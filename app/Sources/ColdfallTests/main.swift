@@ -4574,13 +4574,51 @@ do {
     check("leaving: with nothing left, it says so",
           Uninstall.summary(items: [], recorders: []).hasSuffix("There is nothing of Coldfall's left to remove."))
 
-    // The suite's stand-in for the real config folder: its hook must survive
+    // The suite's stand-in for the real config folder: its hooks must survive
     // an uninstall that was pointed somewhere else.
     try? fm.createDirectory(atPath: Limits.configDir, withIntermediateDirectories: true)
     try? "#!/bin/sh\n".write(toFile: DoneSignal.scriptPath, atomically: true, encoding: .utf8)
+    try? "#!/bin/sh\n".write(toFile: EditGuard.scriptPath, atomically: true, encoding: .utf8)
+
+    // The edit guard, on in both accounts beside a hook of the person's own.
+    // Removing the files used to delete its script and leave both entries, so
+    // Claude Code ran a missing command around every edit (to 0.3.94).
+    func hooksIn(_ path: String) -> [String: Any] {
+        ((try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path)))) as? [String: Any])?["hooks"]
+            as? [String: Any] ?? [:]
+    }
+    func commands(_ path: String, _ event: String) -> [String] {
+        (hooksIn(path)[event] as? [[String: Any]] ?? [])
+            .flatMap { $0["hooks"] as? [[String: Any]] ?? [] }.compactMap { $0["command"] as? String }
+    }
+    let theirHook: [String: Any] = ["PreToolUse": [["matcher": "Bash", "hooks": [["type": "command", "command": "/srv/demo/mine.sh"]]]]]
+    for s in [settings, s2] {
+        var j = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: s)))) as? [String: Any]) ?? [:]
+        j["hooks"] = theirHook
+        try? JSONSerialization.data(withJSONObject: j).write(to: URL(fileURLWithPath: s))
+    }
+    check("leaving: no edit guard yet", !EditGuard.installedAnywhere(desks: [d], home: home))
+    let guardScript = cfg + "/edit-guard.sh"
+    eq("leaving: the edit guard is turned on in both accounts",
+       EditGuard.install(desks: [d], home: home, script: guardScript).filter { $0.hasPrefix("Turned on") }.count, 2)
+    check("leaving: and is found", EditGuard.installedAnywhere(desks: [d], home: home)
+          && commands(s2, "PostToolUse") == ["\(Shell.quote(guardScript)) post"])
+
     let log = Uninstall.removeEverything(desks: [d], configRoot: cfg, dataRoot: data, home: home)
     check("leaving: an uninstall of another folder leaves the real done hook alone",
           fm.fileExists(atPath: DoneSignal.scriptPath))
+    check("leaving: and the real edit guard", fm.fileExists(atPath: EditGuard.scriptPath))
+    for (s, which) in [(settings, "the default account"), (s2, "a second account")] {
+        eq("leaving: the edit guard's entries are out of \(which)", commands(s, "PostToolUse"), [])
+        eq("leaving: and their own hook stays in \(which)", commands(s, "PreToolUse"), ["/srv/demo/mine.sh"])
+    }
+    check("leaving: no entry points at the deleted script", !EditGuard.installedAnywhere(desks: [d], home: home)
+          && !fm.fileExists(atPath: guardScript))
+    eq("leaving: it says the edit guard came out, once for each account",
+       log.filter { $0.hasPrefix("edit guard: removed from ") }.count, 2)
+    let guardWords = Uninstall.summary(items: [], recorders: [], editGuard: true)
+    check("leaving: the question mentions the edit guard", guardWords.contains("edit guard") && guardWords.contains("This deletes:"))
+    check("leaving: and not when it's off", !Uninstall.summary(items: items, recorders: [], doneHook: true).contains("edit guard"))
     check("leaving: the folders are gone", !fm.fileExists(atPath: cfg) && !fm.fileExists(atPath: data))
     check("leaving: and it says what it did", log.contains { $0.hasPrefix("deleted ") })
     check("leaving: the agent's own files stay", fm.fileExists(atPath: settings))

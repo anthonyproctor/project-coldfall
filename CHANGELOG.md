@@ -8,6 +8,12 @@ opens this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Removing Coldfall's files takes the edit guard out of Claude's settings.** It used to delete the guard's script and leave its two
+  hooks behind, so Claude Code tried to run a missing command around every edit, in every session. Both come out now, in each Claude
+  account, with your own hooks left alone, and the question says so before you confirm.
+
 ## [0.3.94] - 2026-12-28
 
 Close a desk by asking, from the Mac or your phone, and updates say what they do to running desks.

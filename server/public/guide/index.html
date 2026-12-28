@@ -492,9 +492,12 @@ budget = 50                 <span class="c"># dollars a week; the row turns red 
 
     <h2 id="leaving">If you want out</h2>
     <p>Coldfall runs your agents; it never replaces them. So leaving costs nothing: Claude Code, Codex and the rest keep their logins, conversations, settings, hooks and memory files, and work from a plain terminal exactly as before. Desks that run your own script are your script.</p>
-    <p>Everything Coldfall has of its own is in two folders, plus one thing it changes elsewhere if you turned on live Claude limits: <code>statusLine</code> in that account's <code>settings.json</code>, which it points at its own recorder (that recorder still runs whatever statusline you had).</p>
-    <p>In the app, <strong>Settings ▸ General ▸ Remove Project Coldfall's Files…</strong> shows you exactly what it would delete and how big it is, puts the statusline back the way it was, and deletes the two folders. Then quit and drag the app to the Trash. By hand it's the same three steps:</p>
-<pre tabindex="0" role="region" aria-label="Commands to remove Coldfall's files"><code>rm -rf ~/.config/coldfall ~/.local/share/coldfall
+    <p>Everything Coldfall has of its own is in two folders. What it changes in your agents' own settings is what you turned on. Live Claude limits point <code>statusLine</code> in that account's <code>settings.json</code> at Coldfall's recorder (which still runs whatever statusline you had). Letting agents say when they're done adds a hook to Claude's <code>settings.json</code> and Codex's <code>hooks.json</code>. The warning before a desk edits another desk's file adds two hooks to Claude's <code>settings.json</code>.</p>
+    <p>In the app, <strong>Settings ▸ General ▸ Remove Project Coldfall's Files…</strong> shows you exactly what it would delete and how big it is, puts the statusline back the way it was, takes its hooks out and leaves yours, and deletes the two folders. Then quit and drag the app to the Trash. By hand it's the same steps:</p>
+<pre tabindex="0" role="region" aria-label="Commands to remove Coldfall's files"><code><span class="c"># first, if you turned them on: the hooks, which run scripts in the first folder</span>
+coldfall-cli hooks remove
+coldfall-cli edit-guard off
+rm -rf ~/.config/coldfall ~/.local/share/coldfall
 <span class="c"># and if you turned on live limits, point statusLine in</span>
 <span class="c"># ~/.claude/settings.json back at your own command, or delete the line</span></code></pre>
     <p>Your desk list goes with it, so copy <code>~/.config/coldfall/desks.toml</code> first if you might come back.</p>
