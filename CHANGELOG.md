@@ -13,6 +13,8 @@ opens this file.
 - **The reader changes with the theme.** Picking another theme, or the Mac switching between light and dark, repainted everything but
   the reader and Activity, which kept the old background until Coldfall was reopened, so text could end up dark on dark. Both change at once
   now, in the reader's own window too, and a file you're reading or editing stays where it was.
+- **Nord and Solarized read properly on System.** They are dark only, but by day their windows took the Mac's dark text, so Settings was
+  dark on dark. Settings, Usage and Welcome also change their background now if the Mac switches while they're open.
 
 ## [0.3.95] - 2026-12-28
 

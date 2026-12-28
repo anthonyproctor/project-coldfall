@@ -1104,6 +1104,13 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         // Written by the app, and only its [theme] table changed: a desk
         // list being edited here still saves over it without a warning.
         openedWith = DeskSync.snapshot()
+        restyle()
+    }
+
+    /// Repaint in the theme now in force: one picked here, or the Mac going
+    /// light or dark while this is open.
+    func restyle() {
+        let t = DeskConfig.themeSettings()
         window?.backgroundColor = Theme.ui.editor
         let mode = (t.mode ?? "dark").lowercased()
         let dark = mode == "dark" || (mode == "system" && Theme.systemIsDark)

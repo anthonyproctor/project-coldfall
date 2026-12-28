@@ -5512,6 +5512,10 @@ do {
         eq("themes: an unknown name is the default", Themes.family("nope").id, "vscode")
         eq("themes: names any case", Themes.family("Graphite").id, "graphite")
         eq("themes: a dark-only theme stays dark in light mode", Themes.skin(Themes.family("nord"), dark: false).isDark, true)
+        // Solarized on "system" by day: dark windows with the Mac's dark text.
+        check("themes: system follows the Mac", Themes.followsMac(Themes.family("vscode"), mode: "system"))
+        check("themes: but not for a dark-only theme", !Themes.followsMac(Themes.family("solarized"), mode: "system"))
+        check("themes: nor in light, dark or no mode", !["light", "dark", nil].contains { Themes.followsMac(Themes.family("vscode"), mode: $0) })
         eq("themes: black text on a near-white accent", Themes.ink(on: "e9e6ec"), "111111")
         eq("themes: white text on blue", Themes.ink(on: "0f62fe"), "ffffff")
         eq("themes: mixing halfway", Themes.mix("ffffff", "000000", 0.5), "808080")

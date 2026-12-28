@@ -103,8 +103,12 @@ enum Theme {
     private static var cached: (Skin, NSFont)?
 
     /// True when the OS is in dark mode right now.
+    ///
+    /// The app's own appearance says so only while it follows the Mac. Once
+    /// one is set (a dark-only theme sets dark), ask the Mac's setting.
     static var systemIsDark: Bool {
-        NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        if NSApp.appearance != nil { return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
+        return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
     static func current() -> (skin: Skin, font: NSFont) {
@@ -161,9 +165,11 @@ enum Theme {
     /// Forcing it would pin the app to that answer: effectiveAppearance would
     /// then report the forced value, and the app could never see the OS switch
     /// to light at sunset. Nil means "follow the OS", which is what system is.
+    /// Except for a dark-only theme: its windows are dark all day, and text
+    /// that followed a light Mac was dark on dark.
     static func applyGlobally() {
-        let mode = (DeskConfig.themeSettings().mode ?? "dark").lowercased()
-        if mode == "system" {
+        let cfg = DeskConfig.themeSettings()
+        if Themes.followsMac(Themes.family(cfg.palette), mode: cfg.mode) {
             NSApp.appearance = nil          // release it first, so isDark reads the OS
             invalidate()
         } else {
