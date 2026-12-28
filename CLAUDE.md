@@ -9,7 +9,10 @@ vendors. Swift and AppKit, built with SwiftPM, terminal from SwiftTerm.
   build if it imports AppKit, SwiftUI, UIKit, PDFKit or SwiftTerm. Anything
   with a real way to go wrong (parsing, ranking, ordering, limits) lives here
   so it can be tested.
-- `app/Sources/Coldfall`: the app. `main.swift` holds the Controller.
+- `app/Sources/Coldfall`: the app. `main.swift` only starts it. `Controller.swift` holds the
+  Controller's state; its methods are extensions in `Controller+<Part>.swift` (Launch, Desks,
+  DeskList, Grid, Cards, Remote and so on; Snapshot and SelfTests hold the flags below). Put new
+  methods in the part they belong to, not in `Controller.swift`.
 - `app/Sources/ColdfallCLI`: `coldfall-cli`.
 - `app/Sources/ColdfallTests`: `coldfall-test`, a plain executable with
   `check` and `eq`. Not XCTest, so it runs on any toolchain.
