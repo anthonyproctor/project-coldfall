@@ -14,6 +14,7 @@ opens this file.
   the one Coldfall starts with showed a blank runtime, and changing only its folder saved it as Claude. The menu has it now, and a
   runtime written by hand in `desks.toml` is shown and kept too.
 - **Save to desks.toml saves what you typed.** It used to drop anything not first put in the list with **Add / Update**, and close.
+- **A long path in Settings scrolls as you type.** It used to wrap onto a second line that couldn't be seen, so the end of it seemed to vanish.
 
 ## [0.3.95] - 2026-12-28
 

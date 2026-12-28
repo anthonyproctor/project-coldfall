@@ -83,7 +83,14 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     private func field(_ f: NSTextField, _ ph: String) -> NSView {
         f.placeholderString = ph
         f.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        oneLine(f)
         return f
+    }
+
+    /// Scroll sideways as you type. A field wraps by default: a long path went
+    /// on to a second line, out of sight below the first.
+    private func oneLine(_ f: NSTextField) {
+        f.cell?.usesSingleLineMode = true; f.cell?.isScrollable = true
     }
 
     private func build() {
@@ -148,7 +155,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         themeFont.placeholderString = "font, e.g. JetBrains Mono"
         themeSize.stringValue = String(t.size ?? 14)
         themeSize.placeholderString = "size"
-        for f in [themeFont, themeSize] { f.font = .systemFont(ofSize: 12); f.target = self; f.action = #selector(themeChanged) }
+        for f in [themeFont, themeSize] { f.font = .systemFont(ofSize: 12); f.target = self; f.action = #selector(themeChanged); oneLine(f) }
         themeSize.widthAnchor.constraint(equalToConstant: 60).isActive = true
         themeFont.widthAnchor.constraint(equalToConstant: 280).isActive = true
         let fontRow = NSStackView(views: [themeFont, themeSize])
