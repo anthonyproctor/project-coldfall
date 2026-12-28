@@ -321,6 +321,45 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "close":
+    // Wrap Up & Stop by asking (see CloseDesk): with no name, the desk this
+    // runs in. Exit 0 closed (or, for itself, going to), 2 stayed open,
+    // 3 still wrapping up, 4 not allowed, 1 otherwise.
+    var rest = Array(args.dropFirst())
+    // Under the two minutes an agent's command usually gets.
+    var timeout: TimeInterval = 100
+    if let k = rest.firstIndex(of: "--timeout"), k + 1 < rest.count, let t = Double(rest[k + 1]) { timeout = t; rest.removeSubrange(k...(k + 1)) }
+    let me = ProcessInfo.processInfo.environment["CLAUDE_DESK"].flatMap { $0.isEmpty ? nil : $0 }
+    let all = DeskConfig.load()
+    let wanted = rest.first ?? me
+    guard let d = CloseDesk.own(wanted, in: all) else {
+        print(rest.first.map { "There's no desk called \"\($0)\"." } ?? "usage: coldfall-cli close [desk] [--timeout S]  (no name: the desk this runs in)"); exit(rest.isEmpty ? 2 : 1)
+    }
+    guard let app = RemoteOpen.status() else { print("Project Coldfall isn't running, so there's nothing to close."); exit(1) }
+    guard RemoteOpen.knowsClose(app) else { print("The Coldfall that's running is too old to close a desk this way. Update and relaunch it first; nothing was done."); exit(1) }
+    let since = Date().timeIntervalSince1970
+    guard let a = remote(RemoteOpen.Request(desk: d.name, action: "close", from: me)) else { exit(1) }
+    print(a.message)
+    guard a.outcome == .closing else { exit(a.outcome == .notAllowed ? 4 : 1) }
+    if CloseDesk.isSelf(me, d) { exit(0) }
+    var seen = false
+    let until = Date().addingTimeInterval(timeout)
+    while Date() < until {
+        Thread.sleep(forTimeInterval: 1)
+        guard let st = RemoteOpen.status() else { print("Coldfall stopped answering."); exit(1) }
+        let now = st.desks.first { $0.name == d.name }, ui = UIState.load()
+        let n = Notice.all().first { $0.desk == d.name }
+        let end = CloseDesk.ending(d.name, since: since, running: now?.running == true, wrapping: now?.wrapping == true, seen: seen,
+                                   wrappedAt: ui.wrappedUp[d.name], next: ui.wrapNext[d.name], notice: n.map { ($0.text, $0.time) })
+        if now?.wrapping == true { seen = true }
+        switch end {
+        case .waiting: continue
+        case .closed(let m), .stayed(let m): print(m); exit(end.code)
+        }
+    }
+    print("\(d.name) is still saving its notes. It stops by itself when it's done; `coldfall-cli running` shows when, and Needs You says if it stays open.")
+    exit(3)
+
 case "setup":
     // The Claude setup check as the app makes it (see SetupCheck): reads
     // files on this Mac, runs no agent, changes nothing. `--since 2.1.340`
@@ -764,6 +803,8 @@ default:
       hosts              ssh hosts and Tailscale machines that could become desks
       connector          what the Family Connector has waiting (counts and ids, no words)
       open <desk> [--show]  start a desk in the running Coldfall, as a click does
+      close [desk]       wrap a desk up and stop it once its notes are saved; no name: the desk this runs in
+                         (only when the person asks; exit 0 closed, 2 stayed open, 3 still saving, 4 not allowed; see close_from)
       running            which desks the running Coldfall has going, and how each is doing
       read <desk> [--lines N]  a desk's screen as text, without opening it
       send <desk> "message"    type a message into a desk's agent and press Enter
@@ -786,7 +827,7 @@ default:
       usage [--days N]   consumption by vendor and by desk (default: this week)
       formats            where every file Project Coldfall reads or writes lives
 
-    Listings are JSON on stdout; open, send, read, ask, wake, wait and holders end
+    Listings are JSON on stdout; open, close, send, read, ask, wake, wait and holders end
     print a line of plain text (read, ask and wake print the desk's text), and say
     how it went in the exit status. A front end in any language can use this
     instead of reimplementing the core.

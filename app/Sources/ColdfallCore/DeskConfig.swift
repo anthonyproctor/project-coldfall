@@ -69,6 +69,8 @@ public struct Desk {
     /// Which desks may wake this one with `coldfall-cli wake` (see Wake).
     /// Nil means the default: only the hub. `wake_from` in desks.toml.
     public var wakeFrom: [String]?
+    /// Which other desks may close this one (`close_from`; see CloseDesk). Nil: only the hub.
+    public var closeFrom: [String]?
     /// Whether a desk that was itself woken may wake this one in the same
     /// run (`wake_chain`). Off: wakes go one step deep.
     public var wakeChain: Bool = false
@@ -463,6 +465,7 @@ public enum DeskConfig {
             case "icon":    current?.icon = val.isEmpty ? nil : String(val.prefix(2))
             case "color", "colour": current?.color = DeskColor.rgb(val) == nil ? nil : val.lowercased()
             case "wake_from": current?.wakeFrom = TomlText.stringArray(val)
+            case "close_from": current?.closeFrom = TomlText.stringArray(val)
             case "wake_chain": current?.wakeChain = val == "true"
             case "wake_per_hour": current?.wakePerHour = Int(val).map { max(0, $0) }
             case "keep_running": current?.keepRunning = val == "true" ? true : (val == "false" ? false : nil)
@@ -621,6 +624,9 @@ public enum DeskConfig {
             if d.glasses { out += "glasses = true\n" }
             if let w = d.wakeFrom {
                 out += "wake_from = [" + w.map { "\"\(TomlText.escape($0))\"" }.joined(separator: ", ") + "]\n"
+            }
+            if let w = d.closeFrom {
+                out += "close_from = [" + w.map { "\"\(TomlText.escape($0))\"" }.joined(separator: ", ") + "]\n"
             }
             if d.wakeChain { out += "wake_chain = true\n" }
             if let n = d.wakePerHour { out += "wake_per_hour = \(n)\n" }

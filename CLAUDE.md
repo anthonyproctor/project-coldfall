@@ -112,6 +112,14 @@ the conversation's record, ends with `WRAPPED UP <code>: next step`; `STAY OPEN 
 with a notice. `--wrapping-demo api,docs` snapshots both rows, `--stop-prompt api` the question, to shot-stop.png. `--wrap-selftest a,b`
 (a throwaway home with stand-in agents that write `~/.claude/sessions/<pid>.json` and a transcript) runs it for real and quits (with a desk called `stay`, it also checks that a stop clears "stayed open" and leaves a reminder).
 
+`coldfall-cli close [desk]` is Wrap Up & Stop by asking (see `CloseDesk` in the core: a desk may close itself, only the desks in
+`close_from`, the hub by default, may close another; the person's own terminal may close any). Try it only with stand-in agents in a
+throwaway home, under desk names nobody has, and export `HOME` and `CFFIXED_USER_HOME` in that home's `.zshenv`: without
+the second, a `coldfall-cli` run inside a stand-in desk talks to the real Coldfall (2026-12-27: it opened a real desk).
+
+The update window names the held desks a relaunch cuts off from the home network and can restart them once they're quiet
+(see `LocalNetwork.canRestart`); `--update-prompt api,docs` snapshots it, to shot-update.png.
+
 Asking the yeti (see `Assistant` in the core, `AssistantPanel` in the app) runs `claude --print` as one kept process, read only by its
 arguments: test any change to them for real with made-up files, since a deny rule can look right and not match. `coldfall-cli assistant "q"`
 asks from a terminal (it uses the person's Claude plan). `--assistant-demo` snapshots the panel, to shot-assistant.png, and

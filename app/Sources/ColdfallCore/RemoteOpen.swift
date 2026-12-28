@@ -72,6 +72,8 @@ public enum RemoteOpen {
         case noticed, cleared, empty
         /// `send` to a desk under review: waiting in Needs You (RelayReview).
         case held
+        /// `close`: wrapping up, or asked to; not by this desk; mid-work.
+        case closing, notAllowed, busy
     }
 
     public struct Answer: Codable, Equatable {
@@ -99,10 +101,12 @@ public enum RemoteOpen {
         /// Whether the agent reports for itself; without it, "done" is a
         /// guess from output stopping.
         public var signaled: Bool?
+        /// Saving its notes before it stops (WrapUp).
+        public var wrapping: Bool?
         public init(name: String, running: Bool, activity: String, turnEndedAt: Double? = nil,
-                    needsYou: Bool? = nil, outputAt: Double? = nil, signaled: Bool? = nil) {
+                    needsYou: Bool? = nil, outputAt: Double? = nil, signaled: Bool? = nil, wrapping: Bool? = nil) {
             self.name = name; self.running = running; self.activity = activity
-            self.turnEndedAt = turnEndedAt; self.needsYou = needsYou; self.outputAt = outputAt; self.signaled = signaled
+            self.turnEndedAt = turnEndedAt; self.needsYou = needsYou; self.outputAt = outputAt; self.signaled = signaled; self.wrapping = wrapping
         }
     }
 
@@ -197,6 +201,13 @@ public enum RemoteOpen {
         }
         return Answer(.started, "Started \(desk) in Coldfall.")
     }
+
+    /// Whether a request is to open its desk. Until 0.3.93 anything the app
+    /// didn't know was taken for that.
+    public static func opens(_ r: Request) -> Bool { r.action == nil || r.action == "open" }
+    /// Whether the running Coldfall can close desks: it says so by reporting
+    /// `wrapping`. An older one would open the desk instead.
+    public static func knowsClose(_ s: Status) -> Bool { s.desks.contains { $0.wrapping != nil } }
 
     /// What one desk looks like to a read or a send, from the app's side.
     public struct Target: Equatable {

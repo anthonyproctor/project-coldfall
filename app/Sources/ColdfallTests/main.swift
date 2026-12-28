@@ -6005,6 +6005,64 @@ do {
        "/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 47100")
 }
 
+// MARK: - closing a desk by asking (CloseDesk), and what an update does to held desks
+
+do {
+    typealias S = CloseDesk.State
+    var cpa = Desk(name: "cpa", cwd: "/srv/demo"); cpa.conversation = "money"
+    let deals = Desk(name: "deals", cwd: "/srv/demo")
+    let up = S(running: true)
+    func out(_ d: Desk, _ by: String?, _ s: S) -> RemoteOpen.Outcome { CloseDesk.decide(d, caller: by, s).outcome }
+    eq("close: a desk may close itself, mid-reply as it must be", out(deals, "deals", S(running: true, working: true)), .closing)
+    eq("close: by the name its own script uses too", out(cpa, "money", up), .closing)
+    eq("close: finds the desk that name means", CloseDesk.own("money", in: [deals, cpa])?.name, "cpa")
+    eq("close: the hub may close another", out(deals, "hub", up), .closing)
+    eq("close: another desk may not", out(deals, "ideas", up), .notAllowed)
+    eq("close: you may, from a terminal", out(deals, nil, up), .closing)
+    var open = deals; open.closeFrom = ["ideas"]
+    check("close: close_from says otherwise", out(open, "ideas", up) == .closing && out(open, "hub", up) == .notAllowed)
+    open.closeFrom = []
+    check("close: or nobody but itself", out(open, "hub", up) == .notAllowed && out(open, "deals", up) == .closing)
+    eq("close: not one that's working", out(deals, "hub", S(running: true, working: true)), .busy)
+    eq("close: nor waiting on your answer", out(deals, "hub", S(running: true, blocked: true, working: true)), .blocked)
+    eq("close: nor half typed into", out(deals, "hub", S(running: true, draft: true)), .draft)
+    eq("close: one that isn't running", out(deals, "hub", S(running: false)), .notRunning)
+    eq("close: one that can't wrap up is left alone", out(deals, "hub", S(running: true, wraps: false)), .notAnAgent)
+    eq("close: not allowed comes before anything about the desk", out(deals, "ideas", S(running: false)), .notAllowed)
+    func st(_ e: Double, _ over: Bool?, _ q: Double, blocked: Bool = false, draft: Bool = false, gone: Bool = false) -> CloseDesk.Step {
+        CloseDesk.step(elapsed: e, turnOver: over, quiet: q, blocked: blocked, draft: draft, agentGone: gone) }
+    eq("close: its reply is finished first", st(30, false, 30), .wait)
+    eq("close: then it's asked to wrap up", st(30, true, 2), .wrapUp)
+    check("close: one that doesn't report is given a while", st(5, nil, 5) == .wait && st(20, nil, 11) == .wrapUp)
+    check("close: never typed into a question or your message", st(60, true, 60, blocked: true) == .wait && st(60, true, 60, draft: true) == .wait)
+    check("close: nor waited on for ever", st(901, false, 0) == .late && st(5, false, 0, gone: true) == .drop)
+    func end(running: Bool = true, wrapping: Bool = false, seen: Bool = false, at: Double? = nil, next: String? = nil, note: (String, Double)? = nil) -> CloseDesk.Ending {
+        CloseDesk.ending("deals", since: 100, running: running, wrapping: wrapping, seen: seen, wrappedAt: at, next: next, notice: note.map { (text: $0.0, time: $0.1) }) }
+    eq("close: says what comes next", end(running: false, at: 130, next: "ship it"), .closed("deals saved its notes and stopped. Next: ship it"))
+    eq("close: an older wrap-up isn't this one", end(wrapping: true, at: 90), .waiting)
+    eq("close: says why it stayed", end(note: (WrapUp.stayed("deals") + " a test is running", 120)), .stayed("deals stayed open: a test is running"))
+    check("close: a reminder isn't an answer", end(note: ("buy milk", 120)) == .waiting)
+    check("close: stopped by hand isn't called saved", { if case .closed(let m) = end(running: false, seen: true) { return m.contains("before it confirmed") }; return false }())
+    eq("close: sent something else, it stays", end(seen: true).code, 2)
+    check("close: a request the app doesn't know isn't taken for opening the desk", !RemoteOpen.opens(.init(desk: "deals", action: "close")) && RemoteOpen.opens(.init(desk: "deals")))
+    check("close: an older Coldfall isn't asked at all",
+          !RemoteOpen.knowsClose(.init(desks: [.init(name: "deals", running: true, activity: "quiet")]))
+          && RemoteOpen.knowsClose(.init(desks: [.init(name: "deals", running: true, activity: "quiet", wrapping: false)])))
+    let cf = testSandbox + "/close.toml"
+    open.closeFrom = ["hub", "ideas"]
+    DeskConfig.write([open], to: cf)
+    eq("close: close_from survives a write", DeskConfig.load(path: cf).first?.closeFrom, ["hub", "ideas"])
+
+    check("update: names what will lose the home network", LocalNetwork.beforeUpdate(["tv", "web"]).hasPrefix("tv and web keep running") && LocalNetwork.beforeUpdate(["tv"]).contains("until it's restarted"))
+    func can(working: Bool = false, blocked: Bool = false, draft: Bool = false, wrapping: Bool = false, quiet: Double = 200, key: Double = 200, jobs: Bool = false, cut: Bool = true) -> Bool {
+        LocalNetwork.canRestart(cutOff: cut, working: working, blocked: blocked, draft: draft, wrapping: wrapping, quiet: quiet, sinceKey: key, jobs: jobs) }
+    check("update: a quiet desk is restarted", can())
+    check("update: never one in the middle of something", ![can(working: true), can(blocked: true), can(draft: true), can(wrapping: true), can(quiet: 60), can(key: 30), can(jobs: true), can(cut: false)].contains(true))
+    let ps = "  10 1 /bin/zsh -l\n 11 10 claude -n tv\n 12 11 node mcp.js\n 13 11 /bin/zsh -c source /srv/x/.claude/shell-snapshots/s.sh && sleep 900\n 20 1 claude -n web\n 21 20 node mcp.js\n"
+    check("update: a background job is seen, a tool server isn't one", LocalNetwork.hasJobs(roots: [10], ps: ps) && !LocalNetwork.hasJobs(roots: [20], ps: ps))
+    check("update: forgotten after half a day", LocalNetwork.Pending(desks: ["tv"], at: 0).stale(now: 50_000) && !LocalNetwork.Pending(desks: ["tv"], at: 0).stale(now: 600))
+}
+
 // MARK: - an agent with no desk yet (NewAgents)
 
 do {

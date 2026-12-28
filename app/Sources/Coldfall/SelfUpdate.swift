@@ -73,6 +73,12 @@ enum SelfUpdate {
     /// is the only thing that knows; a closure rather than a reference so this
     /// window does not reach back into the app to ask.
     static var runningDesks: () -> [String] = { [] }
+    /// Desks that keep running through a relaunch, on this Mac, and which of
+    /// them come back where they were when restarted.
+    static var heldDesks: () -> (all: [String], restartable: [String]) = { ([], []) }
+    /// Remember to restart those once relaunched (LocalNetwork.Pending).
+    static var restartLater: ([String]) -> Void = { _ in }
+    static var wantsRestart = false
 
     /// Ask about files edited in the reader and not saved. False if the
     /// person cancelled. Set by the controller, like `runningDesks`.
@@ -105,6 +111,7 @@ enum SelfUpdate {
 
     static func relaunch(root: String) {
         relaunching = true
+        restartLater(wantsRestart ? heldDesks().restartable : [])
         // Prefer the bundle the build just produced; fall back to the running
         // one only if the build somehow put nothing there.
         let path = FileManager.default.fileExists(atPath: rebuiltBundle)
@@ -134,6 +141,8 @@ final class UpdateWindow: NSWindowController {
     private let status = NSTextField(labelWithString: "")
     private let goBtn = NSButton()
     private let running = NSTextField(wrappingLabelWithString: "")
+    private let held = NSTextField(wrappingLabelWithString: "")
+    private let again = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let pullToggle = NSButton(checkboxWithTitle: "Pull latest changes first", target: nil, action: nil)
     private var root: String
     private var busy = false
@@ -177,6 +186,15 @@ final class UpdateWindow: NSWindowController {
         running.font = .systemFont(ofSize: 11.5)
         running.preferredMaxLayoutWidth = 660
         let live = SelfUpdate.runningDesks().sorted()
+        let keeps = SelfUpdate.heldDesks()
+        held.font = .systemFont(ofSize: 11.5); held.textColor = .systemOrange; held.preferredMaxLayoutWidth = 660
+        held.stringValue = keeps.all.isEmpty ? "" : LocalNetwork.beforeUpdate(keeps.all.sorted())
+        held.isHidden = keeps.all.isEmpty
+        again.title = LocalNetwork.restartAfter(keeps.restartable.count)
+        again.toolTip = "Each picks up its conversation again. One that's working, asking you something or running a job in the background is left until it's done."
+        again.isHidden = keeps.restartable.isEmpty
+        again.state = .off
+        running.isHidden = live.isEmpty && !keeps.all.isEmpty
         if live.isEmpty {
             running.stringValue = "No desks are running, so nothing is lost."
             running.textColor = .secondaryLabelColor
@@ -200,7 +218,7 @@ final class UpdateWindow: NSWindowController {
 
         let row = NSStackView(views: [pullToggle, NSView(), status, goBtn])
         row.orientation = .horizontal; row.spacing = 10
-        let stack = NSStackView(views: [head, running, scroll, row])
+        let stack = NSStackView(views: [head, running, held, again, scroll, row])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 16, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -234,6 +252,11 @@ final class UpdateWindow: NSWindowController {
             say("\nNot relaunched: you have changes to save. The new version is built. Press Relaunch when you're ready.")
             return
         }
+        relaunch()
+    }
+
+    private func relaunch() {
+        SelfUpdate.wantsRestart = again.state == .on && !again.isHidden
         SelfUpdate.relaunch(root: root)
     }
 
@@ -242,7 +265,7 @@ final class UpdateWindow: NSWindowController {
         // Before the build, so nobody comes back to a question that has held
         // it up. Asked again before the relaunch, for edits made meanwhile.
         guard SelfUpdate.settleEdits() else { return }
-        if built { SelfUpdate.relaunch(root: root); return }
+        if built { relaunch(); return }
         busy = true; goBtn.isEnabled = false
         log.string = ""
 

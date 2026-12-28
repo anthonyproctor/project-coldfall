@@ -57,4 +57,62 @@ public enum LocalNetwork {
             + "Restarting it ends its processes and starts it again with the network back."
             + (after.map { "\n\n" + $0 } ?? "")
     }
+
+    // MARK: before an update
+
+    /// In the update window: what a relaunch does to the desks that keep
+    /// running through it.
+    public static func beforeUpdate(_ held: [String]) -> String {
+        let one = held.count == 1
+        let names = ListFormatter.localizedString(byJoining: held)
+        return "\(names) \(one ? "keeps" : "keep") running, but macOS then cuts \(one ? "it" : "them") off from devices on your "
+            + "home network (a TV, a Pi, a printer) until \(one ? "it's" : "each is") restarted. The internet still works."
+    }
+    public static func restartAfter(_ n: Int) -> String { n == 1 ? "Restart it afterwards, once it's quiet" : "Restart each one afterwards, once it's quiet" }
+
+    /// Desks to restart after an update, as the Coldfall that updated left it.
+    public struct Pending: Codable, Equatable {
+        public var desks: [String], at: Double
+        public init(desks: [String], at: Double) { self.desks = desks; self.at = at }
+        /// Too long ago to still be what was asked for.
+        public func stale(now: Double) -> Bool { now - at > 12 * 3600 || at > now + 60 }
+    }
+
+    /// Quiet this long, with nothing running in the background.
+    public static let quiet: TimeInterval = 120
+
+    public static func canRestart(cutOff: Bool, working: Bool, blocked: Bool, draft: Bool, wrapping: Bool, quiet q: TimeInterval, sinceKey: TimeInterval, jobs: Bool) -> Bool {
+        cutOff && !working && !blocked && !draft && !wrapping && !jobs && q >= quiet && sinceKey >= quiet
+    }
+
+    /// Whether any process under `roots` is a command an agent has running:
+    /// Claude starts each through a shell that reads its snapshot file. One
+    /// still there while the desk is quiet is a background job.
+    /// `ps`: "pid ppid command" lines.
+    public static func hasJobs(roots: [Int32], ps: String) -> Bool {
+        var kids: [Int32: [Int32]] = [:], jobs = Set<Int32>()
+        for line in ps.split(separator: "\n") {
+            let p = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+            guard p.count == 3, let pid = Int32(p[0]), let up = Int32(p[1]) else { continue }
+            kids[up, default: []].append(pid)
+            if p[2].contains("/shell-snapshots/") { jobs.insert(pid) }
+        }
+        var todo = roots, seen = Set<Int32>()
+        while let p = todo.popLast() {
+            guard seen.insert(p).inserted else { continue }
+            if jobs.contains(p) { return true }
+            todo += kids[p] ?? []
+        }
+        return false
+    }
+
+    public static func readCommands() -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps"); p.arguments = ["-axo", "pid=,ppid=,command="]
+        let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let d = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: d, as: UTF8.self)
+    }
 }

@@ -8,6 +8,16 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Close a desk by asking.** Tell a desk "close yourself", on the Mac or from the Claude app on your phone, or tell your hub desk "close
+  deals". It finishes its reply, saves its notes and stops once it confirms they're saved, as Wrap Up & Stop does; if something has to
+  keep running it stays open and says why. A desk that's working, waiting on your answer or half typed into isn't touched. The command
+  is `coldfall-cli close [desk]`. Only the hub may close other desks; `close_from` in a desk's entry changes that.
+- **Updating says what it does to running desks.** They keep running, but macOS cuts them off from devices on your home network until
+  they're restarted. The update window names them and can restart each one afterwards, once it's quiet with nothing running in
+  the background.
+
 ## [0.3.93] - 2026-12-27
 
 Coldfall offers a fresh start for a conversation that keeps filling up.

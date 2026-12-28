@@ -951,6 +951,20 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                     do { try png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-drip.png")) } catch { exit(1) }
                     exit(0)
                 }
+                // `--update-prompt a,b`: the update window with those desks held, to <out>-update.png.
+                if let k = CommandLine.arguments.firstIndex(of: "--update-prompt"), k + 1 < CommandLine.arguments.count {
+                    let names = CommandLine.arguments[k + 1].split(separator: ",").map(String.init)
+                    SelfUpdate.runningDesks = { [] }; SelfUpdate.heldDesks = { (names, names) }
+                    guard let v = UpdateWindow(root: "/srv/demo/coldfall").window?.contentView else { exit(1) }
+                    // Its window draws the background; a picture of the view has none.
+                    v.wantsLayer = true; v.layer?.backgroundColor = NSColor(white: 0.16, alpha: 1).cgColor
+                    v.layoutSubtreeIfNeeded()
+                    guard let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { exit(1) }
+                    v.cacheDisplay(in: v.bounds, to: r)
+                    guard let png = r.representation(using: .png, properties: [:]),
+                          (try? png.write(to: URL(fileURLWithPath: (out as NSString).deletingPathExtension + "-update.png"))) != nil else { exit(1) }
+                    exit(0)
+                }
                 // `--assistant-demo`: asking the yeti, thinking and answered, to <out>-assistant.png.
                 if CommandLine.arguments.contains("--assistant-demo") {
                     var pics: [NSBitmapImageRep] = []
@@ -1645,6 +1659,14 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         SelfUpdate.runningDesks = { [weak self] in
             // A held desk carries on through the relaunch, so it isn't named.
             (self?.sessions.filter { $0.value.started && !$0.value.isHeld }.map(\.key)) ?? []
+        }
+        SelfUpdate.heldDesks = { [weak self] in
+            let h = (self?.sessions.values.filter { $0.started && $0.isHeld && $0.desk.host == nil } ?? []).map(\.desk)
+            return (h.map(\.name), h.filter { $0.runtime != "shell" && ($0.resumesItself || $0.fresh != nil) }.map(\.name))
+        }
+        SelfUpdate.restartLater = { [weak self] names in
+            self?.ui.restartAfterUpdate = names.isEmpty ? nil : LocalNetwork.Pending(desks: names, at: Date().timeIntervalSince1970)
+            self?.ui.save()
         }
         // Desks still running in their holders from last time come straight
         // back; the ones that went with a restart of the Mac are offered.
@@ -2467,6 +2489,34 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         a.addButton(withTitle: "Restart")
         a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn, sessions[d.name] === s else { return }
+        restartNow(d, s)
+    }
+
+    /// After an update that was asked to: each cut-off desk, one at a time,
+    /// once it has been quiet and has nothing running in the background.
+    func restartCutOff(jobs: Set<String>, now: Date = Date()) {
+        // Desks are still coming back from their holders in the first minute.
+        guard var p = ui.restartAfterUpdate, now.timeIntervalSince(launched) > 60 else { return }
+        let was = p
+        if p.stale(now: now.timeIntervalSince1970) { p.desks = [] }
+        // Stopped, or already restarted by hand: nothing left to do.
+        p.desks.removeAll { n in sessions[n]?.started != true || !cutOff.contains(n) }
+        let next = p.desks.first { n in
+            guard let s = sessions[n] else { return false }
+            return LocalNetwork.canRestart(cutOff: true, working: lastActivity[n] == .working, blocked: s.isBlocked, draft: s.holdsDraft,
+                                           wrapping: wraps[n] != nil || closeAsked[n] != nil, quiet: now.timeIntervalSince(s.lastOutput ?? launched),
+                                           sinceKey: now.timeIntervalSince(s.lastKey ?? .distantPast), jobs: jobs.contains(n))
+        }
+        if let n = next, let s = sessions[n] {
+            p.desks.removeAll { $0 == n }
+            restartNow(s.desk, s)
+        }
+        guard p != was else { return }
+        ui.restartAfterUpdate = p.desks.isEmpty ? nil : p
+        ui.save()
+    }
+
+    func restartNow(_ d: Desk, _ s: DeskSession) {
         // Where it is now, to put it back there without taking the keys from
         // a desk you moved on to meanwhile.
         let window = deskWindows[d.name] != nil
@@ -2583,6 +2633,12 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             let again = s.remoteTarget()
             guard again.agent, !again.blocked else { NSSound.beep(); return }
         }
+        askToWrapUp(d, s)
+    }
+
+    /// The asking itself, once it's known that the desk can take it.
+    func askToWrapUp(_ d: Desk, _ s: DeskSession) {
+        closeAsked[d.name] = nil
         let code = WrapUp.code()
         if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }
         s.typeOnBehalf(RemoteOpen.keystrokes(WrapUp.prompt(code: code)))
@@ -2604,6 +2660,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     /// Something was sent to a desk: yours, or another desk's.
     func turnStarted(_ s: DeskSession) {
         // A terminal may report the request's own typing a moment late.
+        // You sent it something after it was asked to close: it stays.
+        for (name, c) in closeAsked where c.session === s { closeAsked[name] = nil }
         if let w = wraps.first(where: { $0.value.session === s }), Date().timeIntervalSince(w.value.sent) > 1 { wraps[w.key]?.carriedOn = true }
         snapshotTurn(s)
     }
@@ -2669,6 +2727,47 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         }
     }
     var wraps: [String: Wrapping] = [:]
+
+    /// Desks that asked to close themselves, until their reply is finished.
+    var closeAsked: [String: (session: DeskSession, at: Date)] = [:]
+
+    /// `coldfall-cli close` (CloseDesk).
+    func serveClose(_ r: RemoteOpen.Request) {
+        guard RemoteOpen.claim(r) else { return }
+        guard let d = desks.first(where: { $0.name == r.desk }) else {
+            RemoteOpen.answer(r, RemoteOpen.Answer(.unknownDesk, "There's no desk called \"\(r.desk)\".")); return
+        }
+        let s = sessions[d.name], t = s?.remoteTarget()
+        let a = CloseDesk.decide(d, caller: r.from, CloseDesk.State(
+            running: s?.started == true, agent: t?.agent == true && s?.agentGone != true, blocked: s?.isBlocked == true,
+            draft: s?.holdsDraft == true, working: lastActivity[d.name] == .working, wrapping: wraps[d.name] != nil,
+            wraps: d.runtime == "claude" && d.host == nil && d.freshCommand() != nil))
+        if a.outcome == .closing, let s, wraps[d.name] == nil {
+            if CloseDesk.isSelf(r.from, d) {
+                if s.onTurnStart == nil { s.onTurnStart = { [weak self, weak s] in if let s { self?.turnStarted(s) } } }
+                closeAsked[d.name] = (s, Date())
+            } else { askToWrapUp(d, s) }
+        }
+        RemoteOpen.answer(r, a)
+    }
+
+    /// Every second or so: a desk that asked to close itself is asked to
+    /// wrap up once its reply has ended.
+    func checkCloses(now: Date = Date()) {
+        for (name, c) in closeAsked {
+            let s = c.session
+            guard sessions[name] === s, s.started else { closeAsked[name] = nil; continue }
+            switch CloseDesk.step(elapsed: now.timeIntervalSince(c.at), turnOver: s.isSignaled ? (s.turnEndedAt ?? .distantPast) > c.at : nil,
+                                  quiet: now.timeIntervalSince(max(s.lastOutput ?? c.at, c.at)), blocked: s.isBlocked, draft: s.holdsDraft, agentGone: s.agentGone) {
+            case .wait: break
+            case .drop: closeAsked[name] = nil
+            case .wrapUp: askToWrapUp(s.desk, s)
+            case .late:
+                closeAsked[name] = nil
+                if let n = Notice.add(desk: name, text: CloseDesk.lateNotice(name)), ui.notifyDesks { notifier.notice(id: "notice." + name, title: "\(name) stayed open", body: n.text) }
+            }
+        }
+    }
     var wrapTimer: Timer?
     var wrapReading = false
     let wrapTail = Chat.Tail()
@@ -3044,9 +3143,16 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         var changed = false
         if now.timeIntervalSince(lastRemoteServe) >= 1 {
             lastRemoteServe = now
+            checkCloses(now: now)
             for r in RemoteOpen.pending(now: now) {
                 if r.action == "read" || r.action == "send" { serveReadSend(r); continue }
                 if r.action == "sleep" { serveSleep(r); continue }
+                if r.action == "close" { serveClose(r); changed = true; continue }
+                // From a newer coldfall-cli: never taken for "open".
+                guard RemoteOpen.opens(r) else {
+                    if RemoteOpen.claim(r) { RemoteOpen.answer(r, RemoteOpen.Answer(.empty, "This Coldfall doesn't know how to \(r.action ?? ""). Update it first.")) }
+                    continue
+                }
                 if r.action == "notify" || r.action == "unnotify" { serveNotify(r); continue }
                 guard RemoteOpen.claim(r) else { continue }
                 let running = Set(sessions.filter { $0.value.started || $0.value.resolving || $0.value.holding }.keys)
@@ -3072,7 +3178,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 return RemoteOpen.DeskState(name: d.name, running: s.map { $0.started || $0.resolving } ?? false, activity: act,
                                             turnEndedAt: s?.turnEndedAt?.timeIntervalSince1970,
                                             needsYou: s?.isBlocked, outputAt: s?.lastOutput?.timeIntervalSince1970,
-                                            signaled: s?.isSignaled)
+                                            signaled: s?.isSignaled, wrapping: wraps[d.name] != nil || closeAsked[d.name] != nil)
             }))
         }
     }
@@ -5274,6 +5380,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var macStarted: [String: Int] = [:]
     var macLevel: MacMemory.Level = .fine
     var macBusy = false
+    let launched = Date()
     /// Running desks whose agent is an older build than the installed one.
     var agentBehind: [String: AgentBuild.Behind] = [:]
     /// Held desks started by a Coldfall that has quit (LocalNetwork).
@@ -5349,6 +5456,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
         // build than the one installed (AgentBuild).
         let bins = sessions.compactMapValues { $0.started ? PromptCheck.bin(for: $0.desk) : nil }
         // Held desks started by an earlier Coldfall: cut off from the home network (LocalNetwork).
+        let pending = ui.restartAfterUpdate?.desks ?? []
         let heldNames = sessions.filter { $0.value.started && $0.value.desk.host == nil }.map(\.key)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let stats = MacMemory.read()
@@ -5364,6 +5472,9 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
             let cut = Set(heldNames.filter { name in
                 Holder.heldPid(desk: name).map { LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: $0), app: app) } ?? false
             })
+            // Only while an update left desks to restart.
+            let ps = pending.isEmpty ? "" : LocalNetwork.readCommands()
+            let jobs = Set(pending.filter { n in LocalNetwork.hasJobs(roots: roots[n] ?? [], ps: ps) })
             tracker.observe(procs, desks: roots)
             let adrift = tracker.adrift(procs, desks: roots)
             let owners = MacMemory.owners(procs, desks: roots, adopted: adrift)
@@ -5379,6 +5490,7 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
                 self.agentBehind = behind.filter { name, _ in self.sessions[name].map { $0.pids == roots[name] } ?? false }
                 // Restarted since this reading: it says nothing about the new one.
                 self.cutOff = cut.filter { n in self.sessions[n].map { $0.started && $0.pids == roots[n] } ?? false }
+                self.restartCutOff(jobs: jobs)
                 self.applyMacMemory(stats: stats, owners: owners, started: started)
             }
         }
