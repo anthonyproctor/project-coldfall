@@ -124,9 +124,13 @@ fi
 # holds for the desks it starts, and no Dock icon.
 KEEP="$APP/Contents/Helpers/Coldfall Desks.app/Contents"
 mkdir -p "$KEEP/MacOS" "$KEEP/Resources"
-cp .build/release/coldfall-keeper .build/release/coldfall-holder "$KEEP/MacOS/"
+cp .build/release/coldfall-keeper "$KEEP/MacOS/Coldfall Desks"
+cp .build/release/coldfall-holder "$KEEP/MacOS/coldfall-holder"
+# The same for every version, for good: macOS remembers the home network
+# permission by it. Changing it asks everyone again.
+../scripts/fixed-uuid.py "$KEEP/MacOS/Coldfall Desks" 3C01DFA1-0DE5-4B5E-8E3F-C01DFA11DE5C
 cp "$APP/Contents/Info.plist" "$KEEP/Info.plist"
-for e in "Set :CFBundleName Coldfall Desks" "Set :CFBundleDisplayName Coldfall Desks" "Set :CFBundleExecutable coldfall-keeper" \
+for e in "Set :CFBundleName Coldfall Desks" "Set :CFBundleDisplayName Coldfall Desks" "Set :CFBundleExecutable Coldfall Desks" \
          "Add :LSUIElement bool true" "Delete :DWSourceRoot" "Delete :DWBuiltAt"; do
   /usr/libexec/PlistBuddy -c "$e" "$KEEP/Info.plist"
 done

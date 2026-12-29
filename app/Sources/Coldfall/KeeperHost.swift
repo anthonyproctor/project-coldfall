@@ -10,7 +10,7 @@ enum KeeperHost {
 
     static let source: String? = {
         let p = Bundle.main.bundlePath + "/Contents/Helpers/Coldfall Desks.app"
-        return FileManager.default.fileExists(atPath: p + "/Contents/MacOS/coldfall-keeper") ? p : nil
+        return FileManager.default.fileExists(atPath: p + "/Contents/MacOS/Coldfall Desks") ? p : nil
     }()
 
     /// Only with a signature that stays the same from build to build. An ad
@@ -48,7 +48,7 @@ enum KeeperHost {
     private static func place() -> String? {
         guard let src = source, Holder.ensureRoot(), Holder.ensureRoot(Keeper.dir()) else { return nil }
         let fm = FileManager.default
-        let parts = ["coldfall-keeper", "coldfall-holder"].compactMap { fm.contents(atPath: src + "/Contents/MacOS/" + $0) }
+        let parts = ["Coldfall Desks", "coldfall-holder"].compactMap { fm.contents(atPath: src + "/Contents/MacOS/" + $0) }
             + [fm.contents(atPath: src + "/Contents/_CodeSignature/CodeResources") ?? Data()]
         let folder = Keeper.dir() + "/app-" + Keeper.fingerprint(parts)
         let app = folder + "/Coldfall Desks.app"
