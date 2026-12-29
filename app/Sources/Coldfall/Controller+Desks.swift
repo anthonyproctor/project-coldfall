@@ -331,6 +331,58 @@ extension Controller {
         ui.save()
     }
 
+    /// How a desk asked to restart looks (RestartDesk). Helpers nobody has
+    /// read yet count as working.
+    func restartState(_ n: String, _ s: DeskSession, jobs: Bool, now: Date = Date()) -> RestartDesk.State {
+        .init(working: lastActivity[n] == .working, blocked: s.isBlocked, draft: s.holdsDraft, wrapping: wraps[n] != nil || closeAsked[n] != nil, jobs: jobs,
+              helpers: s.desk.runtime == "claude" && (helperLists[n]?.contains { $0.working(now: now.timeIntervalSince1970) } ?? true),
+              quiet: now.timeIntervalSince(s.lastOutput ?? launched), sinceKey: now.timeIntervalSince(s.lastKey ?? .distantPast))
+    }
+
+    /// `coldfall-cli restart`: each desk on the list, one at a time, once it's idle.
+    /// `read`: the desks this reading looked for background jobs in.
+    func restartAskedDesks(jobs: Set<String>, read: Set<String>, now: Date = Date()) {
+        // Desks are still coming back from their holders in the first minute.
+        guard var p = ui.restartAsked, now.timeIntervalSince(launched) > 60 else { return }
+        let was = p
+        p.desks.removeAll { sessions[$0]?.started != true }
+        if p.stale(now: now.timeIntervalSince1970) {
+            for n in p.desks { _ = Notice.add(desk: n, text: RestartDesk.lateNotice(n)) }
+            p.desks = []
+        }
+        restartWaits = [:]
+        var next: String?
+        for n in p.desks where read.contains(n) {
+            guard let s = sessions[n] else { continue }
+            if let why = RestartDesk.waiting(restartState(n, s, jobs: jobs.contains(n), now: now)) { restartWaits[n] = why } else if next == nil { next = n }
+        }
+        if let n = next, let s = sessions[n] {
+            p.desks.removeAll { $0 == n }
+            ExitLog.note("restarting the desk \(n), as asked")
+            restartNow(s.desk, s)
+        }
+        guard p != was else { return }
+        ui.restartAsked = p.desks.isEmpty ? nil : p
+        ui.save()
+    }
+
+    func serveRestart(_ r: RemoteOpen.Request) {
+        guard RemoteOpen.claim(r) else { return }
+        var list = ui.restartAsked?.desks ?? []
+        let s = sessions[r.desk]
+        var a = RestartDesk.decide(r.desk, caller: r.from, desks: desks, running: s?.started == true, asked: list.contains(r.desk), cancel: r.action == "unrestart")
+        if a.outcome == .restarting, let s {
+            if !list.contains(r.desk) { list.append(r.desk) }
+            var st = restartState(r.desk, s, jobs: false); if helperLists[r.desk] == nil { st.helpers = false }
+            if let why = RestartDesk.waiting(st) { a.message += " Now \(why)." }
+        } else if a.outcome == .cleared { list.removeAll { $0 == r.desk }; restartWaits[r.desk] = nil }
+        if a.outcome == .restarting || a.outcome == .cleared {
+            ui.restartAsked = list.isEmpty ? nil : .init(desks: list, at: Date().timeIntervalSince1970)
+            ui.save()
+        }
+        RemoteOpen.answer(r, a)
+    }
+
     func restartNow(_ d: Desk, _ s: DeskSession) {
         // Where it is now, to put it back there without taking the keys from
         // a desk you moved on to meanwhile.
@@ -519,6 +571,7 @@ extension Controller {
         movedOnPaths.removeValue(forKey: old)
         Notice.clear(desk: old)
         Decision.rename(from: old, to: new)
+        if let i = ui.restartAsked?.desks.firstIndex(of: old) { ui.restartAsked?.desks[i] = new }
         KeptRules.rename(from: old, to: new)
         ui.tabLayout.renamed(from: old, to: new)
     }

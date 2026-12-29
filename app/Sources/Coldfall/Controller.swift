@@ -240,6 +240,8 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     // MARK: - helper agents (Helpers)
 
     var helperReaders: [String: Helpers.Reader] = [:]
+    /// What each desk asked to restart is waiting for (RestartDesk).
+    var restartWaits: [String: String] = [:]
     var helperLists: [String: [Helpers.Helper]] = [:]
     var helpersWindows: [String: HelpersWindow] = [:]
     var helpersBusy = false

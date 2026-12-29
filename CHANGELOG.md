@@ -10,6 +10,9 @@ opens this file.
 
 ### Added
 
+- **Restart a desk by asking.** `coldfall-cli restart <desk>` restarts it once it's idle: not working, not waiting on you, nothing half
+  typed, no helper or command of its own still running, and quiet for two minutes. It picks its conversation up again, and it works with
+  the Mac locked. A desk may restart itself, desks that let it close them, and any desk when it has `can_update`.
 - **Keep a correction, so you only make it once.** When you correct a Claude desk, it can ask in Needs You or on the phone page whether to
   keep that as a rule: for itself, for every desk, or just this time. Coldfall keeps the rules, not the agent. They're in one file you can
   read and change (Desks, Rules You Kept), and a desk gets its own each time it starts and after its conversation is summarised. One you

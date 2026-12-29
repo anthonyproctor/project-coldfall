@@ -14,6 +14,7 @@ extension Controller {
         names.formUnion(helpersWindows.keys)
         names.formUnion(deskWindows.keys.filter { sessions[$0]?.desk.runtime == "claude" })
         if activityShowing { names.formUnion(sessions.filter { $0.value.started && $0.value.desk.runtime == "claude" }.map(\.key)) }
+        names.formUnion((ui.restartAsked?.desks ?? []).filter { sessions[$0]?.desk.runtime == "claude" })
         names = names.filter { sessions[$0]?.started == true || helpersWindows[$0] != nil }
         // Desks no longer looked at: their button goes, their reader is let go.
         for n in helperLists.keys where !names.contains(n) {

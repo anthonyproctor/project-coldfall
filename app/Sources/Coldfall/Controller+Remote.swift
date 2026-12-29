@@ -22,6 +22,7 @@ extension Controller {
                 case .notify: serveNotify(r); continue
                 case .decide: serveDecide(r); continue
                 case .update: serveUpdate(r); continue
+                case .restart: serveRestart(r); changed = true; continue
                 case .unknown:
                     // From a newer coldfall-cli: never taken for "open".
                     if RemoteOpen.claim(r) { RemoteOpen.answer(r, RemoteOpen.Answer(.empty, "This Coldfall doesn't know how to \(r.action ?? ""). Update it first.")) }
@@ -52,7 +53,8 @@ extension Controller {
                 return RemoteOpen.DeskState(name: d.name, running: s.map { $0.started || $0.resolving } ?? false, activity: act,
                                             turnEndedAt: s?.turnEndedAt?.timeIntervalSince1970,
                                             needsYou: s?.isBlocked, outputAt: s?.lastOutput?.timeIntervalSince1970,
-                                            signaled: s?.isSignaled, wrapping: wraps[d.name] != nil || closeAsked[d.name] != nil)
+                                            signaled: s?.isSignaled, wrapping: wraps[d.name] != nil || closeAsked[d.name] != nil,
+                                            restarting: ui.restartAsked?.desks.contains(d.name) == true ? restartWaits[d.name] ?? "it has to be quiet for two minutes" : "")
             }, version: SelfUpdate.version))
         }
     }

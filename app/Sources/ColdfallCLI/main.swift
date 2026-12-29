@@ -321,6 +321,40 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "restart":
+    // Restart Desk by asking, once each is idle (see RestartDesk). Waits to say
+    // so: exit 0 all restarted, 3 still waiting for one, 4 not allowed, 1 otherwise.
+    var rest = Array(args.dropFirst())
+    var timeout: TimeInterval = 100
+    if let k = rest.firstIndex(of: "--timeout"), k + 1 < rest.count, let t = Double(rest[k + 1]) { timeout = t; rest.removeSubrange(k...(k + 1)) }
+    let cancel = rest.contains("--cancel"); rest.removeAll { $0 == "--cancel" }
+    guard !rest.isEmpty, !rest.contains(where: { $0.hasPrefix("--") }) else { print("usage: coldfall-cli restart <desk>… [--cancel] [--timeout S]"); exit(2) }
+    guard let app = RemoteOpen.status() else { print("Project Coldfall isn't running. Open the app on the Mac first."); exit(1) }
+    guard app.restarts == true else { print("The Coldfall that's running is too old to restart a desk this way. Update it first; nothing was done."); exit(1) }
+    let me = ProcessInfo.processInfo.environment["CLAUDE_DESK"].flatMap { $0.isEmpty ? nil : $0 }
+    let all = DeskConfig.load()
+    var left: [String] = [], worst: Int32 = 0
+    for w in rest {
+        let n = CloseDesk.own(w, in: all)?.name ?? w
+        guard let a = remote(RemoteOpen.Request(desk: n, action: cancel ? "unrestart" : "restart", from: me)) else { exit(1) }
+        print(a.message)
+        if a.outcome == .restarting { left.append(n) } else if a.outcome != .cleared { worst = max(worst, a.outcome == .notAllowed ? 4 : 1) }
+    }
+    // One of its own waits for this very command to end.
+    left.removeAll { d in all.contains { $0.name == d && CloseDesk.isSelf(me, $0) } }
+    var why: [String: String] = [:]
+    let until = Date().addingTimeInterval(timeout)
+    while !left.isEmpty, Date() < until {
+        Thread.sleep(forTimeInterval: 1)
+        guard let st = RemoteOpen.status() else { print("Coldfall stopped answering."); exit(1) }
+        for n in left {
+            guard let d = st.desks.first(where: { $0.name == n }) else { left.removeAll { $0 == n }; continue }
+            if let w = d.restarting, !w.isEmpty { why[n] = w } else if d.running { print("\(n) restarted."); left.removeAll { $0 == n } }
+        }
+    }
+    for n in left { print("\(n) hasn't restarted yet: \(why[n] ?? "it's starting again"). Coldfall keeps trying for 12 hours; `coldfall-cli restart \(n) --cancel` stops that.") }
+    exit(left.isEmpty ? worst : max(worst, 3))
+
 case "update":
     // Update and relaunch without the button (see UpdateAsk). Exit 0 updated
     // (or nothing in the way, with --check), 3 still going, 4 not allowed,
@@ -889,6 +923,8 @@ default:
       keep --from <desk> "the rule" [--said "their words"]
                          ask in Needs You whether to keep a correction as a rule
       rules [<desk>|on|off]  the rules kept, or whether desks get them
+      restart <desk>…    restart desks once they're idle, each picking its conversation up again
+                         (only when the person asks; --cancel; exit 0 restarted, 3 still waiting, 4 not allowed)
       update             update Coldfall and relaunch it, as the button does; running desks keep running
                          (only when the person asks; --check only looks, --status how the last one ended, --no-pull;
                          exit 0 updated, 3 still going, 4 not allowed; see can_update)

@@ -108,7 +108,7 @@ extension Controller {
         // build than the one installed (AgentBuild).
         let bins = sessions.compactMapValues { $0.started ? PromptCheck.bin(for: $0.desk) : nil }
         // Held desks started by an earlier Coldfall: cut off from the home network (LocalNetwork).
-        let pending = ui.restartAfterUpdate?.desks ?? []
+        let pending = (ui.restartAfterUpdate?.desks ?? []) + (ui.restartAsked?.desks ?? [])
         let heldNames = sessions.filter { $0.value.started && $0.value.desk.host == nil }.map(\.key)
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let stats = MacMemory.read()
@@ -124,7 +124,7 @@ extension Controller {
             let cut = Set(heldNames.filter { name in
                 Holder.heldPid(desk: name).map { LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: $0), app: app, keeper: keeper) } ?? false
             })
-            // Only while an update left desks to restart.
+            // Only while there are desks to restart.
             let ps = pending.isEmpty ? "" : LocalNetwork.readCommands()
             let jobs = Set(pending.filter { n in LocalNetwork.hasJobs(roots: roots[n] ?? [], ps: ps) })
             tracker.observe(procs, desks: roots)
@@ -143,6 +143,7 @@ extension Controller {
                 // Restarted since this reading: it says nothing about the new one.
                 self.cutOff = cut.filter { n in self.sessions[n].map { $0.started && $0.pids == roots[n] } ?? false }
                 self.restartCutOff(jobs: jobs)
+                self.restartAskedDesks(jobs: jobs, read: Set(pending))
                 self.applyMacMemory(stats: stats, owners: owners, started: started)
             }
         }

@@ -6252,6 +6252,30 @@ do {
     check("close: a reminder isn't an answer", end(note: ("buy milk", 120)) == .waiting)
     check("close: stopped by hand isn't called saved", { if case .closed(let m) = end(running: false, seen: true) { return m.contains("before it confirmed") }; return false }())
     eq("close: sent something else, it stays", end(seen: true).code, 2)
+    // `coldfall-cli restart`.
+    do {
+        eq("restart: an idle desk goes", RestartDesk.waiting(.init()), nil)
+        let busy: [RestartDesk.State] = [.init(working: true), .init(blocked: true), .init(draft: true), .init(wrapping: true), .init(jobs: true), .init(helpers: true), .init(quiet: 60), .init(sinceKey: 30)]
+        check("restart: never one in the middle of something, each with its own reason", Set(busy.compactMap(RestartDesk.waiting)).count == 7 && !busy.contains { RestartDesk.waiting($0) == nil })
+        var hub = Desk(name: "hub", runtime: "claude"), main = Desk(name: "main", runtime: "claude"), own = Desk(name: "own", runtime: "claude")
+        main.canUpdate = true; own.closeFrom = []; hub.hidden = false
+        var away = Desk(name: "away", runtime: "claude"); away.host = "pi"
+        var odd = Desk(name: "odd", runtime: "claude"); odd.command = "run-me"
+        let ds = [hub, main, own, Desk(name: "work", runtime: "claude"), Desk(name: "sh", runtime: "shell"), away, odd]
+        func out(_ d: String, _ who: String?, running: Bool = true, asked: Bool = false, cancel: Bool = false) -> RemoteOpen.Outcome {
+            RestartDesk.decide(d, caller: who, desks: ds, running: running, asked: asked, cancel: cancel).outcome }
+        eq("restart: the person may", out("work", nil), .restarting)
+        eq("restart: a desk may restart itself", out("work", "work"), .restarting)
+        eq("restart: one that may close it may", out("work", "hub"), .restarting)
+        eq("restart: one that may update Coldfall may", out("own", "main"), .restarting)
+        check("restart: another may not, nor cancel it", out("work", "own") == .notAllowed && out("own", "hub") == .notAllowed && out("work", "own", asked: true, cancel: true) == .notAllowed)
+        check("restart: not one that wouldn't come back where it was", [out("sh", nil), out("away", nil), out("odd", nil)] == [.notAnAgent, .notAnAgent, .notAnAgent])
+        eq("restart: nor one that's off", out("work", nil, running: false), .notRunning)
+        eq("restart: nor one there isn't", out("wrok", nil), .unknownDesk)
+        eq("restart: taken back", out("work", nil, asked: true, cancel: true), .cleared)
+        var u = UIState(); u.restartAsked = .init(desks: ["work"], at: 5)
+        eq("restart: the list outlives a relaunch", (try? JSONDecoder().decode(UIState.self, from: JSONEncoder().encode(u)))?.restartAsked, u.restartAsked)
+    }
     // Corrections kept as rules (KeptRules).
     do {
         let dir = testSandbox + "/kept"; try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -6374,7 +6398,7 @@ do {
     }
 // Every action coldfall-cli sends has somewhere to go: `notify` had none in 0.3.94 and 0.3.95.
     for (a, to) in [(nil, .open), ("open", .open), ("read", .readOrSend), ("send", .readOrSend), ("sleep", .sleep), ("close", .close),
-                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide), ("update", .update)] as [(String?, RemoteOpen.Route)] {
+                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide), ("update", .update), ("restart", .restart), ("unrestart", .restart)] as [(String?, RemoteOpen.Route)] {
         eq("cli: \(a ?? "no action") goes where it should", RemoteOpen.route(.init(desk: "deals", action: a)), to)
     }
     eq("cli: a request the app doesn't know isn't taken for opening the desk", RemoteOpen.route(.init(desk: "deals", action: "dance")), .unknown)
