@@ -13,7 +13,7 @@ opens this file.
 - **Desks can ask you for a decision.** Instead of a wall of text, a card in Needs You with one question, the facts behind it and two to
   four answers, the desk's pick first. Press one and the desk is told, with a moment to undo. An answer that sends something or spends
   money shows exactly what will happen before a second press. If the desk asks something else meanwhile, a press on the old card does
-  nothing. Desks ask with `coldfall-cli decide`.
+  nothing. The same cards are on the phone page, and a phone with notifications on gets one. Desks ask with `coldfall-cli decide`.
 - **An update no longer cuts desks off from your home network.** macOS lets a desk reach a TV, a Pi or a printer only while the app that
   started it is open, so every update left running desks blocked until each was restarted. A small background app, Coldfall Desks, now
   starts them and stays while Coldfall updates, quits or crashes. It counts as Coldfall, so it asks for nothing new, and it leaves when
