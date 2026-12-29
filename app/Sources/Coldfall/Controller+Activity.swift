@@ -134,7 +134,14 @@ extension Controller {
                     forPhones.append((n.desk, .needs))
                 }
             }
-            for p in forPhones { self.phonePush.send(p.kind, desk: p.desk, waiting: max(waiting + notices.count, 1)) }
+            let asks = Decision.all().filter { q in self.desks.contains { $0.name == q.desk && !$0.hidden } }
+            if phones, idle >= PhoneRule.awayAfter {
+                for q in asks where self.noticePhoned["decision." + q.desk] != q.time {
+                    self.noticePhoned["decision." + q.desk] = q.time
+                    forPhones.append((q.desk, .needs))
+                }
+            }
+            for p in forPhones { self.phonePush.send(p.kind, desk: p.desk, waiting: max(waiting + notices.count + asks.count, 1)) }
             if self.ui.dripOn {
                 var acts: [String: DeskActivity] = [:]
                 for (n, st) in map where st.running { acts[n] = st.activity }

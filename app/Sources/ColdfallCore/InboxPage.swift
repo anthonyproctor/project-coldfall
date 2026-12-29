@@ -153,6 +153,12 @@ h2{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
 .q .row2{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .q .row2 button{background:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px}
 .q .muted{margin:8px 4px 0}
+.dq{font-weight:600;font-size:17px;line-height:1.3;margin:2px 0 6px}.df{margin:0 0 10px;padding-left:20px;font-size:15px;color:var(--dim)}
+.dopts{display:flex;flex-direction:column;gap:8px}
+.dopts button{background:var(--raised);border:0;border-radius:14px;padding:12px 14px;text-align:left;font-size:16px;font-weight:600;min-height:48px}
+.dopts button small{display:block;font-weight:400;font-size:13.5px;opacity:.75;margin-top:2px}
+.dopts button.best{background:var(--accent);color:var(--bg)}
+.dwill{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;margin:6px 0 10px;white-space:pre-wrap;word-break:break-word;font-size:15px}
 .composer{background:var(--surface);border:1px solid var(--line);border-radius:26px;padding:10px 10px 8px 16px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
 .composer textarea{width:100%;min-height:26px;max-height:34vh;resize:none;background:none;color:var(--text);border:0;outline:none;padding:4px 4px 6px 0;font:inherit;font-size:16.5px;line-height:1.4;display:block}
 .composer .bar{display:flex;align-items:center;gap:8px;margin-left:-6px}
@@ -266,6 +272,7 @@ h2{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
   <div class="dock">
     <button class="circle hidden" id="jump" aria-label="Go to the latest"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
     <div class="dockin">
+      <div id="deskdecision"></div>
       <div class="ask hidden" id="notice"><p id="noticetext"></p><div class="act"><button id="noticeclear">Dismiss</button></div></div>
       <div class="q hidden" id="question"><div class="qt" id="qtext"></div><div class="qs" id="opts"></div><div class="row2" id="keys"></div><div class="muted hidden" id="unread"></div></div>
       <button class="start hidden" id="open">Start</button>
@@ -293,7 +300,7 @@ h2{font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;
 "use strict";
 const $ = id => document.getElementById(id);
 const labels = {blocked:"Needs you", ready:"Done", working:"Working", quiet:"Idle", off:"Not running", asleep:"Asleep"};
-let current = null, listTimer = null, deskTimer = null, chatTimer = null, desks = [], notices = [], filter = "all";
+let current = null, listTimer = null, deskTimer = null, chatTimer = null, desks = [], notices = [], decisions = [], filter = "all";
 const drafts = {}, photoDrafts = {};
 let photos = [];
 const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -507,7 +514,7 @@ function row(d, showGroup) {
   b.onclick = () => go(d.name);
   return b;
 }
-function waiting(d) { return (d.running && (d.activity === "blocked" || d.activity === "ready")) || notices.some(n => n.desk === d.name); }
+function waiting(d) { return (d.running && (d.activity === "blocked" || d.activity === "ready")) || notices.some(n => n.desk === d.name) || decisions.some(n => n.desk === d.name); }
 function matches(d) {
   const q = $("q").value.trim().toLowerCase();
   if (q && !(d.name.toLowerCase().includes(q) || (d.group || "").toLowerCase().includes(q) || (d.detail || "").toLowerCase().includes(q))) return false;
@@ -579,11 +586,61 @@ $("sortbtn").onclick = () => {
   sheet("Sort desks", "Pinned desks always come first.", acts, "Done");
 };
 
+// A desk's decision (coldfall-cli decide): its question, facts and answers,
+// the recommended one first. `dstate` is how far answering each has got, kept
+// apart from the card because the list is drawn again every few seconds.
+const dstate = {};
+function drawDecisions() { renderAsks(); deskDecision(); }
+function tell(d, o) {
+  const s = dstate[d.id] = {at: "sending", o};
+  s.timer = setTimeout(() => {
+    s.at = "sent"; drawDecisions();
+    const body = {desk: d.desk, id: d.id, option: String(o.n)};
+    if (o.confirm) body.confirmed = o.confirm;
+    act("/api/decide", body).then(r => { delete dstate[d.id]; say(r.message); refreshList(); });
+  }, 4000);
+  drawDecisions();
+}
+function back(d) { const s = dstate[d.id]; if (s && s.timer) clearTimeout(s.timer); delete dstate[d.id]; drawDecisions(); }
+function decisionCard(d, inDesk) {
+  const c = el("div", "ask"), s = dstate[d.id];
+  const who = el("div", "who");
+  who.append(el("b", "", d.desk), el("span", "muted", "needs a decision · " + ago(d.time)));
+  c.append(who, el("div", "dq", d.question));
+  if (d.facts.length) { const u = el("ul", "df"); for (const f of d.facts) u.append(el("li", "", f)); c.append(u); }
+  const opts = el("div", "dopts"), foot = el("div", "act");
+  const b = (box, cls, text, f) => { const x = el("button", cls, text); x.onclick = f; box.append(x); return x; };
+  if (!s) {
+    for (const o of d.options) {
+      const x = b(opts, o.best ? "best" : "", o.label + (o.confirm ? "…" : ""), () => { if (o.confirm) { dstate[d.id] = {at: "confirm", o}; drawDecisions(); } else tell(d, o); });
+      const why = [o.best ? "Recommended" : "", o.why || ""].filter(Boolean).join(". ");
+      if (why) x.append(el("small", "", why));
+    }
+    if (!inDesk) b(foot, "", "Open desk", () => go(d.desk));
+    b(foot, "", "Dismiss", () => { api("/api/decide/clear", {desk: d.desk, id: d.id}).then(refreshList).catch(e => say(e.message)); });
+  } else if (s.at === "confirm") {
+    c.append(el("div", "", s.o.label + ". This is exactly what will happen:"), el("div", "dwill", s.o.confirm));
+    b(opts, "best", "Yes, " + s.o.label, () => tell(d, s.o));
+    b(opts, "", "Back", () => back(d));
+  } else {
+    c.append(el("div", "", "Telling " + d.desk + ": " + s.o.label));
+    if (s.at === "sending") b(foot, "", "Undo", () => back(d));
+  }
+  c.append(opts, foot);
+  return c;
+}
+function deskDecision() {
+  const box = $("deskdecision"), d = decisions.find(x => x.desk === current);
+  box.textContent = "";
+  if (d) box.append(decisionCard(d, true));
+}
+
 // What desks asked for in their own words (coldfall-cli notify), above the list.
 function renderAsks() {
   const box = $("asks");
   box.textContent = "";
   if (filter === "active") return;
+  for (const d of decisions) box.append(decisionCard(d, false));
   for (const n of notices) {
     const c = el("div", "ask");
     const who = el("div", "who");
@@ -599,8 +656,10 @@ function renderAsks() {
 }
 function refreshList() {
   return api("/api/desks").then(r => {
-    desks = r.desks || []; notices = r.notices || [];
-    renderAsks(); renderList();
+    desks = r.desks || []; notices = r.notices || []; decisions = r.decisions || [];
+    // Replaced or answered elsewhere: an answer on its way to it goes nowhere.
+    for (const id of Object.keys(dstate)) if (dstate[id].at !== "sent" && !decisions.some(d => d.id === id)) { clearTimeout(dstate[id].timer); delete dstate[id]; }
+    renderAsks(); renderList(); deskDecision();
     if (current) deskHead();
   }).catch(() => {});
 }

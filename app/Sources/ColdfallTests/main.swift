@@ -6624,6 +6624,32 @@ do {
     eq("inbox: dismissed", json(gone)["message"] as? String, "Dismissed.")
     check("inbox: and gone", !Notice.all().contains { $0.desk == "asks" })
     check("inbox: dismissing pressed nothing in the desk", h.sent.isEmpty && h.pressed.isEmpty)
+    // A decision from the phone.
+    do {
+        func post(_ path: String, _ f: [String: String]) -> [String: Any] {
+            json(Inbox.respond(req("POST", path, body: String(decoding: try! JSONEncoder().encode(f), as: UTF8.self)), token: tok, allowedHosts: ["127.0.0.1"], host: h))
+        }
+        let will = "To: Sam\n\nSaturday \"works\"."
+        let d = Decision.Item(id: "one", desk: "asks", question: "Send it?", options: [.init(label: "Leave it"), .init(label: "Send it", why: "Set", confirm: will)], best: 1)
+        Decision.add(d)
+        Decision.add(.init(id: "two", desk: "unlisted", question: "Hidden?", options: [.init(label: "a"), .init(label: "b")]))
+        let up = json(Inbox.respond(req("GET", "/api/desks"), token: tok, allowedHosts: ["127.0.0.1"], host: h))["decisions"] as? [[String: Any]]
+        eq("inbox: decisions for listed desks", up?.compactMap { $0["id"] as? String }, ["one"])
+        eq("inbox: the recommended answer first, by its own number", (up?.first?["options"] as? [[String: Any]])?.compactMap { $0["n"] as? Int }, [1, 0])
+        eq("inbox: one that sends isn't taken on a first press", post("/api/decide", ["desk": "asks", "id": "one", "option": "1"])["outcome"] as? String, "confirm")
+        eq("inbox: nor with other words than were shown", post("/api/decide", ["desk": "asks", "id": "one", "option": "1", "confirmed": will + "!"])["outcome"] as? String, "confirm")
+        eq("inbox: nor one the phone can't see", post("/api/decide", ["desk": "unlisted", "id": "two", "option": "0"])["outcome"] as? String, "changed")
+        eq("inbox: nor an old question", post("/api/decide", ["desk": "asks", "id": "zero", "option": "0"])["outcome"] as? String, "changed")
+        check("inbox: nor an answer that isn't there", post("/api/decide", ["desk": "asks", "id": "one", "option": "7"])["outcome"] == nil)
+        check("inbox: and none of those reached the desk", h.sent.isEmpty && Decision.all().contains { $0.id == "one" })
+        eq("inbox: with the words shown, it's told", post("/api/decide", ["desk": "asks", "id": "one", "option": "1", "confirmed": will])["message"] as? String, "Told asks: Send it.")
+        check("inbox: once, in full, and the card is gone", h.sent.count == 1 && h.sent.first?.0 == "asks" && h.sent.first?.1 == Decision.message(d, 1) && !Decision.all().contains { $0.id == "one" })
+        eq("inbox: a second press finds nothing", post("/api/decide", ["desk": "asks", "id": "one", "option": "1", "confirmed": will])["outcome"] as? String, "changed")
+        Decision.add(d)
+        eq("inbox: a decision dismissed", post("/api/decide/clear", ["desk": "asks", "id": "one"])["message"] as? String, "Dismissed.")
+        check("inbox: dismissing told the desk nothing", h.sent.count == 1)
+        Decision.clear(desk: "unlisted")
+    }
     var noHeader = req("POST", "/api/notice/clear", body: #"{"desk":"asks"}"#); noHeader.headers["x-coldfall"] = nil
     eq("inbox: and needs the page's header like any change",
        Inbox.respond(noHeader, token: tok, allowedHosts: ["127.0.0.1"], host: h).status, 403)

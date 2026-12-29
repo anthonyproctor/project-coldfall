@@ -400,6 +400,40 @@ public enum Inbox {
         return Notice.all(now: now).filter { names.contains($0.desk) }.map { ["desk": $0.desk, "text": $0.text, "time": $0.time] }
     }
 
+    /// The decisions up (see Decision), the same way.
+    public static func decisions(for rows: [Row], now: Date = Date()) -> [[String: Any]] {
+        let names = Set(rows.map(\.name))
+        return Decision.all(now: now).filter { names.contains($0.desk) }.map { d in
+            ["desk": d.desk, "id": d.id, "question": d.question, "facts": d.facts, "time": d.time,
+             "options": d.order.map { n -> [String: Any] in
+                 var o: [String: Any] = ["n": n, "label": d.options[n].label, "best": n == d.best]
+                 if let w = d.options[n].why { o["why"] = w }
+                 if let c = d.options[n].confirm { o["confirm"] = c }
+                 return o
+             }]
+        }
+    }
+
+    /// Answer one from the phone. The question is looked up here by its id,
+    /// never taken from the page, and an answer that sends or spends counts
+    /// only with the very words the page showed for it.
+    static func decide(_ f: [String: String], host: InboxHost, now: Date = Date()) -> Response {
+        guard let desk = f["desk"], let id = f["id"], let n = f["option"].flatMap({ Int($0) }) else {
+            return .json(["message": "An answer needs a desk, a question and a choice."], status: 400)
+        }
+        guard host.inboxRows().contains(where: { $0.name == desk }),
+              let d = Decision.all(now: now).first(where: { $0.desk == desk && $0.id == id }) else {
+            return .json(["outcome": "changed", "message": "That question has been answered or changed. Nothing was sent."])
+        }
+        guard let text = Decision.message(d, n) else { return .json(["message": "That isn't one of the answers."], status: 400) }
+        if let c = d.options[n].confirm, f["confirmed"] != c {
+            return .json(["outcome": "confirm", "message": "Read what will happen first. Nothing was sent."])
+        }
+        let a = host.inboxSend(desk, text: text)
+        if a.outcome == .sent { Decision.clear(desk: desk, id: id, now: now) }
+        return .json(["outcome": a.outcome.rawValue, "message": a.outcome == .sent ? "Told \(desk): \(d.options[n].label)." : a.message])
+    }
+
     /// Keys the inbox may press in a desk stopped on a question, to answer
     /// a permission prompt or a choice from a phone. Nothing that interrupts
     /// or edits: no Ctrl-C, no text.
@@ -614,7 +648,7 @@ extension Inbox {
             return .json(["message": host.inboxPushTest(e)])
         case ("GET", "/api/desks"):
             let rows = host.inboxRows()
-            return .json(["desks": json(rows), "notices": notices(for: rows)])
+            return .json(["desks": json(rows), "notices": notices(for: rows), "decisions": decisions(for: rows)])
         case ("GET", "/api/read"):
             let lines = min(maxReadLines, max(1, Int(r.query["lines"] ?? "") ?? 200))
             guard let name = r.query["desk"], let v = host.inboxDesk(name, lines: lines) else {
@@ -645,6 +679,17 @@ extension Inbox {
                 return .json(["message": "No such desk."], status: 404)
             }
             return .json(["message": Notice.clear(desk: name) ? "Dismissed." : "It was already gone."])
+        case ("POST", "/api/decide"):
+            let f = fields(r.body)
+            if let no = needsFaceID(f, trusted: trusted) { return no }
+            return decide(f, host: host)
+        case ("POST", "/api/decide/clear"):
+            // As with a notice: it tells the desk nothing.
+            let f = fields(r.body)
+            guard let desk = f["desk"], let id = f["id"], host.inboxRows().contains(where: { $0.name == desk }) else {
+                return .json(["message": "No such desk."], status: 404)
+            }
+            return .json(["message": Decision.clear(desk: desk, id: id) ? "Dismissed." : "It was already gone."])
         case ("POST", "/api/send"):
             let f = fields(r.body)
             if let no = needsFaceID(f, trusted: trusted) { return no }
@@ -835,7 +880,7 @@ extension Inbox {
         case (_, "/"), (_, "/api/desks"), (_, "/api/read"), (_, "/api/send"), (_, "/api/keys"), (_, "/api/open"),
              (_, "/manifest.webmanifest"), (_, "/sw.js"), (_, "/api/push/state"), (_, "/api/push/subscribe"),
              (_, "/api/push/unsubscribe"), (_, "/api/push/test"), (_, "/api/faceid/state"), (_, "/api/faceid/begin"),
-             (_, "/api/faceid/register"), (_, "/api/faceid/verify"), (_, "/api/notice/clear"), (_, "/api/stop"), (_, "/api/pin"),
+             (_, "/api/faceid/register"), (_, "/api/faceid/verify"), (_, "/api/notice/clear"), (_, "/api/decide"), (_, "/api/decide/clear"), (_, "/api/stop"), (_, "/api/pin"),
              (_, "/api/upload"), (_, "/api/chat"), (_, "/api/interrupt"), (_, "/api/look"), (_, "/api/report"),
              (_, "/api/glasses/begin"), (_, "/api/glasses/redeem"), (_, "/api/glasses/state"), (_, "/api/glasses/end"),
              (_, "/api/glasses/send"), (_, "/glasses"), (_, "/glasses/"), (_, "/glasses/app.js"), (_, "/glasses/even_hub_sdk.js"):
