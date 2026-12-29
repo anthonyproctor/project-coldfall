@@ -779,6 +779,10 @@ extension Controller {
                     if let item = sw.tabs?.tabViewItems.first(where: { ($0.identifier as? String) == want }) {
                         sw.tabs?.selectTabViewItem(item)
                     }
+                    // `--settings-desk shell`: with that desk picked.
+                    if let d = CommandLine.arguments.firstIndex(of: "--settings-desk"), d + 1 < CommandLine.arguments.count {
+                        sw.select(desk: CommandLine.arguments[d + 1])
+                    }
                     guard let sv = sw.window?.contentView else { exit(1) }
                     // Offscreen, nothing draws the window's own background,
                     // and light label text vanishes on the blank white.

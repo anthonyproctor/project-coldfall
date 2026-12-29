@@ -27,10 +27,12 @@ public enum DeskSync {
     /// new one (`scripts/desk garage` -> `scripts/desk cars`). Only a pairing
     /// with exactly one candidate on each side counts; anything ambiguous is
     /// treated as a removal and an addition, which is the safe reading.
-    public static func renames(from old: [Desk], to new: [Desk]) -> [String: String] {
+    /// `known` renames, made in Settings, are taken as they are.
+    public static func renames(from old: [Desk], to new: [Desk], known: [String: String] = [:]) -> [String: String] {
         let oldNames = Set(old.map(\.name)), newNames = Set(new.map(\.name))
-        let gone = old.filter { !newNames.contains($0.name) }
-        let added = new.filter { !oldNames.contains($0.name) }
+        let known = known.filter { oldNames.contains($0.key) && newNames.contains($0.value) }
+        let gone = old.filter { !newNames.contains($0.name) && known[$0.name] == nil }
+        let added = new.filter { !oldNames.contains($0.name) && !known.values.contains($0.name) }
         func same(_ a: Desk, _ b: Desk) -> Bool {
             guard a.runtime == b.runtime, a.resolvedCwd == b.resolvedCwd, a.agent == b.agent else { return false }
             switch (a.command, b.command) {
@@ -39,7 +41,7 @@ public enum DeskSync {
             default: return false
             }
         }
-        var out: [String: String] = [:]
+        var out = known
         for g in gone {
             let candidates = added.filter { same(g, $0) }
             guard candidates.count == 1, let a = candidates.first,

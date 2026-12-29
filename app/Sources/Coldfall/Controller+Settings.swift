@@ -61,7 +61,7 @@ extension Controller {
         settings = SettingsWindow(projectDir: visible?.desk.resolvedCwd
                                   ?? desks.first?.resolvedCwd
                                   ?? FileManager.default.currentDirectoryPath)
-        settings?.onSaved = { [weak self] in self?.reloadDesks() }
+        settings?.onSaved = { [weak self] renamed in self?.reloadDesks(renamed: renamed) }
         settings?.onTheme = { [weak self] t in self?.applyThemeSettings(t) }
         settings?.showWindow(nil)
         settings?.window?.makeKeyAndOrderFront(nil)
@@ -82,13 +82,14 @@ extension Controller {
     }
 
     /// Config changed under us: rebuild the rail, keep running desks alive.
-    func reloadDesks() {
+    /// `renamed` is what Settings knows was renamed; the rest is worked out.
+    func reloadDesks(renamed: [String: String] = [:]) {
         var fresh = DeskOrder.grouped(DeskConfig.load())
         guard !fresh.isEmpty else { return }
         // A desk renamed on disk keeps its running terminal: its session,
         // and what the rail knows about it, move to the new name.
         var pinned = false
-        for (from, to) in DeskSync.renames(from: desks, to: fresh) {
+        for (from, to) in DeskSync.renames(from: desks, to: fresh, known: renamed) {
             // A rename in the file, like one made in the app, keeps the
             // desk's conversation: the transcript is titled with the old name.
             if let i = fresh.firstIndex(where: { $0.name == to }) {
