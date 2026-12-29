@@ -256,6 +256,10 @@ grows after warm-up, the status file goes 5 seconds without a write, or CPU stay
 is the default) before a release that touches anything periodic: timers, scans, watchers, the activity tick.
 It never touches a running Coldfall.
 
+`scripts/upgrade-check.py` starts the built app from settings five older versions wrote (`scripts/upgrade/`), as someone who skipped
+releases would, and fails if a desk or a setting is lost; `release.sh` runs it. A setting dropped on purpose is named in its `DROPPED`.
+After a release that changes what's stored, `scripts/upgrade-record.py vX.Y.Z` adds that version (it builds the tag; a few minutes).
+
 The Family Connector (a separate app) is read over its socket as agent
 `coldfall`; see `Connector` in the core. Never point Coldfall at the real one
 to test: run the Connector repo's `connector-fixture` (made-up people) and set

@@ -274,6 +274,11 @@ final class ReaderView: NSView {
         tabBar.frame = NSRect(x: 0, y: 0,
                               width: max(tabBar.fittingSize.width, tabScroll.bounds.width),
                               height: 30)
+        // The one you're reading is never cut off at the edge.
+        if let i = activeIndex, tabBar.arrangedSubviews.indices.contains(i) {
+            tabBar.layoutSubtreeIfNeeded()
+            tabBar.scrollToVisible(tabBar.arrangedSubviews[i].frame.insetBy(dx: -8, dy: 0))
+        }
     }
 
     /// A tab needs to look like a tab. The first build was bare text on the

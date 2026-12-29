@@ -1,0 +1,29 @@
+[
+ {
+  "cwd": "@HOME@/w/api",
+  "group": "Work",
+  "launch": "cat",
+  "name": "api",
+  "runtime": "claude"
+ },
+ {
+  "cwd": "@HOME@/w/docs",
+  "group": "Work",
+  "launch": "claude -n docs",
+  "model": "opus",
+  "name": "docs",
+  "runtime": "claude"
+ },
+ {
+  "cwd": "@HOME@/w/docs",
+  "launch": "codex",
+  "name": "notes",
+  "runtime": "codex"
+ },
+ {
+  "cwd": "@HOME@/w",
+  "launch": "exec \"${SHELL:-/bin/zsh}\" -l",
+  "name": "sh",
+  "runtime": "shell"
+ }
+]

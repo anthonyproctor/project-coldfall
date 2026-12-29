@@ -1,0 +1,23 @@
+[theme]
+mode = "dark"
+
+[desk.api]
+group = "Work"
+runtime = "claude"
+cwd = "@HOME@/w/api"
+command = "cat"
+default = true
+
+[desk.docs]
+group = "Work"
+runtime = "claude"
+model = "opus"
+cwd = "@HOME@/w/docs"
+
+[desk.notes]
+runtime = "codex"
+cwd = "@HOME@/w/docs"
+
+[desk.sh]
+runtime = "shell"
+cwd = "@HOME@/w"

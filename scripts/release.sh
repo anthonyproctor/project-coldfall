@@ -7,7 +7,8 @@
 #
 # 1. preflight   main, up to date with origin, clean tree, version not tagged,
 #                something under ## [Unreleased], gh and vercel present
-# 2. checks      what CI runs (.github/workflows/ci.yml), then scripts/soak.py
+# 2. checks      what CI runs (.github/workflows/ci.yml), starting from older versions'
+#                settings (scripts/upgrade-check.py), then scripts/soak.py
 # 3. commit      changelog entry, compare links, the site's softwareVersion;
 #                "Release X.Y.Z" and the tag vX.Y.Z
 # 4. push        main and the tag; waits for CI on that commit
@@ -77,6 +78,7 @@ echo "releasing $TAG after $PREV"
 say "2. checks"
 ( cd app && swift build -c release ) || fail "build failed"
 ( cd app && ./.build/release/coldfall-test ) || fail "tests failed"
+scripts/upgrade-check.py || fail "someone who skipped versions would lose something (see above)"
 scripts/phone-page.sh --check || fail "web/phone changed without scripts/phone-page.sh"
 ( cd server && npm ci --silent && npm test ) || fail "server tests failed"
 if (cd app && grep -rlE '^import (AppKit|SwiftUI|UIKit|PDFKit|SwiftTerm)' Sources/ColdfallCore/); then

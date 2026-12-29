@@ -36,6 +36,7 @@ opens this file.
 
 ### Fixed
 
+- **The reader shows the tab you're on.** With several files open in a narrow reader, the newest tab could be cut off at the edge.
 - **The phone page takes what you type, and Send sends.** In Safari a tap on Send could do nothing: it closed the keyboard, the button was
   redrawn under your finger, and the tap was lost. The message box could also vanish for a moment while a desk was busy, taking the
   keyboard and the next letters with it. Nothing is redrawn under a finger or between letters now.
