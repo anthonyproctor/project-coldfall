@@ -3585,6 +3585,19 @@ do {
         eq("keeper: nonsense doesn't stop it", Keeper.pid(root: kr), getpid())
         eq("keeper: isn't mistaken for a held desk", Holder.held(root: kr), [])
         check("keeper: leaves once nothing is held", left.wait(timeout: .now() + 8) == .success && Keeper.pid(root: kr) == nil)
+        do {
+            let kd = Keeper.dir(kr), real = kr + "/Real.app"
+            eq("keeper: doesn't know where Coldfall is until told", Keeper.appPath(in: kd), nil)
+            try? FileManager.default.createDirectory(atPath: real, withIntermediateDirectories: true)
+            Keeper.note(appPath: real, in: kd)
+            eq("keeper: then does", Keeper.appPath(in: kd), real)
+            let own = kd + "/app-x/Coldfall Desks.app"
+            try? FileManager.default.createDirectory(atPath: own, withIntermediateDirectories: true)
+            Keeper.note(appPath: own, in: kd)
+            eq("keeper: never opens itself", Keeper.appPath(in: kd), nil)
+            Keeper.note(appPath: "/nonexistent/Gone.app", in: kd)
+            eq("keeper: nor one that's gone", Keeper.appPath(in: kd), nil)
+        }
         eq("keeper: a copy is named for what's in it", Keeper.fingerprint([Data("a".utf8)]) == Keeper.fingerprint([Data("a".utf8)]), true)
         check("keeper: and a different one differently", Keeper.fingerprint([Data("a".utf8), Data("b".utf8)]) != Keeper.fingerprint([Data("ab".utf8)]))
     }

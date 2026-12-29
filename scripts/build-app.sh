@@ -126,9 +126,13 @@ KEEP="$APP/Contents/Helpers/Coldfall Desks.app/Contents"
 mkdir -p "$KEEP/MacOS" "$KEEP/Resources"
 cp .build/release/coldfall-keeper "$KEEP/MacOS/Coldfall Desks"
 cp .build/release/coldfall-holder "$KEEP/MacOS/coldfall-holder"
-# The same for every version, for good: macOS remembers the home network
-# permission by it. Changing it asks everyone again.
-../scripts/fixed-uuid.py "$KEEP/MacOS/Coldfall Desks" 3C01DFA1-0DE5-4B5E-8E3F-C01DFA11DE5C
+# One id for both, the same for every version, for good. macOS checks the home
+# network permission by looking up the installed app and comparing this, so
+# the keeper's copy has to match it. Changing it, or giving only one of them
+# it, asks everyone again and blocks their desks until they answer.
+for p in "$KEEP/MacOS/Coldfall Desks" "$APP/Contents/MacOS/Coldfall"; do
+  ../scripts/fixed-uuid.py "$p" 3C01DFA1-0DE5-4B5E-8E3F-C01DFA11DE5C
+done
 cp "$APP/Contents/Info.plist" "$KEEP/Info.plist"
 for e in "Set :CFBundleName Coldfall Desks" "Set :CFBundleDisplayName Coldfall Desks" "Set :CFBundleExecutable Coldfall Desks" \
          "Add :LSUIElement bool true" "Delete :DWSourceRoot" "Delete :DWBuiltAt"; do

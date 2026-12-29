@@ -63,6 +63,19 @@ public enum Keeper {
         return nil
     }
 
+    /// Where Coldfall itself is, noted beside the copies each time it looks
+    /// for a keeper, for one that is opened in its place.
+    public static func note(appPath: String, in dir: String) {
+        try? (appPath + "\n").write(toFile: (dir as NSString).appendingPathComponent("coldfall"), atomically: true, encoding: .utf8)
+    }
+    public static func appPath(in dir: String) -> String? {
+        guard let p = (try? String(contentsOfFile: (dir as NSString).appendingPathComponent("coldfall"), encoding: .utf8))?
+            .trimmingCharacters(in: .newlines), p.hasPrefix("/"), p.hasSuffix(".app"),
+            // Never itself, which would go round for ever.
+            !p.hasPrefix(dir), FileManager.default.fileExists(atPath: p) else { return nil }
+        return p
+    }
+
     /// A short name for these bytes, the same each time.
     public static func fingerprint(_ parts: [Data]) -> String {
         var h: UInt64 = 0xcbf29ce484222325

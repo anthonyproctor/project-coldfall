@@ -31,6 +31,9 @@ enum KeeperHost {
     static func ensure() {
         guard available else { return }
         queue.async {
+            if Holder.ensureRoot(), Holder.ensureRoot(Keeper.dir()), Keeper.appPath(in: Keeper.dir()) != Bundle.main.bundlePath {
+                Keeper.note(appPath: Bundle.main.bundlePath, in: Keeper.dir())
+            }
             guard Date().timeIntervalSince(opening) > 5, Keeper.pid() == nil, let app = place() else { return }
             opening = Date()
             let c = NSWorkspace.OpenConfiguration()

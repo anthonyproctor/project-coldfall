@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Give a program a fixed Mach-O UUID: fixed-uuid.py <program> <uuid>. Before signing.
 
-macOS files the home network permission of an app it doesn't find in
-LaunchServices under its program's UUID, and the linker makes a new one for
-every build. Coldfall Desks (see Keeper in ColdfallCore) runs from a copy in a
-hidden folder, so each new version of it was asked about again, and blocked
-until answered (2026-12-28). With one UUID for good it is asked about once."""
+The linker makes a new one for every build. macOS checks the home network
+permission of a program by looking up the installed app with its identifier
+and comparing these. Coldfall Desks (see Keeper in ColdfallCore) shares
+Coldfall's identifier but runs from a copy in a hidden folder, so with ids of
+their own each new version was asked about again, and its desks blocked until
+answered. With one id for both, for good, it was asked once and then held
+through new builds of both (tried on macOS 27.2, 2026-12-28)."""
 import struct, sys, uuid
 path, want = sys.argv[1], uuid.UUID(sys.argv[2]).bytes
 b = bytearray(open(path, "rb").read())
