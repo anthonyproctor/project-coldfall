@@ -55,6 +55,17 @@ env.update(HOME=home, CFFIXED_USER_HOME=home, COLDFALL_UPDATE_URL="http://127.0.
 cfg = os.path.join(home, ".config", "coldfall")
 os.makedirs(cfg)
 
+# Stand-ins for the vendor CLIs, first on PATH: the app asks those for their
+# version and quota, and a real one signing in from a throwaway home can put
+# macOS's "Keychain Not Found" window on the screen.
+fakes = os.path.join(home, "bin")
+os.makedirs(fakes)
+for name in ("agy", "gemini", "codex", "copilot", "claude"):
+    with open(os.path.join(fakes, name), "w") as f:
+        f.write("#!/bin/sh\necho \"$0 $*\" >> \"%s/vendor-calls\"\nexit 1\n" % home)
+    os.chmod(os.path.join(fakes, name), 0o755)
+env["PATH"] = fakes + ":" + env.get("PATH", "/usr/bin:/bin")
+
 agent = os.path.join(home, "agent.py")
 with open(agent, "w") as f:
     f.write(r'''import sys, time, random, threading
