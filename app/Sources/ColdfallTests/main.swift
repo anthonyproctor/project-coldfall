@@ -509,6 +509,43 @@ do {
     check("desk form: no name, no desk", new.applied(to: [shell]) == nil)
     new.name = "  docs "
     eq("desk form: a new name adds a desk", new.applied(to: [shell])?.map(\.name), ["shell", "docs"])
+
+    // Renaming in the form added a second desk, without what it doesn't show.
+    var r = DeskForm(api)
+    r.name = "backend"; r.cwd = "/srv/other"
+    let renamed = r.applied(to: [api, shell], renaming: "api")
+    eq("desk form: a rename adds no desk and keeps its place", renamed?.map(\.name), ["backend", "shell"])
+    eq("desk form: a rename keeps the agent", renamed?.first?.agent, "backend")
+    eq("desk form: and the model", renamed?.first?.model, "opus")
+    eq("desk form: and the default", renamed?.first?.isDefault, true)
+    eq("desk form: and the MCP servers", renamed?.first?.mcpOff, ["browser"])
+    eq("desk form: and saves the other edits", renamed?.first?.cwd, "/srv/other")
+    let beside = r.applied(to: [api, shell])
+    eq("desk form: not a rename, it's added", beside?.map(\.name), ["api", "shell", "backend"])
+    eq("desk form: and the first desk is as it was", beside?.first?.cwd, nil)
+    r.name = "shell"
+    check("desk form: a rename never lands on another desk", r.applied(to: [api, shell], renaming: "api") == nil)
+
+    // Renamed and moved in one save, a running desk was read as gone and ended.
+    let moved2 = renamed ?? []
+    eq("a rename with a new folder can't be worked out", DeskSync.renames(from: [api, shell], to: moved2), [:])
+    eq("so Settings says it", DeskSync.renames(from: [api, shell], to: moved2, known: ["api": "backend"]), ["api": "backend"])
+    eq("a known rename of a desk that isn't there is ignored", DeskSync.renames(from: [shell], to: [shell], known: ["api": "x"]), [:])
+
+    var names = DeskRenames(saved: [api, shell])
+    check("desk renames: a free name is fine", names.problem("api", to: "backend", in: [api, shell]) == nil)
+    check("desk renames: a taken one isn't", names.problem("api", to: "Shell", in: [api, shell]) != nil)
+    check("desk renames: nor one that can't be saved", names.problem("api", to: "my desk", in: [api, shell]) != nil)
+    check("desk renames: nor a removed desk's, until that's saved", names.problem("api", to: "shell", in: [api]) != nil)
+    names.note("api", to: "backend")
+    names.note("backend", to: "server")
+    eq("desk renames: twice is once, from the saved name", names.map, ["api": "server"])
+    let now = [Desk(name: "server"), shell]
+    check("desk renames: its own saved name is free to go back to", names.problem("server", to: "api", in: now) == nil)
+    names.note("server", to: "api")
+    eq("desk renames: and back again is none", names.map, [:])
+    names.note("docs", to: "papers")
+    eq("desk renames: a desk not saved yet has no old name", names.map, [:])
 }
 
 // New setups follow the Mac; a file with no mode is an older setup and stays

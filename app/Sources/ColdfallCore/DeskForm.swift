@@ -36,13 +36,17 @@ public struct DeskForm: Equatable {
     public var deskName: String { name.trimmingCharacters(in: .whitespaces) }
 
     /// `desks` with this form's desk changed, or added when there is none by
-    /// that name. Nil without a name. What the form doesn't show (agent,
-    /// model, default, trimmed MCP servers) stays as it was.
-    public func applied(to desks: [Desk]) -> [Desk]? {
+    /// that name. With `renaming`, that desk is the one changed, and takes the
+    /// form's name. Nil without a name, or when renaming to one that's taken.
+    /// What the form doesn't show (agent, model, default, trimmed MCP
+    /// servers) stays as it was.
+    public func applied(to desks: [Desk], renaming old: String? = nil) -> [Desk]? {
         let n = deskName
         guard !n.isEmpty else { return nil }
-        let at = desks.firstIndex { $0.name == n }
+        if let old, old != n, desks.contains(where: { $0.name == n }) { return nil }
+        let at = desks.firstIndex { $0.name == old ?? n }
         var d = at.map { desks[$0] } ?? Desk(name: n)
+        d.name = n
         d.group = group.isEmpty ? nil : group
         d.cwd = cwd.isEmpty ? nil : cwd
         d.command = command.isEmpty ? nil : command
@@ -54,5 +58,35 @@ public struct DeskForm: Equatable {
         var out = desks
         if let i = at { out[i] = d } else { out.append(d) }
         return out
+    }
+}
+
+/// Desks renamed in Settings and not saved yet, by the name each has in
+/// desks.toml. Said outright rather than worked out from the two lists
+/// (`DeskSync.renames`): a desk renamed and moved to another folder in one
+/// save reads there as one desk gone and another added, which ends it.
+public struct DeskRenames: Equatable {
+    /// Every desk in desks.toml when the list was read.
+    private let saved: [String]
+    /// Saved name -> new name.
+    public private(set) var map: [String: String] = [:]
+
+    public init(saved: [Desk] = []) { self.saved = saved.map(\.name) }
+
+    private func savedName(of n: String) -> String { map.first { $0.value == n }?.key ?? n }
+
+    /// Why `old` can't become `new`, or nil when it can. A name another saved
+    /// desk had is refused until that's saved: the desk may still be running under it.
+    public func problem(_ old: String, to new: String, in desks: [Desk]) -> String? {
+        if let why = DeskName.problem(new, existing: desks.map(\.name), current: old) { return why }
+        let own = savedName(of: old)
+        guard saved.contains(where: { $0 != own && $0.lowercased() == new.lowercased() }) else { return nil }
+        return "\(new) is still a desk in desks.toml. Save first, then use its name."
+    }
+
+    /// Renamed twice counts once, from the saved name; back again, not at all.
+    public mutating func note(_ old: String, to new: String) {
+        let own = savedName(of: old)
+        map[own] = own == new || !saved.contains(own) ? nil : new
     }
 }

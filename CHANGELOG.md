@@ -14,6 +14,8 @@ opens this file.
   the one Coldfall starts with showed a blank runtime, and changing only its folder saved it as Claude. The menu has it now, and a
   runtime written by hand in `desks.toml` is shown and kept too.
 - **Save to desks.toml saves what you typed.** It used to drop anything not first put in the list with **Add / Update**, and close.
+- **Renaming a desk in Settings renames it.** A new name used to add a second desk and leave the first. It now asks which you meant, and a
+  rename keeps the desk's agent, model and the rest, and carries on if it's running, even if its folder changed too.
 - **A long path in Settings scrolls as you type.** It used to wrap onto a second line that couldn't be seen, so the end of it seemed to vanish.
 - **The phone page on an always-on machine doesn't type into a question.** `coldfall-hub` now checks a desk's screen right before it sends
   your message, as the Mac always has, and refuses if the desk is waiting on an answer, since Enter could have answered it. Answer keys

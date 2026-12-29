@@ -8,7 +8,8 @@ import ColdfallCore
 /// as the source of truth — you can still edit it by hand, and this never
 /// silently owns it.
 final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
-    var onSaved: (() -> Void)?
+    /// Saved, with the desks that were renamed: old name -> new name.
+    var onSaved: (([String: String]) -> Void)?
     /// A theme, mode or font chosen in Appearance: the app writes it to
     /// desks.toml and repaints everything at once.
     var onTheme: ((DeskConfig.ThemeSettings) -> Void)?
@@ -33,6 +34,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
     /// shows now: something was typed that isn't in the list yet.
     private var filled = DeskForm()
     private var unsaved: Bool { dirty || form != filled }
+    private var renames = DeskRenames()
     private var projectDir = FileManager.default.currentDirectoryPath
     private let discoveredStack = NSStackView()
     private let hostsStack = NSStackView()
@@ -51,6 +53,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         w.title = "Project Coldfall Settings"
         self.projectDir = projectDir
         desks = DeskConfig.load()
+        renames = DeskRenames(saved: desks)
         openedWith = DeskSync.snapshot()
         build()
         // Edited elsewhere while this is open: with nothing changed here,
@@ -832,15 +835,38 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
 
     @objc private func addOrUpdate() { applyForm() }
 
-    /// Put what the form says into the desk list. False, with the name field
-    /// ready to type in, when it has no name.
+    /// Put what the form says into the desk list. A picked desk whose name was
+    /// changed is asked about: it could be a rename, or a new desk typed over
+    /// it. False, with the name field ready to type in, when it has no name,
+    /// one that can't be used, or the question was cancelled.
     @discardableResult
     private func applyForm() -> Bool {
-        guard let next = form.applied(to: desks) else {
+        let new = form.deskName
+        var renaming: String?
+        if !new.isEmpty, new != filled.name, desks.contains(where: { $0.name == filled.name }) {
+            let old = filled.name
+            if let why = renames.problem(old, to: new, in: desks) {
+                let no = NSAlert(); no.messageText = "Not saved"; no.informativeText = why; no.runModal()
+                window?.makeFirstResponder(name)
+                return false
+            }
+            let a = NSAlert()
+            a.messageText = "Rename \(old) to \(new), or add a new desk?"
+            a.informativeText = "Renaming keeps everything else about the desk, and it carries on if it's running. "
+                + "A new desk is added beside \(old), which stays as it was."
+            a.addButton(withTitle: "Rename"); a.addButton(withTitle: "Add New Desk"); a.addButton(withTitle: "Cancel")
+            switch a.runModal() {
+            case .alertFirstButtonReturn: renaming = old
+            case .alertSecondButtonReturn: break
+            default: window?.makeFirstResponder(name); return false
+            }
+        }
+        guard let next = form.applied(to: desks, renaming: renaming) else {
             NSSound.beep()
             window?.makeFirstResponder(name)
             return false
         }
+        if let old = renaming { renames.note(old, to: new) }
         desks = next
         filled = form
         dirty = true
@@ -1093,6 +1119,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
 
     private func reloadFromDisk() {
         desks = DeskConfig.load()
+        renames = DeskRenames(saved: desks)
         openedWith = DeskSync.snapshot()
         dirty = false
         table.reloadData()
@@ -1172,7 +1199,7 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
         Theme.invalidate()
         defer { Theme.applyGlobally() }   // switching dark/light takes effect now, every window
         DeskConfig.write(desks, theme: t)
-        onSaved?()
+        onSaved?(renames.map)
         close()
     }
 }
