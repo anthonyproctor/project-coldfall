@@ -6534,8 +6534,11 @@ do {
     do {
         func ask(_ a: String...) -> Decision.Parsed { Decision.parse(a, now: t0) }
         func wrong(_ p: Decision.Parsed) -> String? { if case .wrong(let w) = p { return w }; return nil }
-        guard case .ask(let q) = ask("--from", "work", "Send the reply", "to Sam?", "--fact", "Sam asked twice", "--option", "Send it :: The dates are set",
-                                     "--confirm", "To: Sam\n\nSaturday works.\u{1B}[31m", "--option", "Leave it", "--best", "leave it") else { check("decide: read", false); return }
+        var asked: Decision.Item?
+        if case .ask(let x) = ask("--from", "work", "Send the reply", "to Sam?", "--fact", "Sam asked twice", "--option", "Send it :: The dates are set",
+                                     "--confirm", "To: Sam\n\nSaturday works.\u{1B}[31m", "--option", "Leave it", "--best", "leave it") { asked = x }
+        check("decide: read", asked != nil)
+        let q = asked ?? Decision.Item(desk: "work", question: "", options: [])
         eq("decide: the question", q.question, "Send the reply to Sam?")
         eq("decide: the answers and why", q.options.map { "\($0.label)|\($0.why ?? "-")" }, ["Send it|The dates are set", "Leave it|-"])
         eq("decide: what will be sent goes with the option before it, line breaks kept, escapes out", q.options.map(\.confirm), ["To: Sam\n\nSaturday works.", nil])

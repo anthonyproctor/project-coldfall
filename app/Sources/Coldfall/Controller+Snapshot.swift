@@ -689,10 +689,10 @@ extension Controller {
                                               options: [.init(label: "Send it", why: "The dates are confirmed", confirm: "To: Sam\n\nSaturday works. We'll be there at 10 and bring the ladder."),
                                                         .init(label: "Leave it")], best: 0)
                         let next = k + 1 < CommandLine.arguments.count ? CommandLine.arguments[k + 1] : ""
-                        list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: a.question, prompt: nil, tail: "x", unread: "",
-                                                   decision: .init(item: a, state: next == "sending" ? .sending(1) : .asking)))
-                        list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: b.question, prompt: nil, tail: "x", unread: "",
-                                                   decision: .init(item: b, state: next == "confirm" ? .confirming(0) : .asking)))
+                        list.insert(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: a.question, prompt: nil, tail: "x", unread: "",
+                                                   decision: .init(item: a, state: next == "sending" ? .sending(1) : .asking)), at: 0)
+                        list.insert(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: b.question, prompt: nil, tail: "x", unread: "",
+                                                   decision: .init(item: b, state: next == "confirm" ? .confirming(0) : .asking)), at: 1)
                     }
                     // `--feed-pr`: plus a made-up pull request with a failing check, from the first agent desk.
                     if CommandLine.arguments.contains("--feed-pr"), let o = me.desks.first(where: { $0.runtime != "shell" }),

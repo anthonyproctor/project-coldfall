@@ -153,6 +153,10 @@ desk's choices were last read on (see `PromptCheck` in the core), and `--termina
 the phone page and a Mac banner, and a phone notification in fixed words. `--terminal out.txt --feed --feed-notice`
 snapshots Needs You with a made-up one. Try it only in a throwaway home.
 
+`coldfall-cli decide --from <desk> "question" --option "answer :: why" …` puts up a decision with answers to press (see `Decision` in the
+core, `Controller+Decisions.swift` in the app); `--feed-decision ask|confirm|sending` with `--terminal out.txt --feed` snapshots its cards.
+`--decide-selftest <desk>` (a throwaway home, questions asked from outside with the CLI) does the presses for real and quits.
+
 `coldfall-cli attach <desk>` shows a held desk in the terminal it runs in, beside Coldfall's own (see `Holder.Driver`
 in the core: the agent draws for whichever terminal typed last; `Ctrl-\` leaves). It needs a real terminal: try it with a short
 throwaway `COLDFALL_HOLDER_DIR`, `coldfall-holder attach` and the CLI each in a pty from a script, never against a real desk.

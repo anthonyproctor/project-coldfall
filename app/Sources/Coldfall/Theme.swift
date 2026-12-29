@@ -67,6 +67,8 @@ enum Theme {
         let selected: NSColor
         /// Focus rings, the active desk, links.
         let accent: NSColor
+        /// Text on the accent: black or white, whichever reads.
+        let accentInk: NSColor
         let text: NSColor
         let dimText: NSColor
     }
@@ -93,7 +95,7 @@ enum Theme {
         let c = s.chrome, t = s.terminal
         return Skin(family: f.id, isDark: s.isDark,
                     ui: UI(sidebar: hex(c.sidebar), editor: hex(c.editor), status: hex(c.status), border: hex(c.border),
-                           hover: hex(c.hover), selected: hex(c.selected), accent: hex(c.accent), text: hex(c.text), dimText: hex(c.dimText)),
+                           hover: hex(c.hover), selected: hex(c.selected), accent: hex(c.accent), accentInk: hex(Themes.ink(on: c.accent)), text: hex(c.text), dimText: hex(c.dimText)),
                     terminal: Palette(background: hex(t.background), foreground: hex(t.foreground), cursor: hex(t.cursor),
                                       selection: hex(t.selection), ansi: t.ansi.map { hex($0) }))
     }

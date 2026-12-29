@@ -585,9 +585,9 @@ private final class FeedCard: NSView {
         body.maximumNumberOfLines = 0
         body.stringValue = q.facts.map { "•  " + $0 }.joined(separator: "\n")
         func button(_ title: String, _ sub: String?, _ sel: Selector, tag: Int = 0, main: Bool = false) -> NSButton {
-            let b = NSButton(title: title, target: self, action: sel)
-            b.bezelStyle = .rounded; b.controlSize = .large; b.tag = tag
-            if main { b.bezelColor = .controlAccentColor }
+            let b = main ? SolidButton(title: title, target: self, action: sel) : NSButton(title: title, target: self, action: sel)
+            b.controlSize = .large; b.tag = tag
+            if !main { b.bezelStyle = .rounded }
             if let s = sub { b.toolTip = s }
             return b
         }
@@ -651,4 +651,20 @@ private final class FeedCard: NSView {
         say("Copied. Paste it into the desk that looks after your setup.")
     }
     @objc private func openPR() { if let u = pr.flatMap({ URL(string: $0.pr.url) }), u.scheme == "https" { NSWorkspace.shared.open(u) } }
+}
+
+/// The recommended answer: filled in the theme's accent, whether or not the
+/// window is in front (a system button only shows its colour in one that is).
+final class SolidButton: NSButton {
+    convenience init(title: String, target: AnyObject?, action: Selector) {
+        self.init(frame: .zero)
+        self.title = title; self.target = target; self.action = action
+        isBordered = false; wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = Theme.ui.accent.cgColor
+        attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: Theme.ui.accentInk])
+        setAccessibilityLabel(title)
+    }
+    override var intrinsicContentSize: NSSize { let s = super.intrinsicContentSize; return NSSize(width: s.width + 22, height: 28) }
+    override func highlight(_ on: Bool) { super.highlight(on); alphaValue = on ? 0.75 : 1 }
 }

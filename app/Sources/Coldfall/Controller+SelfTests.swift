@@ -105,6 +105,12 @@ extension Controller {
                 if n == 88 { self.ask.end(); print("still here after closing it hidden: \(self.ask.state)"); exit(0) }
             }
         }
+        // `--decide-selftest <desk>`: the presses on that desk's decisions
+        // (coldfall-cli decide, asked from outside), printing each step.
+        if !CommandLine.arguments.contains("--snapshot"),
+           let g = CommandLine.arguments.firstIndex(of: "--decide-selftest"), g + 1 < CommandLine.arguments.count {
+            decideSelfTest(CommandLine.arguments[g + 1])
+        }
         // `--drip-selftest a,b`: start those desks, point at Drip without
         // moving the real pointer, answer the first question on its card,
         // move away, and print each step. For a throwaway home with stand-in
@@ -322,6 +328,34 @@ extension Controller {
         Timer.inEveryMode(withTimeInterval: 0.8, repeats: true) { t in
             guard i < steps.count else { t.invalidate(); print("tabs: done"); fflush(stdout); exit(0) }
             steps[i].1(); say(steps[i].0); i += 1
+        }
+    }
+
+    /// Undo one answer, confirm another, then press a card whose question has
+    /// been replaced. For a throwaway home with a stand-in agent; it quits when done.
+    func decideSelfTest(_ desk: String) {
+        var n = 0, step = 0, old: String?, wait = 0
+        func say(_ s: String) { print("decide: \(s)"); fflush(stdout) }
+        func got() -> Int { (sessions[desk]?.screenText(lines: 60) ?? "").replacingOccurrences(of: "\n", with: "").components(separatedBy: "My answer to").count - 1 }
+        Timer.inEveryMode(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            n += 1
+            if n == 2 { self.openRemotely(desk, show: false) }
+            if n > 160 { say("gave up at step \(step)"); exit(1) }
+            guard n > 10, n >= wait, let q = Decision.all().first(where: { $0.desk == desk }) ?? (step == 5 || step == 6 || step == 9 ? .init(id: "", desk: desk, question: "", options: []) : nil) else { return }
+            switch step {
+            case 0: say("asked: \(q.question) \(q.options.map(\.label))"); self.decide(q.id, .pick(1)); say("picked, \(String(describing: self.decisionState[q.id]))"); wait = n + 2
+            case 1: self.decide(q.id, .back); say("undone, \(String(describing: self.decisionState[q.id]))"); wait = n + 10
+            case 2: say("told the desk \(got()) times after undo"); self.decide(q.id, .confirm); say("a confirm nobody was shown: \(String(describing: self.decisionState[q.id]))"); wait = n + 1
+            case 3: self.decide(q.id, .pick(0)); say("picked the one that sends, \(String(describing: self.decisionState[q.id]))"); wait = n + 10
+            case 4: say("told the desk \(got()) times before confirming"); self.decide(q.id, .confirm); say("confirmed, \(String(describing: self.decisionState[q.id]))"); wait = n + 11
+            case 5: say("told the desk \(got()) times")
+            case 6: say("card gone: \(q.id.isEmpty)"); say("on its screen: " + (self.sessions[desk]?.screenText(lines: 8) ?? "").replacingOccurrences(of: "\n", with: " ")); say("ready for another")
+            case 7: guard q.id != old else { return }; old = q.id; self.decide(q.id, .pick(1)); say("picked in the second"); say("replace it now"); wait = n + 11
+            case 8: say("asked instead: \(q.question); told the desk \(got()) times; its state \(String(describing: self.decisionState[q.id]))"); self.decide(old ?? "", .pick(0)); say("a press on the old card: \(self.decisionState.isEmpty ? "nothing" : "something")"); self.decide(q.id, .dismiss)
+            default: say("dismissed, \(Decision.all().count) up"); exit(0)
+            }
+            step += 1
         }
     }
 }
