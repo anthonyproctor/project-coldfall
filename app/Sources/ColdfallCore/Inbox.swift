@@ -405,6 +405,7 @@ public enum Inbox {
         let names = Set(rows.map(\.name))
         return Decision.all(now: now).filter { names.contains($0.desk) }.map { d in
             ["desk": d.desk, "id": d.id, "question": d.question, "facts": d.facts, "time": d.time,
+             "keep": d.keep?.text ?? "",
              "options": d.order.map { n -> [String: Any] in
                  var o: [String: Any] = ["n": n, "label": d.options[n].label, "best": n == d.best]
                  if let w = d.options[n].why { o["why"] = w }
@@ -428,6 +429,13 @@ public enum Inbox {
         guard let text = Decision.message(d, n) else { return .json(["message": "That isn't one of the answers."], status: 400) }
         if let c = d.options[n].confirm, f["confirmed"] != c {
             return .json(["outcome": "confirm", "message": "Read what will happen first. Nothing was sent."])
+        }
+        if d.keep != nil {
+            // Kept whether or not the desk can be told now: it gets it at its next start.
+            if let why = KeptRules.settle(d, n, desks: DeskConfig.load()) { return .json(["outcome": "kept", "message": "Not kept. " + why]) }
+            Decision.clear(desk: desk, id: id, now: now)
+            let told = host.inboxSend(desk, text: text).outcome == .sent
+            return .json(["outcome": "kept", "message": KeptRules.done(d, n, told: told)])
         }
         let a = host.inboxSend(desk, text: text)
         if a.outcome == .sent { Decision.clear(desk: desk, id: id, now: now) }

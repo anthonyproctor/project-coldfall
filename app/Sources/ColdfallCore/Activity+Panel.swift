@@ -32,6 +32,7 @@ public enum ActivityModel {
             switch kind {
             case .reminder: return "REMINDER"
             case .decision: return "DECISION"
+            case .rule: return "KEEP A RULE?"
             case .stayedOpen: return "STAYED OPEN"
             case .newAgent: return "NEW AGENT"
             default: return "NEEDS YOU"
@@ -42,7 +43,7 @@ public enum ActivityModel {
         public var main: String? {
             switch kind {
             case .question: return options.isEmpty ? "Open Needs You" : nil
-            case .decision: return "Open Needs You"
+            case .decision, .rule: return "Open Needs You"
             case .reminder, .stayedOpen: return isDesk ? nil : "Open Needs You"
             case .memory: return "Open Memory"
             case .pullRequest: return "Open Pull Request"
@@ -56,7 +57,7 @@ public enum ActivityModel {
         public var dismisses: Bool {
             switch kind {
             case .reminder, .stayedOpen, .memory, .pullRequest, .setup, .newAgent: return true
-            case .question, .message, .sourcing, .decision: return false
+            case .question, .message, .sourcing, .decision, .rule: return false
             }
         }
         /// Whether something is held up until you act.
@@ -73,6 +74,8 @@ public enum ActivityModel {
         case stayedOpen
         /// A question it put up with answers to pick (Decision). The desk may be working.
         case decision
+        /// A correction to keep (KeptRules).
+        case rule
         case memory, pullRequest, message, setup, sourcing
         /// An agent file with no desk yet (NewAgents).
         case newAgent

@@ -59,7 +59,7 @@ final class FeedPanel: NSObject {
     enum DecisionPress: Equatable { case pick(Int), confirm, back, dismiss }
     /// The same card's kind, for Activity.
     static func kind(_ it: Item) -> ActivityModel.Kind {
-        if it.decision != nil { return .decision }
+        if let d = it.decision { return d.item.keep == nil ? .decision : .rule }
         if it.relay != nil { return .message }
         if it.notice { return it.stayedOpen ? .stayedOpen : .reminder }
         if it.pr != nil { return .pullRequest }
@@ -577,7 +577,7 @@ private final class FeedCard: NSView {
     private func addDecision(_ d: FeedPanel.DecisionCard, to col: NSStackView, body: NSTextField, why: NSTextField, head: NSStackView) {
         let ui = Theme.ui, q = d.item
         isDecision = true
-        why.stringValue = "needs a decision"
+        why.stringValue = q.keep == nil ? "needs a decision" : "wants to keep a rule"
         let ask = NSTextField(wrappingLabelWithString: q.question)
         ask.font = .systemFont(ofSize: 15, weight: .semibold); ask.textColor = ui.text; ask.isSelectable = true
         col.insertArrangedSubview(ask, at: 1)
@@ -596,6 +596,17 @@ private final class FeedCard: NSView {
             t.font = .systemFont(ofSize: 12.5); t.textColor = dim ? ui.dimText : ui.text; t.isSelectable = false
             return t
         }
+        func boxed(_ s: String) {
+            let what = NSTextField(wrappingLabelWithString: s)
+            what.font = .systemFont(ofSize: 13); what.textColor = ui.text; what.isSelectable = true
+            let box = NSView(); box.wantsLayer = true; box.layer?.cornerRadius = 8; box.layer?.backgroundColor = ui.editor.cgColor
+            what.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(what)
+            NSLayoutConstraint.activate([what.topAnchor.constraint(equalTo: box.topAnchor, constant: 10), what.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -10),
+                                         what.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12), what.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12)])
+            col.addArrangedSubview(box)
+            box.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+        }
+        if let k = q.keep { col.addArrangedSubview(line("The rule it would keep:")); boxed(k.text) }
         switch d.state {
         case .asking:
             for n in q.order {
@@ -611,14 +622,7 @@ private final class FeedCard: NSView {
             }
         case .confirming(let n):
             col.addArrangedSubview(line("\(q.options[n].label). This is exactly what will happen:", dim: false))
-            let what = NSTextField(wrappingLabelWithString: q.options[n].confirm ?? "")
-            what.font = .systemFont(ofSize: 13); what.textColor = ui.text; what.isSelectable = true
-            let box = NSView(); box.wantsLayer = true; box.layer?.cornerRadius = 8; box.layer?.backgroundColor = ui.editor.cgColor
-            what.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(what)
-            NSLayoutConstraint.activate([what.topAnchor.constraint(equalTo: box.topAnchor, constant: 10), what.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -10),
-                                         what.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12), what.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12)])
-            col.addArrangedSubview(box)
-            box.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+            boxed(q.options[n].confirm ?? "")
             let row = NSStackView(views: [button("Yes, \(q.options[n].label)", nil, #selector(decisionConfirm), main: true), button("Back", nil, #selector(decisionBack))])
             row.orientation = .horizontal; row.spacing = 8
             col.addArrangedSubview(row)

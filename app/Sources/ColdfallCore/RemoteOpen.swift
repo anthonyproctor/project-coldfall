@@ -190,6 +190,8 @@ public enum RemoteOpen {
         public var desks: [DeskState]
         /// The app's version. One that says it can be asked to update.
         public var version: String?
+        /// Knows a rule to keep from an ordinary decision (KeptRules).
+        public var keepsRules: Bool? = true
         public init(time: Double = Date().timeIntervalSince1970, pid: Int32 = ProcessInfo.processInfo.processIdentifier, desks: [DeskState], version: String? = nil) {
             self.time = time; self.pid = pid; self.desks = desks; self.version = version
         }
@@ -295,11 +297,14 @@ public enum RemoteOpen {
             return Decision.clear(desk: r.desk, now: now) ? Answer(.cleared, "Took down \(r.desk)'s question.")
                                                          : Answer(.cleared, "\(r.desk) had no question up.")
         }
-        guard let d = r.text.flatMap({ try? JSONDecoder().decode(Decision.Item.self, from: Data($0.utf8)) }), d.desk == r.desk else {
+        guard var d = r.text.flatMap({ try? JSONDecoder().decode(Decision.Item.self, from: Data($0.utf8)) }), d.desk == r.desk else {
             return Answer(.empty, "Nothing was put up: the question couldn't be read.")
         }
+        // A rule's card is always drawn from the rule: its answers aren't the asker's to word.
+        if let k = d.keep { d = KeptRules.card(k, desk: d.desk, id: d.id, time: d.time) }
         if let why = Decision.problem(d) { return Answer(.empty, why) }
         Decision.add(d, now: now)
+        if d.keep != nil { return Answer(.asked, "Asked in Needs You whether to keep it. Follow it for now, and carry on.") }
         return Answer(.asked, "Asked in Needs You (decision \(d.id)). The answer will be typed here as a message. Carry on with what doesn't depend on it.")
     }
 

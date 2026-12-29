@@ -134,7 +134,8 @@ extension Controller {
                     forPhones.append((n.desk, .needs))
                 }
             }
-            let asks = Decision.all().filter { q in self.desks.contains { $0.name == q.desk && !$0.hidden } }
+            // A rule to keep can wait: no phone notification for it.
+            let asks = Decision.all().filter { q in q.keep == nil && self.desks.contains { $0.name == q.desk && !$0.hidden } }
             if phones, idle >= PhoneRule.awayAfter {
                 for q in asks where self.noticePhoned["decision." + q.desk] != q.time {
                     self.noticePhoned["decision." + q.desk] = q.time

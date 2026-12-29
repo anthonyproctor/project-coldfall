@@ -262,6 +262,14 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             + "Claude tells only its statusline, so the button above installs a recorder as that "
             + "statusline — any statusline you already have keeps working, the recorder chains to it. "
             + "Any other tool can join by writing ~/.local/share/coldfall/limits/<vendor>.json."))
+        let rulesSwitch = NSButton(checkboxWithTitle: "Give desks the rules you kept", target: self, action: #selector(toggleKeptRules(_:)))
+        rulesSwitch.state = KeptRules.isInstalled ? .on : .off
+        let rulesNote = note("For Claude desks. When you correct a desk, it can ask in Needs You whether to keep that as a rule, for "
+            + "itself or for every desk. Coldfall saves the ones you keep in ~/.config/coldfall/rules.md, yours to edit, and gives a "
+            + "desk its own each time it starts. Adds a small hook to Claude Code that only reads that file.")
+        rtLines.append(caps("RULES YOU KEEP"))
+        rtLines.append(rulesSwitch)
+        rtLines.append(rulesNote)
         rtLines.append(caps("DESKS IN THE SAME FOLDER"))
         let guardSwitch = NSButton(checkboxWithTitle: "Warn a desk before it edits a file another desk just changed",
                                    target: self, action: #selector(toggleEditGuard(_:)))
@@ -1100,6 +1108,17 @@ final class SettingsWindow: NSWindowController, NSTableViewDataSource, NSTableVi
             + (on ? "" : "\n\nDesks already running pick it up the next time they start.")
         a.runModal()
         sender.state = EditGuard.isInstalled ? .on : .off
+    }
+
+    @objc private func toggleKeptRules(_ sender: NSButton) {
+        let on = KeptRules.isInstalled
+        let lines = on ? KeptRules.uninstall(desks: desks) : KeptRules.install(desks: desks)
+        let a = NSAlert()
+        a.messageText = on ? "Desks no longer get the rules you kept" : "Desks now get the rules you kept"
+        a.informativeText = (lines.isEmpty ? "Nothing to change." : lines.joined(separator: "\n\n"))
+            + (on ? "\n\nThe rules themselves are still in rules.md." : "\n\nDesks already running pick it up the next time they start.")
+        a.runModal()
+        sender.state = KeptRules.isInstalled ? .on : .off
     }
 
     @objc private func installLimits() {

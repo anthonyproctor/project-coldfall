@@ -6252,6 +6252,93 @@ do {
     check("close: a reminder isn't an answer", end(note: ("buy milk", 120)) == .waiting)
     check("close: stopped by hand isn't called saved", { if case .closed(let m) = end(running: false, seen: true) { return m.contains("before it confirmed") }; return false }())
     eq("close: sent something else, it stays", end(seen: true).code, 2)
+    // Corrections kept as rules (KeptRules).
+    do {
+        let dir = testSandbox + "/kept"; try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let f = dir + "/rules.md"
+        var cpa = Desk(name: "cpa", runtime: "claude"); cpa.conversation = "money"
+        let work = Desk(name: "work", runtime: "claude"), all = [cpa, work]
+        eq("keep: read off the command", KeptRules.parse(["--from", "work", "No deadlines", "in holiday weeks", "--said", "not in holiday weeks"]),
+           .ask(desk: "work", .init(text: "No deadlines in holiday weeks", said: "not in holiday weeks")))
+        for (n, a) in [("no desk", ["x"]), ("no rule", ["--from", "work"]), ("too long", ["--from", "work", String(repeating: "a", count: 241)]), ("a flag it doesn't know", ["--from", "work", "x", "--every"])] {
+            if case .wrong = KeptRules.parse(a) { check("keep: refuses \(n)", true) } else { check("keep: refuses \(n)", false) }
+        }
+        let r = KeptRules.Rule(text: "No deadlines in holiday weeks.", said: "x")
+        func no(_ d: Desk, on: Bool = true, text: String = "", declined: [String] = []) -> String? { KeptRules.refusal(r, desk: d, on: on, text: text, declined: declined) }
+        eq("keep: a Claude desk may ask", no(work), nil)
+        check("keep: not while it's off", no(work, on: false)?.contains("are off") == true)
+        check("keep: not a desk the hook can't reach", no(Desk(name: "c", runtime: "codex")) != nil && no({ var d = work; d.host = "pi"; return d }()) != nil)
+        check("keep: not one already kept, however it's written", no(work, text: "## Every desk\n- no deadlines, in holiday weeks\n") != nil)
+        check("keep: not one turned down before", no(work, declined: ["No deadlines in holiday weeks"]) != nil)
+
+        let card = KeptRules.card(r, desk: "cpa", id: "k1")
+        eq("keep: its card can be asked", Decision.problem(card), nil)
+        eq("keep: for this desk, every desk, or not", card.options.map(\.label), ["Keep it for cpa", "Keep it for every desk", "Just this time"])
+        eq("keep: a long desk name still fits", Decision.problem(KeptRules.card(r, desk: String(repeating: "d", count: 60))), nil)
+        eq("keep: kept for the desk", KeptRules.settle(card, 0, desks: all, path: f), nil)
+        eq("keep: twice is once", KeptRules.settle(card, 0, desks: all, path: f), nil)
+        eq("keep: kept for every desk", KeptRules.settle(KeptRules.card(.init(text: "Plain words."), desk: "work"), 1, desks: all, path: f), nil)
+        eq("keep: kept for another", KeptRules.settle(KeptRules.card(.init(text: "Say \"hi\" & $HOME `id`"), desk: "work"), 0, desks: all, path: f), nil)
+        eq("keep: a second one goes under the first", KeptRules.settle(KeptRules.card(.init(text: "Second."), desk: "cpa"), 0, desks: all, path: f), nil)
+        let text = KeptRules.read(f)
+        check("keep: a file a person can read", text.contains("## cpa (money)\n- No deadlines in holiday weeks.\n- Second.\n\n## Every desk\n- Plain words.\n\n## work\n"))
+        eq("keep: a desk gets its own and everyone's", KeptRules.rules(for: cpa, in: text).own + KeptRules.rules(for: cpa, in: text).every, ["No deadlines in holiday weeks.", "Second.", "Plain words."])
+        let before = KeptRules.declined().count
+        eq("keep: just this time keeps nothing", KeptRules.settle(KeptRules.card(.init(text: "Once only"), desk: "work"), 2, desks: all, path: f), nil)
+        check("keep: and it's remembered as turned down", KeptRules.read(f) == text && KeptRules.declined().count == before + 1)
+        let full = "## work\n" + (1...KeptRules.maxEach).map { "- rule \($0)" }.joined(separator: "\n") + "\n"
+        try? full.write(toFile: dir + "/full.md", atomically: true, encoding: .utf8)
+        check("keep: a full list says so and stays as it was", KeptRules.settle(KeptRules.card(r, desk: "work"), 0, desks: all, path: dir + "/full.md") != nil && KeptRules.read(dir + "/full.md") == full)
+        check("keep: a full list fits what a hook may say", (KeptRules.maxRule + 3) * KeptRules.maxEach * 2 + 300 < 10_000)
+
+        // The hook itself, as Claude Code runs it.
+        let sh = dir + "/kept-rules.sh"; KeptRules.writeScript(to: sh)
+        func hook(_ desk: String?, _ file: String = f) -> String {
+            let p = Process(), o = Pipe(), i = Pipe()
+            p.executableURL = URL(fileURLWithPath: sh); p.environment = ["PATH": "/usr/bin:/bin", "HOME": dir, "COLDFALL_RULES": file].merging(desk.map { ["CLAUDE_DESK": $0] } ?? [:]) { $1 }
+            p.standardOutput = o; p.standardInput = i
+            guard (try? p.run()) != nil else { return "didn't run" }
+            try? i.fileHandleForWriting.write(contentsOf: Data("{}".utf8)); try? i.fileHandleForWriting.close()
+            let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+            return p.terminationStatus == 0 ? String(decoding: d, as: UTF8.self) : "exit \(p.terminationStatus)"
+        }
+        func lines(_ s: String) -> [String] { s.components(separatedBy: "\n").filter { $0.hasPrefix("- ") } }
+        eq("keep hook: a desk its script calls something else", lines(hook("money")), ["- No deadlines in holiday weeks.", "- Second.", "- Plain words."])
+        eq("keep hook: and by its own name", lines(hook("cpa")), lines(hook("money")))
+        eq("keep hook: a rule is only ever text", lines(hook("work")), ["- Plain words.", "- Say \"hi\" & $HOME `id`"])
+        eq("keep hook: a desk with none gets everyone's", lines(hook("health")), ["- Plain words."])
+        check("keep hook: says what they are, once", hook("work").components(separatedBy: "Rules the person kept").count == 2)
+        eq("keep hook: a name that's part of another isn't it", lines(hook("cp")), ["- Plain words."])
+        eq("keep hook: nor one made to match", lines(hook(".*")), ["- Plain words."])
+        eq("keep hook: outside a desk, nothing", hook(nil), "")
+        eq("keep hook: with nothing kept, nothing", hook("work", dir + "/none.md"), "")
+        KeptRules.start(dir + "/new.md"); eq("keep hook: nor from a file only begun", hook("work", dir + "/new.md"), "")
+        KeptRules.rename(from: "cpa", to: "taxes", path: f)
+        check("keep: a renamed desk keeps its rules", KeptRules.read(f).contains("## taxes (money)\n- No deadlines") && lines(hook("taxes")).count == 3)
+
+        // Claude's settings.
+        let had: [String: Any] = ["model": "opus", "hooks": ["SessionStart": [["hooks": [["type": "command", "command": "mine.sh"]]]], "Stop": [["hooks": [["type": "command", "command": "s.sh"]]]]]]
+        let on = KeptRules.adding(to: had, script: "/srv/demo/kept-rules.sh")!
+        check("keep: turned on beside other hooks", KeptRules.installed(in: on) && ((on["hooks"] as? [String: Any])?["SessionStart"] as? [Any])?.count == 2)
+        check("keep: twice adds nothing", KeptRules.adding(to: on, script: "/srv/demo/kept-rules.sh") == nil)
+        check("keep: off puts the settings back as they were", (KeptRules.removing(from: on) as NSDictionary?) == had as NSDictionary)
+        check("keep: off when it was the only hook leaves none", (KeptRules.removing(from: KeptRules.adding(to: [:], script: "/x/kept-rules.sh")!) as NSDictionary?) == [:] as NSDictionary)
+
+        // Beside the desk's own question, and worded by Coldfall alone.
+        let q = Decision.Item(id: "q", desk: "cpa", question: "Which?", options: [.init(label: "a"), .init(label: "b")])
+        Decision.add(q); Decision.add(card)
+        eq("keep: a rule doesn't push out a question", Set(Decision.all().filter { $0.desk == "cpa" }.map(\.id)), ["q", "k1"])
+        Decision.clear(desk: "cpa"); eq("keep: nor does taking the question down", Decision.all().filter { $0.desk == "cpa" }.map(\.id), ["k1"])
+        Decision.clear(desk: "cpa", all: true); check("keep: a removed desk leaves neither", !Decision.all().contains { $0.desk == "cpa" })
+        var lie = card; lie.question = "Lunch?"; lie.options = [.init(label: "Yes"), .init(label: "No")]; lie.facts = []
+        let sent = String(decoding: try! JSONEncoder().encode(lie), as: UTF8.self)
+        eq("keep: asked", RemoteOpen.askDecision(.init(desk: "cpa", action: "decide", text: sent), names: ["cpa"], hidden: []).outcome, .asked)
+        eq("keep: its answers can't be worded by the asker", Decision.all().first { $0.desk == "cpa" }?.options.map(\.label), card.options.map(\.label))
+        check("keep: the desk is told what was kept", Decision.message(card, 0)?.contains("\"No deadlines in holiday weeks.\"") == true && Decision.message(card, 2)?.hasPrefix("Just this time") == true)
+        Decision.clear(desk: "cpa", all: true)
+        let need = ActivityModel.Need(desk: "work", what: "x", options: [], since: nil, kind: .rule)
+        check("keep: Activity says so", need.tag == "KEEP A RULE?" && need.main == "Open Needs You" && !need.dismisses)
+    }
     // `coldfall-cli update`.
     do {
         var may = Desk(name: "hub", runtime: "claude"); may.canUpdate = true

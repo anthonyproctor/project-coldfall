@@ -105,6 +105,22 @@ extension Controller {
                 if n == 88 { self.ask.end(); print("still here after closing it hidden: \(self.ask.state)"); exit(0) }
             }
         }
+        // `--keep-selftest <desk>`: that desk's rule to keep, answered "keep it for this desk".
+        if !CommandLine.arguments.contains("--snapshot"),
+           let g = CommandLine.arguments.firstIndex(of: "--keep-selftest"), g + 1 < CommandLine.arguments.count {
+            let desk = CommandLine.arguments[g + 1]
+            var n = 0, at = 0
+            Timer.inEveryMode(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                n += 1
+                if n == 2 { self.openRemotely(desk, show: false) }
+                if n > 120 { print("keep: gave up"); exit(1) }
+                if at == 0, n > 10, let q = Decision.all().first(where: { $0.desk == desk && $0.keep != nil }) { at = n; self.decide(q.id, .pick(0)) }
+                guard at > 0, n == at + 12 else { return }
+                print("keep: card gone \(!Decision.all().contains { $0.keep != nil })\nkeep: told: " + (self.sessions[desk]?.screenText(lines: 6) ?? "").replacingOccurrences(of: "\n", with: ""))
+                exit(0)
+            }
+        }
         // `--decide-selftest <desk>`: the presses on that desk's decisions
         // (coldfall-cli decide, asked from outside), printing each step.
         if !CommandLine.arguments.contains("--snapshot"),

@@ -14,10 +14,10 @@ extension Controller {
 
         let a = NSAlert()
         a.messageText = "Remove Project Coldfall's files?"
-        let doneOn = DoneSignal.isInstalled, guardOn = EditGuard.installedAnywhere(desks: desks)
-        let body = Uninstall.summary(items: items, recorders: recorders, doneHook: doneOn, editGuard: guardOn)
+        let doneOn = DoneSignal.isInstalled, guardOn = EditGuard.installedAnywhere(desks: desks), rulesOn = KeptRules.installedAnywhere(desks: desks)
+        let body = Uninstall.summary(items: items, recorders: recorders, doneHook: doneOn, editGuard: guardOn, keptRules: rulesOn)
         a.informativeText = body
-        if items.isEmpty && recorders.isEmpty && !doneOn && !guardOn {
+        if items.isEmpty && recorders.isEmpty && !doneOn && !guardOn && !rulesOn {
             a.addButton(withTitle: "OK")
             a.runModal(); return
         }
@@ -42,6 +42,11 @@ extension Controller {
 
     @objc func openChangelog() {
         NSWorkspace.shared.open(URL(string: "https://github.com/anthonyproctor/project-coldfall/blob/main/CHANGELOG.md")!)
+    }
+    /// The rules kept from corrections (KeptRules), in the reader to read or change.
+    @objc func openKeptRules() {
+        if !FileManager.default.fileExists(atPath: KeptRules.path) { KeptRules.start() }
+        openReader(URL(fileURLWithPath: KeptRules.path))
     }
     @objc func openUpdate() {
         guard let root = SelfUpdate.sourceRoot else {

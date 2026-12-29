@@ -686,7 +686,7 @@ extension Controller {
         }
         // An installed done hook is brought up to this version's script (it
         // now passes on why an agent is waiting). Never in a snapshot.
-        if !CommandLine.arguments.contains("--snapshot") { DoneSignal.refreshScript(); EditGuard.refreshScript() }
+        if !CommandLine.arguments.contains("--snapshot") { DoneSignal.refreshScript(); EditGuard.refreshScript(); KeptRules.refreshScript() }
         peek.onGo = { [weak self] d in
             guard let self, let i = self.deskIndex(d) else { return }
             self.show(i)

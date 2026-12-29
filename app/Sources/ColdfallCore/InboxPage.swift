@@ -605,9 +605,10 @@ function back(d) { const s = dstate[d.id]; if (s && s.timer) clearTimeout(s.time
 function decisionCard(d, inDesk) {
   const c = el("div", "ask"), s = dstate[d.id];
   const who = el("div", "who");
-  who.append(el("b", "", d.desk), el("span", "muted", "needs a decision · " + ago(d.time)));
+  who.append(el("b", "", d.desk), el("span", "muted", (d.keep ? "wants to keep a rule · " : "needs a decision · ") + ago(d.time)));
   c.append(who, el("div", "dq", d.question));
   if (d.facts.length) { const u = el("ul", "df"); for (const f of d.facts) u.append(el("li", "", f)); c.append(u); }
+  if (d.keep) c.append(el("div", "muted", "The rule it would keep:"), el("div", "dwill", d.keep));
   const opts = el("div", "dopts"), foot = el("div", "act");
   const b = (box, cls, text, f) => { const x = el("button", cls, text); x.onclick = f; box.append(x); return x; };
   if (!s) {
@@ -630,9 +631,9 @@ function decisionCard(d, inDesk) {
   return c;
 }
 function deskDecision() {
-  const box = $("deskdecision"), d = decisions.find(x => x.desk === current);
+  const box = $("deskdecision");
   box.textContent = "";
-  if (d) box.append(decisionCard(d, true));
+  for (const d of decisions) if (d.desk === current) box.append(decisionCard(d, true));
 }
 
 // What desks asked for in their own words (coldfall-cli notify), above the list.

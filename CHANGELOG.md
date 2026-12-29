@@ -10,6 +10,10 @@ opens this file.
 
 ### Added
 
+- **Keep a correction, so you only make it once.** When you correct a Claude desk, it can ask in Needs You or on the phone page whether to
+  keep that as a rule: for itself, for every desk, or just this time. Coldfall keeps the rules, not the agent. They're in one file you can
+  read and change (Desks, Rules You Kept), and a desk gets its own each time it starts and after its conversation is summarised. One you
+  turn down isn't asked about again. Off until you turn it on in Settings, Agents. Desks ask with `coldfall-cli keep`.
 - **Update Coldfall without being at the Mac.** `coldfall-cli update` does what Update and relaunch does, even with the screen locked, so
   you can have it done from your phone. It never ends a desk: if one wouldn't keep running, or a file isn't saved, it says so and changes
   nothing, and a build that fails leaves Coldfall as it was. A desk can do it only if you add `can_update = true` to its entry in
@@ -23,6 +27,11 @@ opens this file.
   starts them and stays while Coldfall updates, quits or crashes. It counts as Coldfall, so it asks for nothing new, and it leaves when
   no desk needs it. Desks already running need one more restart to move over. Only in a build signed with a certificate
   (`scripts/make-signing-cert.sh`); others work as before.
+
+### Fixed
+
+- **A desk whose script calls it something else can ask and remind.** `decide` and `notify` now know a desk by its conversation's title too
+  (`conversation` in `desks.toml`), where they used to say there was no such desk.
 
 ## [0.3.96] - 2026-12-28
 

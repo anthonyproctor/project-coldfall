@@ -44,7 +44,16 @@ extension Controller {
                 self.decisionWork[q.id] = nil
                 self.decisionState[q.id] = nil
                 // Asked again meanwhile, or taken down: this answer is for neither.
-                if Decision.all().contains(q), let text = Decision.message(q, n) {
+                if q.keep != nil {
+                    // Kept whether or not the desk can be told now: it gets it at its next start.
+                    if Decision.all().contains(q), let text = Decision.message(q, n) {
+                        if let why = KeptRules.settle(q, n, desks: self.desks) { self.decisionNotes[q.id] = "Not kept. " + why } else {
+                            _ = self.inboxSend(q.desk, text: text)
+                            Decision.clear(desk: q.desk, id: q.id)
+                            self.forgetDecision(q.id)
+                        }
+                    }
+                } else if Decision.all().contains(q), let text = Decision.message(q, n) {
                     let a = self.inboxSend(q.desk, text: text)
                     if a.outcome == .sent {
                         Decision.clear(desk: q.desk, id: q.id)
@@ -66,8 +75,12 @@ extension Controller {
 
     func serveDecide(_ r: RemoteOpen.Request) {
         guard RemoteOpen.claim(r) else { return }
+        if let k = r.text.flatMap({ try? JSONDecoder().decode(Decision.Item.self, from: Data($0.utf8)) })?.keep,
+           let d = desks.first(where: { $0.name == r.desk }), let why = KeptRules.refusal(k, desk: d, on: KeptRules.isOn(for: d)) {
+            RemoteOpen.answer(r, .init(.empty, why)); return
+        }
         let a = RemoteOpen.askDecision(r, names: desks.map(\.name), hidden: Set(desks.filter(\.hidden).map(\.name)))
-        if a.outcome == .asked, ui.notifyDesks, let q = Decision.all().first(where: { $0.desk == r.desk }) {
+        if a.outcome == .asked, ui.notifyDesks, let q = Decision.all().first(where: { $0.desk == r.desk && r.text?.contains($0.id) == true }), q.keep == nil {
             notifier.notice(id: "decision." + r.desk, title: "\(r.desk) needs a decision", body: q.question)
         }
         if a.outcome == .cleared { notifier.clear(id: "decision." + r.desk) }

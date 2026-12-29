@@ -35,6 +35,9 @@ public enum Decision {
         /// The recommended one, by its place.
         public var best: Int?
         public var time: Double
+        /// Set when it asks to keep a correction (KeptRules). It has its own
+        /// place beside the desk's other question.
+        public var keep: KeptRules.Rule?
         public init(id: String = String(UUID().uuidString.prefix(8)).lowercased(), desk: String, question: String, facts: [String] = [],
                     options: [Option], best: Int? = nil, time: Double = Date().timeIntervalSince1970) {
             self.id = id; self.desk = desk; self.question = question; self.facts = facts
@@ -124,6 +127,7 @@ public enum Decision {
     /// What is typed into the desk for this answer.
     public static func message(_ d: Item, _ option: Int) -> String? {
         guard d.options.indices.contains(option) else { return nil }
+        if d.keep != nil { return KeptRules.message(d, option) }
         var m = "My answer to \"\(d.question)\": \(d.options[option].label)."
         if d.options[option].confirm != nil { m += " I read exactly what you showed me with it, and this covers only that." }
         return m + " If anything about it has changed since you asked, ask me again first. (decision \(d.id))"
@@ -155,14 +159,15 @@ public enum Decision {
     /// Put one up, in place of the desk's last.
     public static func add(_ d: Item, now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
-        save(load(now).filter { $0.desk != d.desk } + [d])
+        save(load(now).filter { $0.desk != d.desk || ($0.keep == nil) != (d.keep == nil) } + [d])
     }
 
-    /// Take down a desk's, or only the one with this id. False when there was none.
+    /// Take down a desk's own question (`all`: a rule to keep too), or only
+    /// the one with this id. False when there was none.
     @discardableResult
-    public static func clear(desk: String, id: String? = nil, now: Date = Date()) -> Bool {
+    public static func clear(desk: String, id: String? = nil, all: Bool = false, now: Date = Date()) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        let items = load(now), rest = items.filter { $0.desk != desk || (id != nil && $0.id != id) }
+        let items = load(now), rest = items.filter { $0.desk != desk || (id != nil ? $0.id != id : !all && $0.keep != nil) }
         guard rest.count != items.count else { return false }
         save(rest)
         return true
@@ -171,8 +176,8 @@ public enum Decision {
     public static func rename(from old: String, to new: String, now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
         var items = load(now)
-        guard let i = items.firstIndex(where: { $0.desk == old }) else { return }
-        items[i].desk = new
+        guard items.contains(where: { $0.desk == old }) else { return }
+        for i in items.indices where items[i].desk == old { items[i].desk = new }
         save(items)
     }
 }

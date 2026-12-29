@@ -161,6 +161,11 @@ that has its own identifier, executable name, `LSEnvironment` home and `DWSource
 core, `Controller+Decisions.swift` in the app); `--feed-decision ask|confirm|sending` with `--terminal out.txt --feed` snapshots its cards.
 `--decide-selftest <desk>` (a throwaway home, questions asked from outside with the CLI) does the presses for real and quits.
 
+`coldfall-cli keep --from <desk> "rule" --said "their words"` asks to keep a correction (see `KeptRules` in the core): a decision with a rule
+in it, kept in `rules.md` beside desks.toml and handed to a desk by a SessionStart hook (`coldfall-cli rules [<desk>|on|off]`, off until
+turned on). `--feed-keep` with `--terminal out.txt --feed` snapshots the card; `--keep-selftest <desk>` answers one for real in a throwaway
+home. Never turn it on or keep a rule in the real home from a test.
+
 `coldfall-cli attach <desk>` shows a held desk in the terminal it runs in, beside Coldfall's own (see `Holder.Driver`
 in the core: the agent draws for whichever terminal typed last; `Ctrl-\` leaves). It needs a real terminal: try it with a short
 throwaway `COLDFALL_HOLDER_DIR`, `coldfall-holder attach` and the CLI each in a pty from a script, never against a real desk.

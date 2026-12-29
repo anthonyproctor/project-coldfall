@@ -538,6 +538,7 @@ case "notify":
     if rest.contains("--list") {
         out(Notice.all().map { ["desk": $0.desk, "text": $0.text, "time": $0.time] as [String: Any] }); exit(0)
     }
+    from = from.map { CloseDesk.own($0, in: DeskConfig.load())?.name ?? $0 }
     let clearing = rest.contains("--clear")
     rest.removeAll { $0 == "--clear" }
     let text = rest.joined(separator: " ")
@@ -558,6 +559,36 @@ case "notify":
     print(a.message)
     exit(a.outcome == .noticed || a.outcome == .cleared ? 0 : 1)
 
+case "keep":
+    // A desk asking to keep a correction as a rule (see KeptRules): a card in
+    // Needs You. Exit 0 when Coldfall has it, 2 when it can't be asked.
+    switch KeptRules.parse(Array(args.dropFirst())) {
+    case .wrong(let why): print(why + "\n" + KeptRules.usage); exit(2)
+    case .ask(let who, let rule):
+        guard let app = RemoteOpen.status() else { print("Project Coldfall isn't running, so nobody was asked."); exit(1) }
+        guard app.keepsRules == true else { print("The Coldfall that's running is too old to keep rules. Update it first; nothing was asked."); exit(1) }
+        let desk = CloseDesk.own(who, in: DeskConfig.load())?.name ?? who
+        guard let j = try? JSONEncoder().encode(KeptRules.card(rule, desk: desk)),
+              let a = remote(RemoteOpen.Request(desk: desk, action: "decide", text: String(decoding: j, as: UTF8.self))) else { exit(1) }
+        print(a.message)
+        exit(a.outcome == .asked ? 0 : 2)
+    }
+
+case "rules":
+    // The rules kept: all of them, one desk's as it gets them, or the hook on or off.
+    let desks = DeskConfig.load()
+    switch args.count > 1 ? args[1] : "" {
+    case "on":  KeptRules.install(desks: desks).forEach { print($0) }
+    case "off": KeptRules.uninstall(desks: desks).forEach { print($0) }
+    case "":
+        out(["on": KeptRules.isInstalled, "file": KeptRules.path])
+        print(KeptRules.read())
+    case let n:
+        guard let d = CloseDesk.own(n, in: desks) else { print("There's no desk called \"\(n)\"."); exit(1) }
+        let r = KeptRules.rules(for: d)
+        out(["desk": d.name, "everyDesk": r.every, "own": r.own])
+    }
+
 case "decide":
     // A desk asking for a decision: a question, its facts, two to four
     // answers and the one it would pick, shown in Needs You as buttons.
@@ -567,8 +598,10 @@ case "decide":
     case .wrong(let why): print(why + "\n" + Decision.usage); exit(2)
     case .list:
         out(Decision.all().map { ["desk": $0.desk, "id": $0.id, "question": $0.question, "options": $0.options.map(\.label), "time": $0.time] as [String: Any] }); exit(0)
-    case .clear(let d): req = RemoteOpen.Request(desk: d, action: "undecide")
-    case .ask(let q):
+    case .clear(let d): req = RemoteOpen.Request(desk: CloseDesk.own(d, in: DeskConfig.load())?.name ?? d, action: "undecide")
+    case .ask(var q):
+        // A desk may know itself by its conversation's title ("money" for cpa).
+        q.desk = CloseDesk.own(q.desk, in: DeskConfig.load())?.name ?? q.desk
         guard let j = try? JSONEncoder().encode(q) else { print("That couldn't be asked."); exit(1) }
         req = RemoteOpen.Request(desk: q.desk, action: "decide", text: String(decoding: j, as: UTF8.self))
     }
@@ -853,6 +886,9 @@ default:
       hosts              ssh hosts and Tailscale machines that could become desks
       connector          what the Family Connector has waiting (counts and ids, no words)
       open <desk> [--show]  start a desk in the running Coldfall, as a click does
+      keep --from <desk> "the rule" [--said "their words"]
+                         ask in Needs You whether to keep a correction as a rule
+      rules [<desk>|on|off]  the rules kept, or whether desks get them
       update             update Coldfall and relaunch it, as the button does; running desks keep running
                          (only when the person asks; --check only looks, --status how the last one ended, --no-pull;
                          exit 0 updated, 3 still going, 4 not allowed; see can_update)

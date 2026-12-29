@@ -121,6 +121,9 @@ extension Controller {
         let sch = NSMenuItem(title: "Schedules…", action: #selector(openSchedules), keyEquivalent: "")
         sch.target = self
         deskMenu.addItem(sch)
+        let kr = NSMenuItem(title: "Rules You Kept…", action: #selector(openKeptRules), keyEquivalent: "")
+        kr.target = self
+        deskMenu.addItem(kr)
         let cv = NSMenuItem(title: "Conversations…", action: #selector(openConversations), keyEquivalent: "h")
         cv.keyEquivalentModifierMask = [.command, .shift]
         cv.target = self

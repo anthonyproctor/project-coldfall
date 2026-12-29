@@ -694,6 +694,11 @@ extension Controller {
                         list.insert(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: b.question, prompt: nil, tail: "x", unread: "",
                                                    decision: .init(item: b, state: next == "confirm" ? .confirming(0) : .asking)), at: 1)
                     }
+                    // `--feed-keep`: plus a made-up correction to keep as a rule (coldfall-cli keep).
+                    if CommandLine.arguments.contains("--feed-keep"), let o = me.desks.first(where: { $0.runtime != "shell" }) {
+                        let k = KeptRules.card(.init(text: "Never set a deadline in a week with a holiday in it.", said: "don't set deadlines in holiday weeks"), desk: o.name, id: "k")
+                        list.insert(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: k.question, prompt: nil, tail: "x", unread: "", decision: .init(item: k)), at: 0)
+                    }
                     // `--feed-pr`: plus a made-up pull request with a failing check, from the first agent desk.
                     if CommandLine.arguments.contains("--feed-pr"), let o = me.desks.first(where: { $0.runtime != "shell" }),
                        let p = PullRequest.parse(#"{"number":12,"title":"Cart totals round once, at the end","state":"OPEN","isDraft":false,"url":"https://example.com/pr/12","reviewDecision":"CHANGES_REQUESTED","headRefOid":"abc123","statusCheckRollup":[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"test (macOS)","status":"COMPLETED","conclusion":"FAILURE"}]}"#),

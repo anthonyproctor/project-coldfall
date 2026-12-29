@@ -133,10 +133,10 @@ public enum Uninstall {
 
     /// What the alert says, built here so the wording is testable.
     public static func summary(items: [Item], recorders: [String], doneHook: Bool = false,
-                               editGuard: Bool = false) -> String {
+                               editGuard: Bool = false, keptRules: Bool = false) -> String {
         var body = "Your agents are not touched. Claude Code, Codex and the rest keep their logins, "
                  + "conversations, settings and hooks, and work from a terminal exactly as before.\n\n"
-        guard !items.isEmpty || !recorders.isEmpty || doneHook || editGuard else {
+        guard !items.isEmpty || !recorders.isEmpty || doneHook || editGuard || keptRules else {
             return body + "There is nothing of Coldfall's left to remove."
         }
         body += "This deletes:\n"
@@ -152,6 +152,9 @@ public enum Uninstall {
         if editGuard {
             body += "\nand takes Coldfall's edit guard out of Claude Code's hooks (the two that run "
                   + "around each edit), leaving every other hook there.\n"
+        }
+        if keptRules {
+            body += "\nand takes the one that hands desks the rules you kept out of Claude Code's hooks. The rules go with the files above.\n"
         }
         return body + "\nYour desk list goes with it. Afterwards, quit Project Coldfall and drag it to the Trash."
     }
@@ -185,6 +188,9 @@ public enum Uninstall {
         log += EditGuard.uninstall(desks: desks, home: home,
                                    script: (configRoot as NSString).appendingPathComponent(EditGuard.marker))
             .map { labelled("edit guard", $0) }
+        log += KeptRules.uninstall(desks: desks, home: home,
+                                   script: (configRoot as NSString).appendingPathComponent(KeptRules.marker))
+            .map { labelled("kept rules", $0) }
         for root in [configRoot, dataRoot] where FileManager.default.fileExists(atPath: root) {
             do {
                 try FileManager.default.removeItem(atPath: root)
