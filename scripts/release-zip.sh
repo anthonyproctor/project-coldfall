@@ -35,7 +35,7 @@ ditto "$SRC" "$work/$name"
 app="$work/$name"
 
 /usr/libexec/PlistBuddy -c "Delete :DWSourceRoot" "$app/Contents/Info.plist" 2>/dev/null || true
-for bin in "$app"/Contents/MacOS/*; do strip -S "$bin" 2>/dev/null; done
+for bin in "$app"/Contents/MacOS/* "$app"/Contents/Helpers/*/Contents/MacOS/*; do strip -S "$bin" 2>/dev/null; done
 xattr -cr "$app"
 codesign --force --deep -s - "$app" >/dev/null 2>&1
 codesign --verify --deep --strict "$app"

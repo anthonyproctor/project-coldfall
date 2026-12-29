@@ -8,6 +8,14 @@ opens this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An update no longer cuts desks off from your home network.** macOS lets a desk reach a TV, a Pi or a printer only while the app that
+  started it is open, so every update left running desks blocked until each was restarted. A small background app, Coldfall Desks, now
+  starts them and stays while Coldfall updates, quits or crashes. It counts as Coldfall, so it asks for nothing new, and it leaves when
+  no desk needs it. Desks already running need one more restart to move over. Only in a build signed with a certificate
+  (`scripts/make-signing-cert.sh`); others work as before.
+
 ## [0.3.96] - 2026-12-28
 
 Desks can leave you reminders again, and Settings and themes behave.

@@ -36,6 +36,7 @@ let package = Package(
         .executable(name: "coldfall-cli", targets: ["ColdfallCLI"]),
         .executable(name: "coldfall-holder", targets: ["ColdfallHolder"]),
         .executable(name: "coldfall-hub", targets: ["ColdfallHub"]),
+        .executable(name: "coldfall-keeper", targets: ["ColdfallKeeper"]),
         .executable(name: "coldfall-test", targets: ["ColdfallTests"]),
     ],
     dependencies: [
@@ -77,6 +78,9 @@ let package = Package(
         // Keeps a desk's agent running when the app quits (see Holder). Core
         // only: it runs outside the app and draws nothing.
         .executableTarget(name: "ColdfallHolder", dependencies: ["ColdfallCore"]),
+        // What held desks answer to instead of the app, so an update doesn't
+        // cut them off from the home network (see Keeper).
+        .executableTarget(name: "ColdfallKeeper", dependencies: ["ColdfallCore"]),
         // The phone page on an always-on machine (the mini PC): its own desks
         // in tmux, plus the Mac's while the Mac answers. Core only, for Linux.
         .executableTarget(name: "ColdfallHub", dependencies: ["ColdfallCore"]),

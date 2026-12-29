@@ -150,32 +150,23 @@ func attach() -> Never {
     }
 }
 
-/// Start `serve` detached: its own session, no terminal, quiet.
+/// Start `serve`, through the keeper when Coldfall says there is one, so the
+/// desk answers to that and not to a Coldfall that will quit. It may still be
+/// opening, so it gets a moment; then the holder is started from here, as
+/// before there was one.
 func startHolder() {
-    let me = Bundle.main.executablePath ?? args[0]
-    var attr: posix_spawnattr_t?
-    posix_spawnattr_init(&attr)
-    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
-    var fa: posix_spawn_file_actions_t?
-    posix_spawn_file_actions_init(&fa)
-    for target: Int32 in [0, 1, 2] {
-        posix_spawn_file_actions_addopen(&fa, target, "/dev/null", target == 0 ? O_RDONLY : O_WRONLY, 0)
+    let env = ProcessInfo.processInfo.environment
+    if env[Keeper.envKey] == "1" {
+        let ask = Keeper.Ask(action: "start", desk: desk, program: program, env: env, cwd: FileManager.default.currentDirectoryPath)
+        for _ in 0..<40 {
+            if let r = Keeper.ask(ask) {
+                if r.ok { return }
+                break
+            }
+            usleep(100_000)
+        }
     }
-    // Through a shell that backgrounds it and exits at once, so the holder
-    // belongs to launchd from its first moment rather than to this attach
-    // (and through it to Coldfall). A holder left under the app was part of
-    // the app's process tree: anything that ended that tree, a cleanup
-    // script or a force quit, took every held desk with it, which is the
-    // one thing a holder exists to prevent.
-    let argv = ["/bin/sh", "-c", "\"$0\" \"$@\" &", me, "serve", desk, "--"] + program
-    var cargs = argv.map { strdup($0) } + [nil]
-    var pid: pid_t = 0
-    let rc = posix_spawn(&pid, "/bin/sh", &fa, &attr, &cargs, environ)
-    for p in cargs { free(p) }
-    posix_spawn_file_actions_destroy(&fa)
-    posix_spawnattr_destroy(&attr)
-    // The shell is gone as soon as it has started the holder: collect it.
-    if rc == 0, pid > 0 { var st: Int32 = 0; while waitpid(pid, &st, 0) < 0 && errno == EINTR {} }
+    Holder.launch(holder: Bundle.main.executablePath ?? args[0], desk: desk, program: program)
 }
 
 // MARK: - serve

@@ -104,6 +104,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
        doesn't ask at all: it kills the program (SIGABRT, exit 134) the moment
        it opens the mic. A meeting recorder run from a desk died that way. -->
   <key>NSMicrophoneUsageDescription</key> <string>Programs you run in a desk, such as recorders or voice tools, can use the microphone.</string>
+  <key>NSLocalNetworkUsageDescription</key> <string>Programs you run in a desk can reach devices on your home network, such as a TV, a Pi or a printer.</string>
   <key>NSCameraUsageDescription</key>     <string>Programs you run in a desk can use the camera.</string>
   <!-- Where this bundle was built from, so the app can rebuild and update
        itself without the user opening a terminal. Absent in a bundle shipped
@@ -117,6 +118,19 @@ PLIST
 if [ -f ../assets/AppIcon.icns ]; then
   cp ../assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
+
+# Coldfall Desks: what held desks answer to (see Keeper in ColdfallCore). It
+# has Coldfall's own identifier on purpose, so what macOS lets Coldfall do
+# holds for the desks it starts, and no Dock icon.
+KEEP="$APP/Contents/Helpers/Coldfall Desks.app/Contents"
+mkdir -p "$KEEP/MacOS" "$KEEP/Resources"
+cp .build/release/coldfall-keeper .build/release/coldfall-holder "$KEEP/MacOS/"
+cp "$APP/Contents/Info.plist" "$KEEP/Info.plist"
+for e in "Set :CFBundleName Coldfall Desks" "Set :CFBundleDisplayName Coldfall Desks" "Set :CFBundleExecutable coldfall-keeper" \
+         "Add :LSUIElement bool true" "Delete :DWSourceRoot" "Delete :DWBuiltAt"; do
+  /usr/libexec/PlistBuddy -c "$e" "$KEEP/Info.plist"
+done
+[ ! -f "$APP/Contents/Resources/AppIcon.icns" ] || cp "$APP/Contents/Resources/AppIcon.icns" "$KEEP/Resources/"
 
 # Ad-hoc signature. Without it macOS nags on every launch; with it the app runs
 # on the machine that built it. Not a substitute for a Developer ID for

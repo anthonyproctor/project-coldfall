@@ -120,9 +120,9 @@ extension Controller {
                 if installed[bin] == nil { installed[bin] = DeskConfig.which(bin).map(AgentBuild.resolve) }
                 if let path = installed[bin], let b = AgentBuild.check(roots: pids, procs: procs, installed: path) { behind[name] = b }
             }
-            let app = LocalNetwork.responsible(for: getpid())
+            let app = LocalNetwork.responsible(for: getpid()), keeper = Keeper.pid()
             let cut = Set(heldNames.filter { name in
-                Holder.heldPid(desk: name).map { LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: $0), app: app) } ?? false
+                Holder.heldPid(desk: name).map { LocalNetwork.cutOff(desk: LocalNetwork.responsible(for: $0), app: app, keeper: keeper) } ?? false
             })
             // Only while an update left desks to restart.
             let ps = pending.isEmpty ? "" : LocalNetwork.readCommands()

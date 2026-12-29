@@ -3555,6 +3555,39 @@ do {
     check("local network: another Coldfall's desk is cut off", LocalNetwork.cutOff(desk: 4242, app: 99))
     check("local network: unknown is never cut off",
           !LocalNetwork.cutOff(desk: nil, app: 99) && !LocalNetwork.cutOff(desk: 4242, app: nil))
+    check("local network: a desk the keeper started isn't cut off, whichever Coldfall this is",
+          !LocalNetwork.cutOff(desk: 7, app: 99, keeper: 7) && LocalNetwork.cutOff(desk: 4242, app: 99, keeper: 7))
+    eq("local network: said before an update", LocalNetwork.keptThroughUpdate(["tv"]), "tv keeps running through this, home network included.")
+
+    // The keeper (Keeper), in a throwaway folder: starts what it's asked to, once per folder, and leaves.
+    do {
+        let kr = "/tmp/cfk-\(getpid())"
+        defer { try? FileManager.default.removeItem(atPath: kr) }
+        var started: [Keeper.Ask] = []
+        let left = DispatchSemaphore(value: 0)
+        eq("keeper: none there", Keeper.pid(root: kr), nil)
+        Thread.detachNewThread { Keeper.serve(root: kr, idle: 1.5) { started.append($0); return $0.desk != "bad" }; left.signal() }
+        for _ in 0..<40 where Keeper.pid(root: kr) == nil { usleep(50_000) }
+        eq("keeper: says who it is", Keeper.pid(root: kr), getpid())
+        var second = false
+        Keeper.serve(root: kr, idle: 60) { _ in second = true; return true }
+        check("keeper: a second one in the same folder leaves at once", !second && Keeper.pid(root: kr) == getpid())
+        let big = Keeper.Ask(action: "start", desk: "my desk", program: ["/bin/zsh", "-l"], env: ["A": "b=c\nd", "BIG": String(repeating: "x", count: 300_000)], cwd: "/srv/demo")
+        eq("keeper: starts a desk", Keeper.ask(big, root: kr)?.ok, true)
+        check("keeper: with its program, folder and whole environment", started == [big])
+        eq("keeper: says when it couldn't", Keeper.ask(.init(action: "start", desk: "bad", program: ["/bin/zsh"]), root: kr)?.ok, false)
+        eq("keeper: no desk, no start", Keeper.ask(.init(action: "start", program: ["/bin/zsh"]), root: kr)?.why, "no desk")
+        eq("keeper: only a whole path is a program", Keeper.ask(.init(action: "start", desk: "a", program: ["zsh"]), root: kr)?.why, "no program")
+        var newer = Keeper.Ask(action: "start", desk: "a", program: ["/bin/zsh"]); newer.version = Keeper.version + 1
+        eq("keeper: an older one says so to a newer Coldfall", Keeper.ask(newer, root: kr)?.why, "asked by a newer Coldfall")
+        eq("keeper: and starts none of those", started.count, 2)
+        if let fd = Holder.connect(Keeper.socketPath(kr)) { _ = "nonsense!".withCString { write(fd, $0, 9) }; close(fd) }
+        eq("keeper: nonsense doesn't stop it", Keeper.pid(root: kr), getpid())
+        eq("keeper: isn't mistaken for a held desk", Holder.held(root: kr), [])
+        check("keeper: leaves once nothing is held", left.wait(timeout: .now() + 8) == .success && Keeper.pid(root: kr) == nil)
+        eq("keeper: a copy is named for what's in it", Keeper.fingerprint([Data("a".utf8)]) == Keeper.fingerprint([Data("a".utf8)]), true)
+        check("keeper: and a different one differently", Keeper.fingerprint([Data("a".utf8), Data("b".utf8)]) != Keeper.fingerprint([Data("ab".utf8)]))
+    }
     let cutMenu = DeskMenu.items(runtime: "claude", running: true, hidden: false, canReveal: false,
                                  canMakeDefault: false, hasInventory: false, hasMcp: false, pinned: false, cutOff: true)
     eq("local network: a cut-off desk offers Restart, just above Stop",

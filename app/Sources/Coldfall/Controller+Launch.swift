@@ -720,8 +720,14 @@ extension Controller {
             // A held desk carries on through the relaunch, so it isn't named.
             (self?.sessions.filter { $0.value.started && !$0.value.isHeld }.map(\.key)) ?? []
         }
+        SelfUpdate.keptDesks = { [weak self] in
+            guard let k = Keeper.pid() else { return [] }
+            return (self?.sessions.values.filter { $0.started && $0.isHeld && $0.desk.host == nil } ?? []).map(\.desk.name)
+                .filter { Holder.heldPid(desk: $0).flatMap(LocalNetwork.responsible) == k }
+        }
         SelfUpdate.heldDesks = { [weak self] in
-            let h = (self?.sessions.values.filter { $0.started && $0.isHeld && $0.desk.host == nil } ?? []).map(\.desk)
+            let kept = Set(SelfUpdate.keptDesks())
+            let h = (self?.sessions.values.filter { $0.started && $0.isHeld && $0.desk.host == nil && !kept.contains($0.desk.name) } ?? []).map(\.desk)
             return (h.map(\.name), h.filter { $0.runtime != "shell" && ($0.resumesItself || $0.fresh != nil) }.map(\.name))
         }
         SelfUpdate.restartLater = { [weak self] names in

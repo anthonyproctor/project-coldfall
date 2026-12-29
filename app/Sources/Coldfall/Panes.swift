@@ -371,8 +371,9 @@ final class Pane {
             held = true
             heldDesk = desk.name
             if hold == .fresh, let command { paintStarting(desk: desk, command: command) }
+            KeeperHost.ensure()
             terminal.start(executable: holder, args: ["attach", desk.name, "--", "/bin/zsh", "-l"], desk: desk,
-                           extraEnv: ["COLDFALL_HOLDER_DIR=\(Holder.root)"], held: desk.name)
+                           extraEnv: ["COLDFALL_HOLDER_DIR=\(Holder.root)"] + (KeeperHost.available ? ["\(Keeper.envKey)=1"] : []), held: desk.name)
             // Already running: it carries on where it was, nothing to type.
             if hold == .reattach { return }
             typeLaunch(desk: desk, command: command)

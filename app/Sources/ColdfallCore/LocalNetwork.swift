@@ -35,9 +35,11 @@ public enum LocalNetwork {
     /// Whether a desk whose held shell answers to `desk` has lost the local
     /// network, when this Coldfall answers to `app`. Unknown is not cut off:
     /// a wrong "restart" is worse than none.
-    public static func cutOff(desk: Int32?, app: Int32?) -> Bool {
+    /// A desk that answers to the running keeper (see Keeper) isn't cut off,
+    /// whichever Coldfall this is.
+    public static func cutOff(desk: Int32?, app: Int32?, keeper: Int32? = nil) -> Bool {
         guard let d = desk, let a = app else { return false }
-        return d != a
+        return d != a && d != keeper
     }
 
     /// Beside the desk's name.
@@ -67,6 +69,10 @@ public enum LocalNetwork {
         let names = ListFormatter.localizedString(byJoining: held)
         return "\(names) \(one ? "keeps" : "keep") running, but macOS then cuts \(one ? "it" : "them") off from devices on your "
             + "home network (a TV, a Pi, a printer) until \(one ? "it's" : "each is") restarted. The internet still works."
+    }
+    /// The same, for desks that answer to the keeper.
+    public static func keptThroughUpdate(_ kept: [String]) -> String {
+        "\(ListFormatter.localizedString(byJoining: kept)) \(kept.count == 1 ? "keeps" : "keep") running through this, home network included."
     }
     public static func restartAfter(_ n: Int) -> String { n == 1 ? "Restart it afterwards, once it's quiet" : "Restart each one afterwards, once it's quiet" }
 

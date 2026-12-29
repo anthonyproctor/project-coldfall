@@ -219,8 +219,10 @@ script that reads a line and prints a reply), never against real desks.
 context menu cannot be captured in an offscreen snapshot, so its order,
 wording and tone are checked there and in the core's tests.
 
-A held desk answers to the Coldfall that started it, and macOS lets its programs on the home network only while
-that Coldfall runs (see `LocalNetwork` in the core: tried 2026-12-20, a kill alone cut a desk off for good). Such a
+A held desk answers to Coldfall Desks (`ColdfallKeeper`; see `Keeper` in the core), a windowless app with Coldfall's own identifier that
+starts every holder and outlives updates: macOS lets a desk's programs on the home network only while what they answer to runs (see
+`LocalNetwork`: tried 2026-12-20 and 12-28). It ships in Contents/Helpers and runs from a copy under holders/keeper. Without it (a bare
+build, an ad hoc signature) a desk answers to the Coldfall that started it, and one that has quit cuts it off for good. Such a
 desk gets a crossed-out Wi-Fi and Restart Desk; `--cutoff-demo <desk>` snapshots the mark.
 
 `COLDFALL_SNAPSHOT_DEBUG=1` prints measured frames with a snapshot.

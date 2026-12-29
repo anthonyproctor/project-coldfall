@@ -76,6 +76,8 @@ enum SelfUpdate {
     /// Desks that keep running through a relaunch, on this Mac, and which of
     /// them come back where they were when restarted.
     static var heldDesks: () -> (all: [String], restartable: [String]) = { ([], []) }
+    /// Desks that keep the home network through it too (see Keeper).
+    static var keptDesks: () -> [String] = { [] }
     /// Remember to restart those once relaunched (LocalNetwork.Pending).
     static var restartLater: ([String]) -> Void = { _ in }
     static var wantsRestart = false
@@ -195,7 +197,12 @@ final class UpdateWindow: NSWindowController {
         again.isHidden = keeps.restartable.isEmpty
         again.state = .off
         running.isHidden = live.isEmpty && !keeps.all.isEmpty
-        if live.isEmpty {
+        let kept = SelfUpdate.keptDesks()
+        if live.isEmpty, !kept.isEmpty {
+            running.isHidden = false
+            running.stringValue = LocalNetwork.keptThroughUpdate(kept.sorted())
+            running.textColor = .secondaryLabelColor
+        } else if live.isEmpty {
             running.stringValue = "No desks are running, so nothing is lost."
             running.textColor = .secondaryLabelColor
         } else {
