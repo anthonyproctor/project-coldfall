@@ -6206,7 +6206,12 @@ do {
     check("close: a reminder isn't an answer", end(note: ("buy milk", 120)) == .waiting)
     check("close: stopped by hand isn't called saved", { if case .closed(let m) = end(running: false, seen: true) { return m.contains("before it confirmed") }; return false }())
     eq("close: sent something else, it stays", end(seen: true).code, 2)
-    check("close: a request the app doesn't know isn't taken for opening the desk", !RemoteOpen.opens(.init(desk: "deals", action: "close")) && RemoteOpen.opens(.init(desk: "deals")))
+// Every action coldfall-cli sends has somewhere to go: `notify` had none in 0.3.94 and 0.3.95.
+    for (a, to) in [(nil, .open), ("open", .open), ("read", .readOrSend), ("send", .readOrSend), ("sleep", .sleep), ("close", .close),
+                    ("notify", .notify), ("unnotify", .notify)] as [(String?, RemoteOpen.Route)] {
+        eq("cli: \(a ?? "no action") goes where it should", RemoteOpen.route(.init(desk: "deals", action: a)), to)
+    }
+    eq("cli: a request the app doesn't know isn't taken for opening the desk", RemoteOpen.route(.init(desk: "deals", action: "dance")), .unknown)
     check("close: an older Coldfall isn't asked at all",
           !RemoteOpen.knowsClose(.init(desks: [.init(name: "deals", running: true, activity: "quiet")]))
           && RemoteOpen.knowsClose(.init(desks: [.init(name: "deals", running: true, activity: "quiet", wrapping: false)])))

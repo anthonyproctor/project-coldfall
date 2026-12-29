@@ -15,15 +15,17 @@ extension Controller {
             lastRemoteServe = now
             checkCloses(now: now)
             for r in RemoteOpen.pending(now: now) {
-                if r.action == "read" || r.action == "send" { serveReadSend(r); continue }
-                if r.action == "sleep" { serveSleep(r); continue }
-                if r.action == "close" { serveClose(r); changed = true; continue }
-                // From a newer coldfall-cli: never taken for "open".
-                guard RemoteOpen.opens(r) else {
+                switch RemoteOpen.route(r) {
+                case .readOrSend: serveReadSend(r); continue
+                case .sleep: serveSleep(r); continue
+                case .close: serveClose(r); changed = true; continue
+                case .notify: serveNotify(r); continue
+                case .unknown:
+                    // From a newer coldfall-cli: never taken for "open".
                     if RemoteOpen.claim(r) { RemoteOpen.answer(r, RemoteOpen.Answer(.empty, "This Coldfall doesn't know how to \(r.action ?? ""). Update it first.")) }
                     continue
+                case .open: break
                 }
-                if r.action == "notify" || r.action == "unnotify" { serveNotify(r); continue }
                 guard RemoteOpen.claim(r) else { continue }
                 let running = Set(sessions.filter { $0.value.started || $0.value.resolving || $0.value.holding }.keys)
                 let a = RemoteOpen.decide(r.desk, names: desks.map(\.name),

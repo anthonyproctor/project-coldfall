@@ -10,6 +10,8 @@ opens this file.
 
 ### Fixed
 
+- **Desks can leave you reminders again.** Since 0.3.94 Coldfall refused every one (`coldfall-cli notify`), so a desk that needed you
+  to click something could only say so in its own window.
 - **Editing a plain terminal desk in Settings no longer turns it into a Claude desk.** The runtime menu had no **shell**, so a desk like
   the one Coldfall starts with showed a blank runtime, and changing only its folder saved it as Claude. The menu has it now, and a
   runtime written by hand in `desks.toml` is shown and kept too.

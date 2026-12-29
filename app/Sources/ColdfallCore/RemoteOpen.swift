@@ -202,9 +202,21 @@ public enum RemoteOpen {
         return Answer(.started, "Started \(desk) in Coldfall.")
     }
 
-    /// Whether a request is to open its desk. Until 0.3.93 anything the app
-    /// didn't know was taken for that.
-    public static func opens(_ r: Request) -> Bool { r.action == nil || r.action == "open" }
+    /// Where a request goes. Until 0.3.93 anything the app didn't know was
+    /// taken for open. Then the check for that ran before the one for notices,
+    /// so 0.3.94 and 0.3.95 refused every `notify`: one list now, tested
+    /// against everything coldfall-cli sends.
+    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, unknown }
+    public static func route(_ r: Request) -> Route {
+        switch r.action {
+        case nil, "open": return .open
+        case "read", "send": return .readOrSend
+        case "sleep": return .sleep
+        case "close": return .close
+        case "notify", "unnotify": return .notify
+        default: return .unknown
+        }
+    }
     /// Whether the running Coldfall can close desks: it says so by reporting
     /// `wrapping`. An older one would open the desk instead.
     public static func knowsClose(_ s: Status) -> Bool { s.desks.contains { $0.wrapping != nil } }
