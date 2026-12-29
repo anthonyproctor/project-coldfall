@@ -10,51 +10,36 @@ opens this file.
 
 ### Added
 
-- **Markdown files can open in Coldfall.** Finder's Open With now offers Coldfall for `.md` files, and they show in the reader of the
-  Coldfall that's running, without taking the keys from what you're typing. It doesn't make itself the default. A desk can put any file
-  there with `coldfall-cli show <file>`, which doesn't bring Coldfall forward either.
-- **Restart a desk by asking.** `coldfall-cli restart <desk>` restarts it once it's idle: not working, not waiting on you, nothing half
-  typed, no helper or command of its own still running, and quiet for two minutes. It picks its conversation up again, and it works with
-  the Mac locked. A desk may restart itself, desks that let it close them, and any desk when it has `can_update`.
-- **Keep a correction, so you only make it once.** When you correct a Claude desk, it can ask in Needs You or on the phone page whether to
-  keep that as a rule: for itself, for every desk, or just this time. Coldfall keeps the rules, not the agent. They're in one file you can
-  read and change (Desks, Rules You Kept), and a desk gets its own each time it starts and after its conversation is summarised. One you
-  turn down isn't asked about again. Off until you turn it on in Settings, Agents. Desks ask with `coldfall-cli keep`.
-- **Update Coldfall without being at the Mac.** `coldfall-cli update` does what Update and relaunch does, even with the screen locked, so
-  you can have it done from your phone. It never ends a desk: if one wouldn't keep running, or a file isn't saved, it says so and changes
-  nothing, and a build that fails leaves Coldfall as it was. A desk can do it only if you add `can_update = true` to its entry in
-  `desks.toml`. For a Coldfall built from source.
-- **Desks can ask you for a decision.** Instead of a wall of text, a card in Needs You with one question, the facts behind it and two to
-  four answers, the desk's pick first. Press one and the desk is told, with a moment to undo. An answer that sends something or spends
-  money shows exactly what will happen before a second press. If the desk asks something else meanwhile, a press on the old card does
-  nothing. The same cards are on the phone page, and a phone with notifications on gets one. Desks ask with `coldfall-cli decide`.
-- **An update no longer cuts desks off from your home network.** macOS lets a desk reach a TV, a Pi or a printer only while the app that
-  started it is open, so every update left running desks blocked until each was restarted. A small background app, Coldfall Desks, now
-  starts them and stays while Coldfall updates, quits or crashes. It counts as Coldfall, so it asks for nothing new, and it leaves when
-  no desk needs it. Desks already running need one more restart to move over. Only in a build signed with a certificate
-  (`scripts/make-signing-cert.sh`); others work as before.
+- **Desks can ask you for a decision.** A card in Needs You and on the phone page: one question, the facts behind it and two to four
+  answers, the desk's pick first. Press one and the desk is told, with a moment to undo. An answer that sends something or spends money
+  shows exactly what will happen before a second press. Desks ask with `coldfall-cli decide`.
+- **Keep a correction, so you only make it once.** When you correct a Claude desk, it can ask whether to keep that as a rule, for itself
+  or for every desk. The rules are in one file you can read and change (Desks, Rules You Kept), and a desk gets its own each time it
+  starts. Off until you turn it on in Settings, Agents.
+- **Restart a desk by asking.** `coldfall-cli restart <desk>` restarts it once it's idle, and it picks its conversation up again. It works
+  with the Mac locked.
+- **Update Coldfall without being at the Mac.** `coldfall-cli update` does what Update and relaunch does, even with the screen locked, and
+  never ends a desk. A desk can do it only if you add `can_update = true` to its entry in `desks.toml`. For a Coldfall built from source.
+- **Markdown files can open in Coldfall**, from Finder's Open With or with `coldfall-cli show <file>`. It doesn't make itself the default.
+- **An update no longer cuts desks off from your home network.** A small background app, Coldfall Desks, starts them and stays while
+  Coldfall updates or quits. Only in a build signed with a certificate (`scripts/make-signing-cert.sh`), so not yet in the download here.
 
 ### Fixed
 
 - **Messages sent to a Claude desk arrive.** A line of 64 characters or more, sent from the phone, by another desk or by a decision card,
   could sit in Claude's box without being sent, while the phone said Sent: Claude Code took the Enter for part of a paste.
-- **A desk that just started takes messages.** For its first minute Coldfall could say someone was typing in it when nobody was.
 - **The phone says when a message wasn't picked up** instead of leaving "Sent" under it.
-- **The reader shows the tab you're on.** With several files open in a narrow reader, the newest tab could be cut off at the edge.
-- **The phone page takes what you type, and Send sends.** In Safari a tap on Send could do nothing: it closed the keyboard, the button was
-  redrawn under your finger, and the tap was lost. The message box could also vanish for a moment while a desk was busy, taking the
-  keyboard and the next letters with it. Nothing is redrawn under a finger or between letters now.
-- **The phone page keeps your words.** A message that couldn't be sent no longer replaces what you've typed since, moving to another desk
-  right after sending no longer erases your next draft, and half a message is still there when you reopen the app.
-- **The phone page is steadier.** A slow connection no longer shows messages twice, an opened row stays open while a desk works, a card
-  shows up while you're inside a desk, and a photo gets a minute on a slow connection.
-- **A card stays in sight on the Mac.** A desk's question or reminder now shows in the bar at the bottom and on the desk's row until you
-  deal with it. It used to be a banner, gone in seconds.
-- **Safer phone page.** Answering a decision through an always-on machine asks for Face ID like any other answer. Coldfall names and dates
-  each question itself, a Face ID file it can't read still means Face ID is needed, the Mac tells you when a phone is added, and a big
-  upload from someone without your link is refused at once.
-- **A desk whose script calls it something else can ask and remind.** `decide` and `notify` now know a desk by its conversation's title too
-  (`conversation` in `desks.toml`), where they used to say there was no such desk.
+- **A desk that just started takes messages.** For its first minute Coldfall could say someone was typing in it when nobody was.
+- **The phone page takes what you type, and Send sends.** In Safari a tap on Send could do nothing, and the message box could vanish for a
+  moment while a desk was busy, taking the keyboard and the next letters with it.
+- **The phone page keeps your words.** A message that couldn't be sent no longer replaces what you've typed since, and half a message is
+  still there when you reopen the app.
+- **The phone page is steadier on a slow connection.** Messages no longer show twice, and photos get longer to upload.
+- **Safer phone page.** Answering a decision through an always-on machine asks for Face ID, a Face ID file Coldfall can't read still means
+  Face ID is needed, the Mac tells you when a phone is added, and a big upload from someone without your link is refused at once.
+- **A question or reminder stays in sight on the Mac**, in the bar at the bottom and on the desk's row, until you deal with it.
+- **The reader shows the tab you're on**, even with several files open in a narrow reader.
+- **A desk whose script calls it something else can remind you.** `notify` now knows a desk by its conversation's title too.
 
 ## [0.3.96] - 2026-12-28
 
