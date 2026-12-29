@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.97] - 2026-12-29
+
+Messages sent from the phone reach the desk, and desks can ask you for a decision.
+
 ### Added
 
 - **Desks can ask you for a decision.** A card in Needs You and on the phone page: one question, the facts behind it and two to four
@@ -2082,7 +2086,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.96...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.97...HEAD
+[0.3.97]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.96...v0.3.97
 [0.3.96]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.95...v0.3.96
 [0.3.95]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.94...v0.3.95
 [0.3.94]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.93...v0.3.94
