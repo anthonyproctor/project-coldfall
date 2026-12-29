@@ -238,6 +238,14 @@ extension Controller {
         Theme.paint(rail, Theme.ui.sidebar)
         for sl in slots { Theme.paint(sl.view, Theme.ui.sidebar) }
         Theme.paint(center, Theme.ui.sidebar)
+        Theme.paint(readerPane, Theme.ui.editor)
+        if let w = readerWindow { Theme.apply(to: w) }
+        reader.restyle()
+        activity.restyle()
+        // Windows that can be open meanwhile: their text follows by itself,
+        // their background doesn't.
+        settings?.restyle()
+        for w in [meterPanel?.window, welcome?.window] { w?.backgroundColor = Theme.ui.editor }
         tabs.restyle()
         for s in sessions.values { s.applyColor() }
         sidebar.restyle()

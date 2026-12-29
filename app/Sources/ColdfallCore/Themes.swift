@@ -109,6 +109,13 @@ public enum Themes {
         return all.first { $0.id == k } ?? all[0]
     }
 
+    /// Whether the app's appearance (its text, controls, title bars) can be
+    /// left to the Mac: only on "system", and only for a theme with both
+    /// variants. A dark-only one stays dark in the day, and its text must too.
+    public static func followsMac(_ f: Family, mode: String?) -> Bool {
+        (mode ?? "dark").lowercased() == "system" && f.light != nil
+    }
+
     public static func skin(_ f: Family, dark: Bool) -> Skin { dark ? f.dark : (f.light ?? f.dark) }
 
     // MARK: - colour arithmetic

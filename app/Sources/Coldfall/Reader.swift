@@ -141,6 +141,42 @@ final class ReaderView: NSView {
         popBtn.contentTintColor = Theme.ui.dimText
     }
 
+    /// Repaint in the theme now in force: the window around the file, and every
+    /// open file in place, so scroll position, selection and changes not saved
+    /// stay as they are.
+    func restyle() {
+        layer?.backgroundColor = Theme.ui.editor.cgColor
+        updatePopButton()
+        for b in [editBtn, saveBtn, doneBtn, openBtn] { b.contentTintColor = Theme.ui.dimText }
+        let font = Theme.current().font.withSize(13)
+        for t in tabs {
+            if let md = t.view as? MarkdownView { md.restyle(); continue }
+            guard let tv = (t.view as? NSScrollView)?.documentView as? NSTextView else { continue }
+            let ext = t.url.pathExtension.lowercased()
+            if tv.isEditable { tv.typingAttributes[.foregroundColor] = Theme.ui.text; tv.typingAttributes[.font] = font }
+            if let hl = Highlight.attributed(tv.string, ext: ext, font: font) {
+                // Its colours follow light and dark by themselves; a new font doesn't.
+                if tv.font?.fontName != font.fontName { recolour(tv, with: hl) }
+            } else {
+                tv.font = font
+                tv.textColor = Theme.ui.text
+            }
+        }
+        // A tab's fill is fixed when it's drawn, so draw them again, in the new appearance.
+        effectiveAppearance.performAsCurrentDrawingAppearance { rebuildTabs() }
+        updateTools()
+    }
+
+    /// Attributes only, never the text, so undo and the cursor are untouched.
+    private func recolour(_ tv: NSTextView, with hl: NSAttributedString) {
+        guard let storage = tv.textStorage, hl.length == storage.length else { return }
+        storage.beginEditing()
+        hl.enumerateAttributes(in: NSRange(location: 0, length: hl.length)) { attrs, r, _ in
+            storage.setAttributes(attrs, range: r)
+        }
+        storage.endEditing()
+    }
+
     // MARK: - opening
 
     /// Clicked in the tree: a permanent tab.
@@ -701,17 +737,12 @@ extension ReaderView: NSTextViewDelegate {
     }
     @objc fileprivate func editsChanged() {
         rebuildTabs(); updateTools()
-        // The colours follow what's typed: attributes only, never the text,
-        // so undo and the cursor are untouched.
+        // The colours follow what's typed.
         guard let i = activeIndex, let e = tabs[i].edit, let storage = e.tv.textStorage,
               storage.length < 300_000, let f = e.tv.font,
               let hl = Highlight.attributed(e.tv.string, ext: tabs[i].url.pathExtension.lowercased(), font: f),
               hl.length == storage.length else { return }
-        storage.beginEditing()
-        hl.enumerateAttributes(in: NSRange(location: 0, length: hl.length)) { attrs, r, _ in
-            storage.setAttributes(attrs, range: r)
-        }
-        storage.endEditing()
+        recolour(e.tv, with: hl)
         e.tv.typingAttributes = [.font: f, .foregroundColor: Theme.ui.text]
     }
 

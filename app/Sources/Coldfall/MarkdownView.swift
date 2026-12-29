@@ -29,6 +29,8 @@ final class MarkdownView: NSView, WKNavigationDelegate {
     private let web: WKWebView
     private var baseURL: URL
     private var pendingScroll: Double?
+    /// What the page shows, to draw it again in another theme.
+    private var shown = ""
     /// Called for a relative link to another local file.
     var onOpenFile: ((URL) -> Void)?
 
@@ -43,9 +45,8 @@ final class MarkdownView: NSView, WKNavigationDelegate {
         web.navigationDelegate = self
         // The web view paints white before the page arrives, which flashes on
         // a dark theme. Paint the theme's editor colour underneath instead.
-        web.underPageBackgroundColor = Theme.ui.editor
         wantsLayer = true
-        layer?.backgroundColor = Theme.ui.editor.cgColor
+        paintUnder()
 
         addSubview(web)
         NSLayoutConstraint.activate([
@@ -58,7 +59,20 @@ final class MarkdownView: NSView, WKNavigationDelegate {
     }
     required init?(coder: NSCoder) { nil }
 
+    private func paintUnder() {
+        web.underPageBackgroundColor = Theme.ui.editor
+        layer?.backgroundColor = Theme.ui.editor.cgColor
+    }
+
+    /// The same page in the theme now in force, at the same place. Its colours
+    /// are written into the page, so it has to be made again.
+    func restyle() {
+        paintUnder()
+        reload(markdown: shown)
+    }
+
     private func load(_ md: String) {
+        shown = md
         let ui = Theme.ui
         let html = MarkdownHTML.page(
             md,

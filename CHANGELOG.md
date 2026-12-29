@@ -13,6 +13,11 @@ opens this file.
 - **The phone page on an always-on machine doesn't type into a question.** `coldfall-hub` now checks a desk's screen right before it sends
   your message, as the Mac always has, and refuses if the desk is waiting on an answer, since Enter could have answered it. Answer keys
   are pressed only while a question is up. This is only for desks that run on that machine; your Mac's own desks were never affected.
+- **The reader changes with the theme.** Picking another theme, or the Mac switching between light and dark, repainted everything but
+  the reader and Activity, which kept the old background until Coldfall was reopened, so text could end up dark on dark. Both change at once
+  now, in the reader's own window too, and a file you're reading or editing stays where it was.
+- **Nord and Solarized read properly on System.** They are dark only, but by day their windows took the Mac's dark text, so Settings was
+  dark on dark. Settings, Usage and Welcome also change their background now if the Mac switches while they're open.
 
 ## [0.3.95] - 2026-12-28
 
