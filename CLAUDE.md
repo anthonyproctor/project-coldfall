@@ -258,6 +258,9 @@ It never touches a running Coldfall.
 
 `scripts/upgrade-check.py` starts the built app from settings five older versions wrote (`scripts/upgrade/`), as someone who skipped
 releases would, and fails if a desk or a setting is lost; `release.sh` runs it. A setting dropped on purpose is named in its `DROPPED`.
+`scripts/send-check.py` sends messages through the phone's own route to real Claude Code desks (throwaway home, made-up key, a server that
+isn't there: nothing is spent) and checks Claude was sent them, not just that they were typed. `release.sh` runs it; run it after changing how
+anything is typed into a desk, and after a Claude Code update. Half a minute.
 After a release that changes what's stored, `scripts/upgrade-record.py vX.Y.Z` adds that version (it builds the tag; a few minutes).
 
 The Family Connector (a separate app) is read over its socket as agent

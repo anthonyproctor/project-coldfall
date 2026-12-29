@@ -44,6 +44,24 @@ function sendState() {
 }
 $("msg").addEventListener("input", () => { typedAt = Date.now(); grow(); keepDraft(); });
 for (const ev of ["change", "keyup", "compositionend", "blur", "focus"]) $("msg").addEventListener(ev, sendState);
+// "Sent" is the Mac saying it typed the message. The desk having it is its
+// conversation showing it; when that doesn't happen and it isn't busy, say so
+// instead of leaving "Sent" up (2026-12-29: one sat unsent in Claude's box).
+// A slash command never shows up as written, so nothing is said about those.
+function lookLater(p, ms) {
+  if (p.text[0] === "/") return;
+  setTimeout(() => {
+    if (pending !== p) return;
+    if (current !== p.desk || document.hidden || !deskState) return lookLater(p, 5000);
+    const label = deskState.activity === "working" ? "Queued until it finishes this turn" : p.desk + " hasn't picked this up. Look at Screen.";
+    if (label !== p.label) {
+      p.label = label;
+      if (deskState.activity !== "working") trouble("unsent", "typed " + Math.round(Date.now() / 1000 - p.at) + "s ago and not in the conversation");
+      whenFree("chat", () => { if (current === p.desk) renderChat(false); });
+    }
+    lookLater(p, 5000);
+  }, ms);
+}
 $("send").onclick = () => {
   const desk = current;
   if (!desk) return;
@@ -70,7 +88,7 @@ $("send").onclick = () => {
   $("msg").value = ""; const sentPhotos = photos; photos = []; renderPhotos(); grow(); keepDraft();
   act("/api/send", {desk, text}).then(r => {
     if (r.outcome === "sent") {
-      if (pending && pending.desk === desk) { pending.label = deskState && deskState.activity === "working" ? "Queued until it finishes this turn" : "Sent"; renderChat(false); }
+      if (pending && pending.desk === desk) { pending.label = deskState && deskState.activity === "working" ? "Queued until it finishes this turn" : "Sent"; renderChat(false); lookLater(pending, 15000); }
     } else {
       // Not sent: back in the box, ahead of anything written since, or kept
       // for that desk if you've moved to another.

@@ -36,6 +36,10 @@ opens this file.
 
 ### Fixed
 
+- **Messages sent to a Claude desk arrive.** A line of 64 characters or more, sent from the phone, by another desk or by a decision card,
+  could sit in Claude's box without being sent, while the phone said Sent: Claude Code took the Enter for part of a paste.
+- **A desk that just started takes messages.** For its first minute Coldfall could say someone was typing in it when nobody was.
+- **The phone says when a message wasn't picked up** instead of leaving "Sent" under it.
 - **The reader shows the tab you're on.** With several files open in a narrow reader, the newest tab could be cut off at the edge.
 - **The phone page takes what you type, and Send sends.** In Safari a tap on Send could do nothing: it closed the keyboard, the button was
   redrawn under your finger, and the tap was lost. The message box could also vanish for a moment while a desk was busy, taking the

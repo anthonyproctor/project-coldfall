@@ -3,7 +3,7 @@
 // it. Only the page's own words go: an error, a route, a status, never what a
 // desk said.
 const PAGE = "__PAGE_VERSION__";
-const loud = new Set(["error", "rejection", "net", "timeout", "http", "stall", "reload"]);
+const loud = new Set(["error", "rejection", "net", "timeout", "http", "stall", "reload", "unsent"]);
 const diag = (() => { try { const a = JSON.parse(localStorage.getItem("cf.diag") || "[]"); return Array.isArray(a) ? a.slice(-80) : []; } catch (e) { return []; } })();
 let diagSent = +(store.get("cf.diagSent") || 0), diagTimer = 0, diagLast = 0;
 function where() { try { return {desk: current || "", tab: typeof tab === "string" ? tab : ""}; } catch (e) { return {desk: "", tab: ""}; } }

@@ -129,15 +129,19 @@ public struct ActivityState {
     public static func isReport(_ bytes: [UInt8]) -> Bool {
         guard bytes.count >= 3, bytes[0] == 27 else { return false }
         switch bytes[1] {
-        case 93, 80: return true                                 // OSC ESC], DCS ESCP
+        // OSC ESC], DCS ESCP, and APC ESC_ : "yes, I can draw images", which
+        // Claude Code asks as it starts. Taken for typing, that refused every
+        // message for the desk's first minute.
+        case 93, 80, 95: return true
         case 91:                                                 // CSI ESC[
             guard let final = bytes.last else { return false }
             if bytes == [27, 91, 73] || bytes == [27, 91, 79] { return true }   // focus in/out
             // Replies end in R (cursor), c (attributes), n (status), t
             // (window), y (mode) or carry a ? or > parameter. Keys don't:
-            // arrows end A-D, function keys ~, kitty keys u.
+            // arrows end A-D, function keys ~, kitty keys u (with a ?, the
+            // terminal saying which of those it does).
             if [82, 99, 110, 116, 121].contains(final) { return true }
-            return bytes.count > 3 && (bytes[2] == 63 || bytes[2] == 62) && final != 117
+            return bytes.count > 3 && (bytes[2] == 63 || (bytes[2] == 62 && final != 117))
         default: return false
         }
     }

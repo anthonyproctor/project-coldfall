@@ -4310,7 +4310,7 @@ do {
     func r(_ text: String) -> WrapUp.Reply? { WrapUp.reply(in: [m("user", "x"), m("assistant", text)], code: "k7f2") }
     let p = WrapUp.prompt(code: "k7f2")
     check("wrap: one typed line, short enough not to be a paste", !p.contains("\n") && p.count < 800)
-    check("wrap: typed as is, then Return", RemoteOpen.keystrokes(p) == Array(p.utf8) + [13])
+    check("wrap: goes as one paste, then Return", RemoteOpen.keystrokes(p) == Array("\u{1b}[200~\(p)\u{1b}[201~".utf8) + [13])
     let codes = Set((0..<200).map { _ in WrapUp.code() })
     check("wrap: a new code each time", codes.count > 190 && codes.allSatisfy { $0.count == 4 })
 
@@ -5344,6 +5344,10 @@ do {
     eq("read: goes ahead on a running desk", RemoteOpen.refuseRead("hub", names: names, hidden: hidden, target: live), nil)
     eq("read: says so when it isn't running", RemoteOpen.refuseRead("hub", names: names, hidden: hidden, target: nil)?.outcome, .notRunning)
     eq("send: one line is typed, then Enter", RemoteOpen.keystrokes("do x"), Array("do x".utf8) + [13])
+    let long = String(repeating: "x", count: 41), wide = String(repeating: "日", count: 14)
+    eq("send: a long line is a paste, so Enter isn't taken for part of it", RemoteOpen.keystrokes(long), Array("\u{1b}[200~\(long)\u{1b}[201~".utf8) + [13])
+    check("send: long by its bytes, not its letters", RemoteOpen.keystrokes(wide).starts(with: Array("\u{1b}[200~".utf8)))
+    eq("send: up to there it's plain keys", RemoteOpen.keystrokes(String(repeating: "x", count: 40)).count, 41)
     let multi = RemoteOpen.keystrokes("a\nb")
     check("send: several lines go as one paste, so Enter sends it once",
           multi == Array("\u{1b}[200~a\nb\u{1b}[201~".utf8) + [13] && ActivityState.isSubmit(multi))
@@ -5790,6 +5794,8 @@ do {
     check("report: device attributes aren't", ActivityState.isReport(bytes("\u{1b}[?62;22c")))
     check("report: a colour answer (OSC) isn't", ActivityState.isReport(bytes("\u{1b}]11;rgb:1e1e/1e1e/1e1e\u{1b}\\")))
     check("report: focus in isn't", ActivityState.isReport([27, 91, 73]))
+    check("report: nor saying it can draw images", ActivityState.isReport(bytes("\u{1b}_Gi=31;OK\u{1b}\\")))
+    check("report: nor which kitty keys it does", ActivityState.isReport(bytes("\u{1b}[?0u")))
     check("report: an arrow key is typing", !ActivityState.isReport(bytes("\u{1b}[A")))
     check("report: a kitty Enter is typing", !ActivityState.isReport(bytes("\u{1b}[13u")))
     check("report: a function key is typing", !ActivityState.isReport(bytes("\u{1b}[15~")))

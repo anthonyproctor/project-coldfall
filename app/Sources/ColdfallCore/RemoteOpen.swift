@@ -340,11 +340,19 @@ public enum RemoteOpen {
         return String(String.UnicodeScalarView(t.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }))
     }
 
-    /// The bytes a send types: the text as one paste when it has more than
-    /// one line, so a line break doesn't send half of it, then Enter.
+    /// The longest line typed as plain keys. Claude Code (seen in 2.1.356 to
+    /// 2.1.358) takes 64 bytes or more arriving at once for a paste, Enter
+    /// included, so the message sat in its box unsent (2026-12-29). Well under
+    /// that; short ones stay keys, which a plain script can read too.
+    static let typedAtMost = 40
+
+    /// The bytes a send types, then Enter: the text marked as one paste when
+    /// it has more than one line, so a line break doesn't send half of it, or
+    /// is long, so the Enter after it is a key and not more text.
+    /// `scripts/send-check.py` checks this against a real Claude.
     public static func keystrokes(_ text: String) -> [UInt8] {
         let t = typable(text).trimmingCharacters(in: .newlines)
-        let body = t.contains("\n") ? "\u{1b}[200~" + t + "\u{1b}[201~" : t
+        let body = t.contains("\n") || t.utf8.count > typedAtMost ? "\u{1b}[200~" + t + "\u{1b}[201~" : t
         return Array(body.utf8) + [13]
     }
 

@@ -56,7 +56,12 @@ def check(tag):
     except Exception as e: bad.append(f"{type(e).__name__}: {e}")
     finally:
         if p and p.poll() is None: p.kill()
-        for h in json.loads(cli("holders").stdout or "[]"): os.kill(h["pid"], signal.SIGTERM)
+        # The pid listed is the desk's shell, which ignores a TERM; its holder is the parent, and outlives the home.
+        for h in json.loads(cli("holders").stdout or "[]"):
+            up = subprocess.run(["ps", "-o", "ppid=", "-p", str(h["pid"])], capture_output=True, text=True).stdout.strip()
+            if up and up != "1":
+                os.kill(int(up), signal.SIGTERM); time.sleep(1)
+                if subprocess.run(["ps", "-p", up], capture_output=True).returncode == 0: bad.append(f"its desk's holder ({up}) is still running")
         shutil.rmtree(home, ignore_errors=True)
     return tag, bad
 

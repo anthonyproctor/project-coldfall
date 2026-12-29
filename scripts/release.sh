@@ -79,6 +79,7 @@ say "2. checks"
 ( cd app && swift build -c release ) || fail "build failed"
 ( cd app && ./.build/release/coldfall-test ) || fail "tests failed"
 scripts/upgrade-check.py || fail "someone who skipped versions would lose something (see above)"
+scripts/send-check.py || fail "a message sent from the phone does not reach a real Claude (see above; needs claude installed)"
 scripts/phone-page.sh --check || fail "web/phone changed without scripts/phone-page.sh"
 ( cd server && npm ci --silent && npm test ) || fail "server tests failed"
 if (cd app && grep -rlE '^import (AppKit|SwiftUI|UIKit|PDFKit|SwiftTerm)' Sources/ColdfallCore/); then
