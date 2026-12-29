@@ -62,6 +62,8 @@ extension Controller {
         // ask, so opening the app costs no memory and asks no questions.
         showWaiting(DeskConfig.startup(in: desks, last: ui.lastDesk))
         if !args.contains("--snapshot") { restoreDeskWindows() }
+        launchedWindow = true
+        if !openAtLaunch.isEmpty { showQuietly(openAtLaunch); openAtLaunch = [] }
         if firstRun { showWelcome() }
         // A snapshot never talks to the network.
         if !CommandLine.arguments.contains("--snapshot") {

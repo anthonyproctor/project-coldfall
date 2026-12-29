@@ -242,6 +242,9 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var helperReaders: [String: Helpers.Reader] = [:]
     /// What each desk asked to restart is waiting for (RestartDesk).
     var restartWaits: [String: String] = [:]
+    /// The window is up; files that came before it (application(_:open:)).
+    var launchedWindow = false
+    var openAtLaunch: [URL] = []
     var helperLists: [String: [Helpers.Helper]] = [:]
     var helpersWindows: [String: HelpersWindow] = [:]
     var helpersBusy = false

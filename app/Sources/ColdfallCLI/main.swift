@@ -321,6 +321,15 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "show":
+    // A file in Coldfall's reader, without bringing Coldfall forward (ShowFile).
+    guard args.count == 2, !args[1].hasPrefix("--") else { print("usage: coldfall-cli show <file>"); exit(2) }
+    let file = ShowFile.path(args[1], from: FileManager.default.currentDirectoryPath)
+    if let why = ShowFile.problem(file) { print(why); exit(1) }
+    guard let a = remote(RemoteOpen.Request(desk: "", action: "show", text: file)) else { exit(1) }
+    print(a.message)
+    exit(a.outcome == .shown ? 0 : 1)
+
 case "restart":
     // Restart Desk by asking, once each is idle (see RestartDesk). Waits to say
     // so: exit 0 all restarted, 3 still waiting for one, 4 not allowed, 1 otherwise.
@@ -924,6 +933,7 @@ default:
       keep --from <desk> "the rule" [--said "their words"]
                          ask in Needs You whether to keep a correction as a rule
       rules [<desk>|on|off]  the rules kept, or whether desks get them
+      show <file>        show a file in Coldfall's reader, without bringing Coldfall forward
       restart <desk>…    restart desks once they're idle, each picking its conversation up again
                          (only when the person asks; --cancel; exit 0 restarted, 3 still waiting, 4 not allowed)
       update             update Coldfall and relaunch it, as the button does; running desks keep running

@@ -10,6 +10,9 @@ opens this file.
 
 ### Added
 
+- **Markdown files can open in Coldfall.** Finder's Open With now offers Coldfall for `.md` files, and they show in the reader of the
+  Coldfall that's running, without taking the keys from what you're typing. It doesn't make itself the default. A desk can put any file
+  there with `coldfall-cli show <file>`, which doesn't bring Coldfall forward either.
 - **Restart a desk by asking.** `coldfall-cli restart <desk>` restarts it once it's idle: not working, not waiting on you, nothing half
   typed, no helper or command of its own still running, and quiet for two minutes. It picks its conversation up again, and it works with
   the Mac locked. A desk may restart itself, desks that let it close them, and any desk when it has `can_update`.

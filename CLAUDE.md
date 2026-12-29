@@ -157,6 +157,9 @@ snapshots Needs You with a made-up one. Try it only in a throwaway home.
 the last one ended). It is still a relaunch: only with the person's go-ahead for that update. Try it with a throwaway copy of the bundle
 that has its own identifier, executable name, `LSEnvironment` home and `DWSourceRoot`, since the app is reopened by `open`.
 
+`coldfall-cli show <file>` puts a file in the reader without bringing Coldfall forward (see `ShowFile` in the core); Finder and `open` hand
+Markdown over the same way (`CFBundleDocumentTypes` in `scripts/build-app.sh`, never in Coldfall Desks' copy).
+
 `coldfall-cli restart <desk>…` restarts desks once they're idle (see `RestartDesk` in the core). Only when the person asks, and a timer the
 agent set inside its conversation may not survive it. Try it only with stand-in agents in a throwaway home.
 

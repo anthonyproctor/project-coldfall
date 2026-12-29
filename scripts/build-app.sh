@@ -106,6 +106,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSMicrophoneUsageDescription</key> <string>Programs you run in a desk, such as recorders or voice tools, can use the microphone.</string>
   <key>NSLocalNetworkUsageDescription</key> <string>Programs you run in a desk can reach devices on your home network, such as a TV, a Pi or a printer.</string>
   <key>NSCameraUsageDescription</key>     <string>Programs you run in a desk can use the camera.</string>
+  <!-- Finder and `open` may offer Coldfall for Markdown: it shows in the
+       reader of the Coldfall that's running. Alternate: it never makes itself
+       the default. -->
+  <key>CFBundleDocumentTypes</key>
+  <array><dict>
+    <key>CFBundleTypeName</key>           <string>Markdown</string>
+    <key>CFBundleTypeRole</key>           <string>Viewer</string>
+    <key>LSHandlerRank</key>              <string>Alternate</string>
+    <key>LSItemContentTypes</key>         <array><string>net.daringfireball.markdown</string></array>
+  </dict></array>
   <!-- Where this bundle was built from, so the app can rebuild and update
        itself without the user opening a terminal. Absent in a bundle shipped
        without source, and the app says so rather than guessing. -->
@@ -135,7 +145,7 @@ for p in "$KEEP/MacOS/Coldfall Desks" "$APP/Contents/MacOS/Coldfall"; do
 done
 cp "$APP/Contents/Info.plist" "$KEEP/Info.plist"
 for e in "Set :CFBundleName Coldfall Desks" "Set :CFBundleDisplayName Coldfall Desks" "Set :CFBundleExecutable Coldfall Desks" \
-         "Add :LSUIElement bool true" "Delete :DWSourceRoot" "Delete :DWBuiltAt"; do
+         "Add :LSUIElement bool true" "Delete :DWSourceRoot" "Delete :DWBuiltAt" "Delete :CFBundleDocumentTypes"; do
   /usr/libexec/PlistBuddy -c "$e" "$KEEP/Info.plist"
 done
 [ ! -f "$APP/Contents/Resources/AppIcon.icns" ] || cp "$APP/Contents/Resources/AppIcon.icns" "$KEEP/Resources/"

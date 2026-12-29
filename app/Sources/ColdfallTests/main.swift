@@ -6269,6 +6269,17 @@ do {
     check("close: a reminder isn't an answer", end(note: ("buy milk", 120)) == .waiting)
     check("close: stopped by hand isn't called saved", { if case .closed(let m) = end(running: false, seen: true) { return m.contains("before it confirmed") }; return false }())
     eq("close: sent something else, it stays", end(seen: true).code, 2)
+    // `coldfall-cli show`.
+    do {
+        eq("show: from the folder it was typed in", ShowFile.path("notes/../a b.md", from: "/srv/demo"), "/srv/demo/a b.md")
+        eq("show: a full path stays", ShowFile.path("/srv/x.md", from: "/tmp"), "/srv/x.md")
+        eq("show: home", ShowFile.path("~/x.md", from: "/tmp"), NSHomeDirectory() + "/x.md")
+        let f = testSandbox + "/show.md", pipe = testSandbox + "/show.pipe"; try? "# hi".write(toFile: f, atomically: true, encoding: .utf8); mkfifo(pipe, 0o600)
+        eq("show: a file", ShowFile.problem(f), nil)
+        try? FileManager.default.createSymbolicLink(atPath: testSandbox + "/linked", withDestinationPath: testSandbox)
+        check("show: one file by two roads is one file", ShowFile.same(URL(fileURLWithPath: f), URL(fileURLWithPath: testSandbox + "/linked/show.md")) && !ShowFile.same(URL(fileURLWithPath: f), URL(fileURLWithPath: "/srv/show.md")))
+        check("show: not a folder, a pipe, nothing, or half a path", ![testSandbox, pipe, f + "x", "show.md"].contains { ShowFile.problem($0) == nil })
+    }
     // `coldfall-cli restart`.
     do {
         eq("restart: an idle desk goes", RestartDesk.waiting(.init()), nil)
@@ -6424,7 +6435,7 @@ do {
     }
 // Every action coldfall-cli sends has somewhere to go: `notify` had none in 0.3.94 and 0.3.95.
     for (a, to) in [(nil, .open), ("open", .open), ("read", .readOrSend), ("send", .readOrSend), ("sleep", .sleep), ("close", .close),
-                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide), ("update", .update), ("restart", .restart), ("unrestart", .restart)] as [(String?, RemoteOpen.Route)] {
+                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide), ("update", .update), ("restart", .restart), ("unrestart", .restart), ("show", .show)] as [(String?, RemoteOpen.Route)] {
         eq("cli: \(a ?? "no action") goes where it should", RemoteOpen.route(.init(desk: "deals", action: a)), to)
     }
     eq("cli: a request the app doesn't know isn't taken for opening the desk", RemoteOpen.route(.init(desk: "deals", action: "dance")), .unknown)

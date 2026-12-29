@@ -80,6 +80,8 @@ public enum RemoteOpen {
         case updating
         /// `restart`: on the list (RestartDesk).
         case restarting
+        /// `show`: the file is in the reader (ShowFile).
+        case shown
     }
 
     public struct Answer: Codable, Equatable {
@@ -220,7 +222,7 @@ public enum RemoteOpen {
     /// taken for open. Then the check for that ran before the one for notices,
     /// so 0.3.94 and 0.3.95 refused every `notify`: one list now, tested
     /// against everything coldfall-cli sends.
-    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, decide, update, restart, unknown }
+    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, decide, update, restart, show, unknown }
     public static func route(_ r: Request) -> Route {
         switch r.action {
         case nil, "open": return .open
@@ -231,6 +233,7 @@ public enum RemoteOpen {
         case "decide", "undecide": return .decide
         case "update": return .update
         case "restart", "unrestart": return .restart
+        case "show": return .show
         default: return .unknown
         }
     }

@@ -155,15 +155,31 @@ extension Controller {
         DispatchQueue.main.async { self.dockReader(show: false) }
     }
 
-    func openReader(_ url: URL, line: Int? = nil) {
+    func openReader(_ url: URL, line: Int? = nil, front: Bool = true) {
         // Opening a file means the reader, not Activity.
         if ui.activityShown { ui.activityShown = false; ui.save(); applyRightPane() }
         reader.open(url, line: line)
         if reader.poppedOut {
             ensureReaderWindow()
-            readerWindow?.makeKeyAndOrderFront(nil)
+            if front { readerWindow?.makeKeyAndOrderFront(nil) } else { readerWindow?.orderFront(nil) }
         } else if readerPane.isHidden {
             setReaderPaneHidden(false)    // opening a file on purpose shows the reader
+        }
+    }
+
+    /// Files from Finder, `open` or `coldfall-cli show`: in the reader, with
+    /// the keys left where they are.
+    func application(_ app: NSApplication, open urls: [URL]) {
+        // Opened by the file itself: kept until there's a window.
+        guard launchedWindow else { openAtLaunch += urls; return }
+        showQuietly(urls)
+    }
+
+    func showQuietly(_ urls: [URL]) {
+        for u in urls.suffix(10) where u.isFileURL && ShowFile.problem(u.path) == nil {
+            let keys = window.firstResponder
+            openReader(u, front: false)
+            if let keys, window.firstResponder !== keys { window.makeFirstResponder(keys) }
         }
     }
 

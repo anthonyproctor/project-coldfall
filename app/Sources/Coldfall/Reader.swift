@@ -185,7 +185,7 @@ final class ReaderView: NSView {
     /// ⌘-clicked in a desk's terminal: a permanent tab, at that line if one was given.
     func open(_ url: URL, line: Int?) {
         open(url)
-        guard let line, let i = activeIndex, tabs[i].url == url,
+        guard let line, let i = activeIndex, ShowFile.same(tabs[i].url, url),
               let tv = (tabs[i].view as? NSScrollView)?.documentView as? NSTextView else { return }
         let text = tv.string as NSString
         var start = 0, n = 1
@@ -207,7 +207,7 @@ final class ReaderView: NSView {
     func openFromAgent(_ url: URL) { openTab(url, transient: true) }
 
     private func openTab(_ url: URL, transient: Bool) {
-        if let i = tabs.firstIndex(where: { $0.url == url }) {
+        if let i = tabs.firstIndex(where: { ShowFile.same($0.url, url) }) {
             if !transient { tabs[i].transient = false }   // clicking pins it
             select(i)
             return

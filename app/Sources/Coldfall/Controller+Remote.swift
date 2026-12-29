@@ -23,6 +23,7 @@ extension Controller {
                 case .decide: serveDecide(r); continue
                 case .update: serveUpdate(r); continue
                 case .restart: serveRestart(r); changed = true; continue
+                case .show: serveShow(r); continue
                 case .unknown:
                     // From a newer coldfall-cli: never taken for "open".
                     if RemoteOpen.claim(r) { RemoteOpen.answer(r, RemoteOpen.Answer(.empty, "This Coldfall doesn't know how to \(r.action ?? ""). Update it first.")) }
@@ -71,6 +72,15 @@ extension Controller {
             }
         }
         RemoteOpen.answer(r, a)
+    }
+
+    /// `coldfall-cli show`: Coldfall isn't brought forward.
+    func serveShow(_ r: RemoteOpen.Request) {
+        guard RemoteOpen.claim(r) else { return }
+        let path = r.text ?? ""
+        if let why = ShowFile.problem(path) { RemoteOpen.answer(r, .init(.empty, why)); return }
+        showQuietly([URL(fileURLWithPath: path)])
+        RemoteOpen.answer(r, .init(.shown, "Showing \((path as NSString).lastPathComponent) in Coldfall's reader."))
     }
 
     func updateState() -> UpdateAsk.State {
