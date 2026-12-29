@@ -120,6 +120,13 @@ extension Controller {
             self.sidebar.tick &+= 1
             // Context and branch move slowly: every five seconds or so.
             if self.sidebar.tick % 14 == 0 { self.visible?.refreshHeaders() }
+            // What a desk asked for with a card stays on its row and in the bar
+            // until it's dealt with: a banner is gone in seconds.
+            let shownDesks = Set(self.desks.filter { !$0.hidden }.map(\.name))
+            let cards = Decision.all().filter { shownDesks.contains($0.desk) }, left = Notice.all().filter { shownDesks.contains($0.desk) }
+            for n in left { map[n.desk, default: DeskStatus()].detail = "Reminder: " + n.text }
+            for q in cards { map[q.desk, default: DeskStatus()].detail = "Asks: " + (q.keep.map { "keep “\($0.text)”?" } ?? q.question) }
+            self.meter.setCards(cards.count + left.count)
             self.sidebar.status = map
             self.refreshTabs(map)
             self.meter.setCounts(DeskCounts.of(map.values.filter(\.running).map(\.activity)))

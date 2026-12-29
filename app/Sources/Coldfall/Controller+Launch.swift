@@ -353,6 +353,12 @@ extension Controller {
             return (n, m)
         }
         meter.onClick = { [weak self] in self?.openMeter() }
+        PhoneKey.onAdded = { [weak self] in
+            DispatchQueue.main.async {
+                self?.notifier.notice(id: "phonekey", title: "A phone was added for Face ID",
+                                      body: "It can now answer your desks. If that wasn't you, open Settings, General, and forget every phone.")
+            }
+        }
         meter.onNeedsYou = { [weak self] in self?.openFeed() }
         feed.items = { [weak self] in self?.feedItems() ?? [] }
         feed.onSourcing = { [weak self] k, n in

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1f1e1d" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Coldfall">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>Coldfall</title>
+<style>
+/*STYLE*/
+</style>
+</head>
+<body class="nodesk">
+<div id="app">
+<div class="pane" id="side">
+  <div class="top">
+    <h1>Desks</h1>
+    <button class="circle" id="sortbtn" aria-label="Sort desks"><svg viewBox="0 0 24 24"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/></svg></button>
+  </div>
+  <div class="tools">
+    <input id="q" type="search" placeholder="Search desks" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <div class="chips" id="chips"><button data-f="all" class="on">All</button><button data-f="active">Running<span class="n" id="nactive"></span></button><button data-f="waiting">Needs me<span class="n" id="nwaiting"></span></button></div>
+  </div>
+  <div class="scroll" id="sidescroll">
+    <section id="asks"></section>
+    <section id="list"></section>
+    <section id="phone" class="hidden">
+      <h2>This device</h2>
+      <div class="card">
+        <div id="pushsay"></div>
+        <div class="keys hidden" id="pushkeys">
+          <button class="go hidden" id="pushon">Turn on notifications</button>
+          <button class="hidden" id="pushtest">Send a test</button>
+          <button class="hidden" id="pushoff">Turn off</button>
+        </div>
+      </div>
+      <div class="card" id="face">
+        <div id="facesay"></div>
+        <div class="keys hidden" id="facekeys"><button class="go" id="faceset">Set up Face ID</button></div>
+      </div>
+    </section>
+    <section id="help">
+      <div class="card" id="glasses"><div id="glsay">Glasses: send to your desks hands-free for up to an hour, after Face ID.</div>
+        <div id="glcode" class="hidden" style="font:600 28px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.08em;color:var(--text);margin-top:10px"></div>
+        <div class="keys"><button id="glstart">Start a glasses session</button><button id="glend" class="hidden">End it</button></div>
+      </div>
+      <div class="card">Something not working right? Your Mac keeps what this page notices going wrong.
+        <div class="keys"><button id="reportbtn">Report a problem</button></div>
+      </div>
+    </section>
+  </div>
+</div>
+<div class="pane" id="detail">
+  <div class="head" id="head">
+    <div class="hrow">
+      <button class="circle" id="menu" aria-label="Desks"><svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h9"/></svg></button>
+      <div class="title"><div class="pill" id="titlepill"><b id="title"></b><span id="place"></span></div></div>
+      <div class="right pill">
+        <div class="ring" id="ring" title="How full its context is"><svg viewBox="0 0 36 36"><circle class="bgc" cx="18" cy="18" r="15"/><circle class="fg" id="ringfg" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="94.25"/></svg><i id="ringtext"></i></div>
+        <button id="more" aria-label="Desk actions"><span class="dots3">···</span></button>
+      </div>
+    </div>
+    <div id="tabsrow"><div class="tabs pill" id="tabs"><button data-t="chat" class="on">Chat</button><button data-t="screen">Screen</button></div></div>
+  </div>
+  <div class="body" id="chatbody">
+    <div id="chat">
+      <div id="chatlist"><div id="earlier"></div><div id="msgs"></div>
+        <div id="working" class="hidden"><span class="spark"><i></i><i></i><i></i></span><span id="worktext">Working</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="body hidden" id="screenbody"><div id="screen"><div id="top" class="hidden"></div><div id="screentext"></div></div></div>
+  <div class="dock">
+    <button class="circle hidden" id="jump" aria-label="Go to the latest"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+    <div class="dockin">
+      <div id="deskdecision"></div>
+      <div class="ask hidden" id="notice"><p id="noticetext"></p><div class="act"><button id="noticeclear">Dismiss</button></div></div>
+      <div class="q hidden" id="question"><div class="qt" id="qtext"></div><div class="qs" id="opts"></div><div class="row2" id="keys"></div><div class="muted hidden" id="unread"></div></div>
+      <button class="start hidden" id="open">Start</button>
+      <div class="composer" id="composer">
+        <div class="photos hidden" id="photos"></div>
+        <textarea id="msg" rows="1" placeholder="Message" enterkeyhint="enter"></textarea>
+        <input type="file" id="file" accept="image/*" multiple class="hidden">
+        <div class="bar">
+          <button class="circle add" id="attach" aria-label="Attach photos"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="model hidden" id="model"></button>
+          <span class="sp"></span>
+          <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+        </div>
+      </div>
+      <div id="note"></div>
+    </div>
+  </div>
+</div>
+<div id="none">Pick a desk</div>
+<div id="backdrop"></div>
+</div>
+<div id="conn" class="hidden"></div>
+<div id="sheet" class="hidden"><div class="panel"><div class="stitle" id="sheettitle"></div><div class="say" id="sheetsay"></div><div class="acts" id="sheetacts"></div></div></div>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>

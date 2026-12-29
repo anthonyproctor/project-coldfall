@@ -155,7 +155,9 @@ public enum Inbox {
     public static let maxHead = 16 * 1024
 
     /// A request from the bytes so far.
-    public static func parse(_ data: Data) -> Parse {
+    /// With a `token`, a big body is taken only from someone who has the
+    /// cookie: anyone else's is refused before it's held.
+    public static func parse(_ data: Data, token: String? = nil) -> Parse {
         let sep = Data("\r\n\r\n".utf8)
         guard let end = data.range(of: sep) else { return data.count > maxHead ? .bad : .incomplete }
         guard let head = String(data: data[..<end.lowerBound], encoding: .utf8) else { return .bad }
@@ -168,7 +170,10 @@ public enum Inbox {
             headers[l[..<c].lowercased()] = l[l.index(after: c)...].trimmingCharacters(in: .whitespaces)
         }
         let length = Int(headers["content-length"] ?? "0") ?? -1
-        let limit = first[0] == "POST" && (first[1] == "/api/upload" || first[1] == "/api/report") ? maxUploadBody : maxBody
+        let big = first[0] == "POST" && (first[1] == "/api/upload" || first[1] == "/api/report") && token.map { t in
+            Request(method: "POST", path: "", headers: headers).cookies[cookieName].map { same($0, cookieValue(t)) } ?? false
+        } ?? true
+        let limit = big ? maxUploadBody : maxBody
         guard length >= 0, length <= limit else { return .bad }
         let bodyStart = end.upperBound
         guard data.count - bodyStart >= length else { return .incomplete }
@@ -276,7 +281,7 @@ public enum Inbox {
     /// the link. A new link changes it too.
     /// What needs a fresh Face ID once a phone has a passkey.
     public static let faceIDRoutes: Set<String> = ["/api/send", "/api/keys", "/api/open", "/api/interrupt", "/api/stop", "/api/upload",
-                                                     "/api/glasses/begin"]
+                                                     "/api/glasses/begin", "/api/decide"]
 
     /// The always-on machine's hub (coldfall-hub) passes the phone's requests
     /// for this Mac's desks on, having checked the phone's cookie and Face ID

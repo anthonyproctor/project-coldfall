@@ -908,6 +908,18 @@ do {
     PhoneKey.openPairing()
     check("a phone is added while pairing is open", (try? register().get()) != nil)
     check("then answering asks for Face ID", PhoneKey.required)
+    do {
+        // The hub asks for Face ID by this list, so every route that asks has to be on it.
+        let tok = String(repeating: "f", count: 43), h = FakeInboxHost()
+        let posts = ["send", "keys", "open", "interrupt", "stop", "upload", "decide", "decide/clear", "notice/clear", "pin", "report", "push/subscribe", "push/unsubscribe", "push/test", "glasses/begin"].map { "/api/" + $0 }
+        let asks = posts.filter { p in
+            let r = Inbox.Request(method: "POST", path: p, headers: ["host": "127.0.0.1", "x-coldfall": "1", "cookie": "\(Inbox.cookieName)=\(Inbox.cookieValue(tok))"], body: Data("{}".utf8))
+            return String(decoding: Inbox.respond(r, token: tok, allowedHosts: ["127.0.0.1"], host: h).body, as: UTF8.self).contains("needsFaceID")
+        }
+        eq("Face ID: every page that asks is on the hub's list", Set(asks), Inbox.faceIDRoutes)
+        let ok = PhoneKey.path; PhoneKey.path = testSandbox + "/broken-keys.json"; try? Data("{not json".utf8).write(to: URL(fileURLWithPath: PhoneKey.path))
+        check("Face ID: a key file that can't be read still asks", PhoneKey.required); PhoneKey.path = ok
+    }
     check("and pairing closes behind it", !PhoneKey.pairing())
     eq("a second phone needs pairing opened again", register().failureValue, .notPairing)
 
@@ -5548,6 +5560,11 @@ do {
     eq("inbox: junk is refused", Inbox.parse(Data("hello\r\n\r\n".utf8)), .bad)
     eq("inbox: a huge body is refused", Inbox.parse(Data("POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n".utf8)), .bad)
     eq("inbox: a photo may be bigger than other requests", Inbox.parse(Data("POST /api/upload HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n".utf8)), .incomplete)
+    do {
+        let head = "POST /api/upload HTTP/1.1\r\nHost: x\r\nContent-Length: 900000\r\n", tok = String(repeating: "u", count: 43)
+        eq("inbox: a big body from someone without the cookie is refused at once", Inbox.parse(Data((head + "\r\n").utf8), token: tok), .bad)
+        eq("inbox: and waited for from someone with it", Inbox.parse(Data((head + "Cookie: \(Inbox.cookieName)=\(Inbox.cookieValue(tok))\r\n\r\n").utf8), token: tok), .incomplete)
+    }
     eq("inbox: but only a photo", Inbox.parse(Data("POST /api/send HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n".utf8)), .bad)
     eq("inbox: and not without limit", Inbox.parse(Data("POST /api/upload HTTP/1.1\r\nContent-Length: 20000000\r\n\r\n".utf8)), .bad)
     eq("inbox: query read", req("GET", "/api/read?desk=a%20b&lines=5").query["desk"], "a b")
@@ -6275,6 +6292,15 @@ do {
         eq("restart: taken back", out("work", nil, asked: true, cancel: true), .cleared)
         var u = UIState(); u.restartAsked = .init(desks: ["work"], at: 5)
         eq("restart: the list outlives a relaunch", (try? JSONDecoder().decode(UIState.self, from: JSONEncoder().encode(u)))?.restartAsked, u.restartAsked)
+    }
+    // A question is named and dated by Coldfall, not by whoever asks it.
+    do {
+        var q = Decision.Item(id: "__proto__", desk: "work", question: "Which?", options: [.init(label: "a"), .init(label: "b")]); q.time = 9e12
+        _ = RemoteOpen.askDecision(.init(desk: "work", action: "decide", text: String(decoding: try! JSONEncoder().encode(q), as: UTF8.self)), names: ["work"], hidden: [])
+        let up = Decision.all().first { $0.desk == "work" }
+        check("decide: its id and time are Coldfall's", up != nil && up?.id.count == 8 && up?.id != "__proto__" && (up?.time ?? 0) < Date().timeIntervalSince1970 + 5)
+        Decision.clear(desk: "work", all: true)
+        check("push: an address with odd characters isn't one of the services", !WebPush.endpointAllowed("https://evil%2ecom%2f.push.apple.com/x") && WebPush.endpointAllowed("https://web.push.apple.com/x"))
     }
     // Corrections kept as rules (KeptRules).
     do {

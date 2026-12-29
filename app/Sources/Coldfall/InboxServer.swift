@@ -136,7 +136,7 @@ final class InboxServer {
         func read() {
             c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
                 if let d = data { buffer.append(d) }
-                switch Inbox.parse(buffer) {
+                switch Inbox.parse(buffer, token: token) {
                 case .incomplete where !done && err == nil:
                     read()
                 case .request(let r):
@@ -157,6 +157,10 @@ final class InboxServer {
         }
         read()
         // A connection that never finishes its request doesn't stay.
-        queue.asyncAfter(deadline: .now() + 15) { c.cancel() }
+        // A photo on a slow phone gets longer; only someone with the cookie
+        // gets that far (parse).
+        queue.asyncAfter(deadline: .now() + 15) { [queue] in
+            if buffer.count > Inbox.maxBody { queue.asyncAfter(deadline: .now() + 45) { c.cancel() } } else { c.cancel() }
+        }
     }
 }

@@ -188,6 +188,8 @@ extension Controller {
                                started: ["ideas": 5_100_000, "halcyon": 1_300_000])
             }
             meter.setCounts(DeskCounts.of(sample.values.filter(\.running).map(\.activity)))
+            // `--cards-demo`: the bar with cards waiting in Needs You.
+            if CommandLine.arguments.contains("--cards-demo") { meter.setCards(2) }
             for (name, s) in sessions { s.setMark(Mark(sample[name] ?? DeskStatus())) }
             // `--offer <runtime>`: the rail offering a desk for that agent.
             // `--budget-demo`: the first desks near and over a made-up budget.

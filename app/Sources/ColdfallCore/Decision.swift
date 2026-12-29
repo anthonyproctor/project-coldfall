@@ -17,6 +17,8 @@ import Foundation
 /// press. It is refused when too long rather than cut, since approving a cut
 /// version is approving something nobody has read.
 public enum Decision {
+    public static func newId() -> String { String(UUID().uuidString.prefix(8)).lowercased() }
+
     public struct Option: Codable, Equatable {
         public var label: String
         /// Why, or what follows from it. A few words.
@@ -38,7 +40,7 @@ public enum Decision {
         /// Set when it asks to keep a correction (KeptRules). It has its own
         /// place beside the desk's other question.
         public var keep: KeptRules.Rule?
-        public init(id: String = String(UUID().uuidString.prefix(8)).lowercased(), desk: String, question: String, facts: [String] = [],
+        public init(id: String = newId(), desk: String, question: String, facts: [String] = [],
                     options: [Option], best: Int? = nil, time: Double = Date().timeIntervalSince1970) {
             self.id = id; self.desk = desk; self.question = question; self.facts = facts
             self.options = options; self.best = best; self.time = time

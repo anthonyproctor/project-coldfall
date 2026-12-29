@@ -34,6 +34,14 @@ jobs:
       - name: test
         run: cd app && ./.build/release/coldfall-test
 
+      # The phone page is written in web/phone and compiled into Swift.
+      - name: phone page is up to date
+        run: |
+          scripts/phone-page.sh --check
+          cat web/phone/js/*.js > "$RUNNER_TEMP/page.js"
+          node --check "$RUNNER_TEMP/page.js"
+          node --check web/phone/worker.js
+
       # The update-check server: what it accepts and what it keeps.
       - name: server tests
         run: cd server && npm ci --silent && npm test

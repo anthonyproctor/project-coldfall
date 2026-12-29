@@ -1,3 +1,4 @@
+// Made by scripts/phone-page.sh from web/phone (this wrapper is InboxPage.swift.in there). Do not edit.
 import Foundation
 
 extension Inbox {
@@ -31,6 +32,7 @@ extension Inbox {
 @media (prefers-color-scheme:dark){:root{--bg:#1f1e1d;--side:#1a1918;--surface:#2a2927;--raised:#30302e;--bubble:#3a3936;--text:#f3f2ee;--dim:#a6a39b;--faint:#75736d;--line:#3b3a37;--accent:#d97757;--green:#71c287;--amber:#e3ab4f;--red:#ef6a55;--term:#191817;--glass:rgba(31,30,29,.86)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+button,[role=button],summary,a{touch-action:manipulation}
 body{background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer}
 .hidden{display:none!important}
@@ -306,6 +308,29 @@ let photos = [];
 const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }};
 const wide = () => window.matchMedia("(min-width: 820px)").matches;
+// Hands: a finger on the glass, or a key in the last moment. Nothing on the
+// page is redrawn under them: a tap whose button is swapped out half way is
+// lost, and a redraw between two letters makes the keyboard stutter.
+let finger = false, fingerAt = 0, typedAt = 0;
+const later = new Map();
+document.addEventListener("touchstart", () => { finger = true; fingerAt = Date.now(); }, {capture: true, passive: true});
+for (const ev of ["touchend", "touchcancel"]) document.addEventListener(ev, e => { if (!e.touches || !e.touches.length) { finger = false; fingerAt = Date.now(); setTimeout(catchUp, 350); } }, {capture: true, passive: true});
+// The tap itself (click) comes a moment after the finger lifts.
+function handsOn() { const now = Date.now(); return (finger && now - fingerAt < 5000) || now - fingerAt < 300 || now - typedAt < 600; }
+// Do it now, or once the hands are off; at most `most` ms late. The newest wins.
+function whenFree(name, f, most) {
+  const w = later.get(name), since = w ? w.since : Date.now();
+  if (!handsOn() || Date.now() - since > (most || 4000)) { later.delete(name); f(); return; }
+  later.set(name, {f, since, most: most || 4000});
+}
+function catchUp() { for (const [name, w] of [...later]) whenFree(name, w.f, w.most); }
+setInterval(catchUp, 250);
+// Put `next`'s children in `box`, unless they are what is there already.
+function swap(box, next) {
+  const same = box.childNodes.length === next.childNodes.length && [...next.childNodes].every((n, i) => n.isEqualNode(box.childNodes[i]));
+  if (!same) box.replaceChildren(...next.childNodes);
+  return !same;
+}
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
 // --- trouble: what this page sees go wrong, kept on the phone (so it lasts
@@ -388,20 +413,31 @@ function reportSheet() {
 
 // The app is exactly what the screen shows, so the message box rides on the
 // keyboard rather than hiding behind it or floating halfway up.
+// The keyboard sliding in reports a new height every frame: one fit per frame,
+// and only what changed, since each one lays the whole page out again.
+let fitted = "", fitting = 0;
 function fit() {
-  const v = window.visualViewport;
-  document.documentElement.style.setProperty("--vh", (v ? v.height : window.innerHeight) + "px");
-  $("app").style.transform = v && v.offsetTop ? "translateY(" + v.offsetTop + "px)" : "";
+  const v = window.visualViewport, h = v ? v.height : window.innerHeight, top = v && v.offsetTop || 0;
+  if (fitted !== h + ":" + top) {
+    fitted = h + ":" + top;
+    document.documentElement.style.setProperty("--vh", h + "px");
+    $("app").style.transform = top ? "translateY(" + top + "px)" : "";
+  }
   pad();
 }
-if (window.visualViewport) { visualViewport.addEventListener("resize", fit); visualViewport.addEventListener("scroll", fit); }
-window.addEventListener("resize", fit);
+function fitSoon() { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; fit(); }); }
+if (window.visualViewport) { visualViewport.addEventListener("resize", fitSoon); visualViewport.addEventListener("scroll", fitSoon); }
+window.addEventListener("resize", fitSoon);
 
 // The Mac's theme, when it isn't the default: its colours, light and dark,
 // following this device's own setting.
-let look = null;
+let look = null, painted = "";
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 function paintLook() {
+  // Looked at again on every return to the app; repainted only when it changed.
+  const want = JSON.stringify(look && (darkQuery.matches ? look.dark : look.light));
+  if (want === painted) return;
+  painted = want;
   const root = document.documentElement.style;
   const vars = look && (darkQuery.matches ? look.dark : look.light);
   for (const k of ["bg","side","surface","raised","bubble","text","dim","faint","line","accent","onaccent","term","green","amber","red","sel","glass"]) root.removeProperty("--" + k);
@@ -450,7 +486,7 @@ function conn(ok, why) {
   $("conn").classList.toggle("hidden", failures < 2);
 }
 function api(path, body) {
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), path === "/api/upload" ? 60000 : 12000);
   const o = body === undefined ? {signal: ctl.signal} : {method:"POST", signal: ctl.signal, headers:{"Content-Type":"application/json","X-Coldfall":"1"}, body:JSON.stringify(body)};
   const route = path.split("?")[0], started = Date.now();
   return fetch(path, o).catch(() => {
@@ -509,7 +545,8 @@ function row(d, showGroup) {
   if (d.memory) end.append(el("div", "", d.memory));
   const more = el("button", "more", "···");
   more.setAttribute("aria-label", "Actions for " + d.name);
-  more.onclick = e => { e.stopPropagation(); deskSheet(d); };
+  // The row may outlast this reading of the desk: act on the newest.
+  more.onclick = e => { e.stopPropagation(); deskSheet(desks.find(x => x.name === d.name) || d); };
   b.append(avatar(d), mid, end, more);
   b.onclick = () => go(d.name);
   return b;
@@ -531,9 +568,14 @@ const byName = (a, b) => a.name.localeCompare(b.name);
 const byRecent = (a, b) => (b.lastOutput || 0) - (a.lastOutput || 0) || byName(a, b);
 const byNeed = (a, b) => rank[kind(a)] - rank[kind(b)] || byRecent(a, b);
 const pinFirst = f => (a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || f(a, b);
-function renderList() {
-  const list = $("list");
-  list.textContent = "";
+// Drawn aside and put in place only when something shows differently, and never
+// while a finger is on it.
+function renderList(now) {
+  if (now === true) { drawList(); return; }
+  whenFree("list", drawList);
+}
+function drawList() {
+  const list = el("div");
   $("nactive").textContent = desks.filter(d => d.running).length || "";
   $("nwaiting").textContent = desks.filter(waiting).length || "";
   const shown = desks.filter(matches);
@@ -565,7 +607,7 @@ function renderList() {
       const folded = !searching && store.get(key) === "1";
       const h = el("button", "group" + (folded ? " folded" : ""));
       h.append(el("span", "chev", "▼"), document.createTextNode(g.name || "No group"), el("span", "n", " " + g.desks.length));
-      h.onclick = () => { store.set(key, folded ? null : "1"); renderList(); };
+      h.onclick = () => { store.set(key, folded ? null : "1"); renderList(true); };
       list.append(h);
       if (!folded) for (const d of g.desks) list.append(row(d, false));
     }
@@ -577,20 +619,21 @@ function renderList() {
     } else section("", shown.sort(pinFirst(f)), true);
   }
   if (!shown.length) list.append(el("div", "empty", desks.length ? "No desk matches." : "No desks."));
+  swap($("list"), list);
 }
 $("sortbtn").onclick = () => {
   const acts = Object.entries(sorts).map(([k, label]) => ({label, cls: k === sortBy ? "on" : "", keep: true,
-    run: () => { sortBy = k; store.set("cf.sort", k); renderList(); $("sortbtn").onclick(); }}));
+    run: () => { sortBy = k; store.set("cf.sort", k); renderList(true); $("sortbtn").onclick(); }}));
   acts.push({label: "Running desks on top", cls: runningTop ? "on" : "", keep: true,
-    run: () => { runningTop = !runningTop; store.set("cf.runningTop", runningTop ? "1" : "0"); renderList(); $("sortbtn").onclick(); }});
+    run: () => { runningTop = !runningTop; store.set("cf.runningTop", runningTop ? "1" : "0"); renderList(true); $("sortbtn").onclick(); }});
   sheet("Sort desks", "Pinned desks always come first.", acts, "Done");
 };
 
 // A desk's decision (coldfall-cli decide): its question, facts and answers,
 // the recommended one first. `dstate` is how far answering each has got, kept
 // apart from the card because the list is drawn again every few seconds.
-const dstate = {};
-function drawDecisions() { renderAsks(); deskDecision(); }
+const dstate = Object.create(null);
+function drawDecisions() { renderAsks(true); deskDecision(true); }
 function tell(d, o) {
   const s = dstate[d.id] = {at: "sending", o};
   s.timer = setTimeout(() => {
@@ -630,17 +673,24 @@ function decisionCard(d, inDesk) {
   c.append(opts, foot);
   return c;
 }
-function deskDecision() {
-  const box = $("deskdecision");
-  box.textContent = "";
+function deskDecision(now) {
+  if (now === true) { drawDeskDecision(); return; }
+  whenFree("card", drawDeskDecision);
+}
+function drawDeskDecision() {
+  const box = el("div");
   for (const d of decisions) if (d.desk === current) box.append(decisionCard(d, true));
+  swap($("deskdecision"), box);
 }
 
 // What desks asked for in their own words (coldfall-cli notify), above the list.
-function renderAsks() {
-  const box = $("asks");
-  box.textContent = "";
-  if (filter === "active") return;
+function renderAsks(now) {
+  if (now === true) { drawAsks(); return; }
+  whenFree("asks", drawAsks);
+}
+function drawAsks() {
+  const box = el("div");
+  if (filter === "active") { swap($("asks"), box); return; }
   for (const d of decisions) box.append(decisionCard(d, false));
   for (const n of notices) {
     const c = el("div", "ask");
@@ -654,22 +704,28 @@ function renderAsks() {
     c.append(who, el("p", "", n.text), act);
     box.append(c);
   }
+  swap($("asks"), box);
 }
+let listAsking = null;
 function refreshList() {
-  return api("/api/desks").then(r => {
+  // One at a time; whoever asks meanwhile gets the same answer.
+  if (listAsking) return listAsking;
+  const done = () => { listAsking = null; };
+  return listAsking = api("/api/desks").then(r => {
+    done();
     desks = r.desks || []; notices = r.notices || []; decisions = r.decisions || [];
     // Replaced or answered elsewhere: an answer on its way to it goes nowhere.
     for (const id of Object.keys(dstate)) if (dstate[id].at !== "sent" && !decisions.some(d => d.id === id)) { clearTimeout(dstate[id].timer); delete dstate[id]; }
     renderAsks(); renderList(); deskDecision();
     if (current) deskHead();
-  }).catch(() => {});
+  }).catch(done);
 }
 for (const b of $("chips").querySelectorAll("button")) b.onclick = () => {
   filter = b.dataset.f;
   for (const x of $("chips").querySelectorAll("button")) x.classList.toggle("on", x === b);
-  renderAsks(); renderList();
+  renderAsks(true); renderList(true);
 };
-$("q").addEventListener("input", renderList);
+$("q").addEventListener("input", () => renderList(true));
 function openDrawer() { refreshList(); glassesState(); document.body.classList.add("drawer"); }
 
 // Glasses: Face ID here gives a one-time code; the glasses' app types it in
@@ -850,26 +906,48 @@ function markdown(text) {
   return out;
 }
 let chat = [], chatRev = "", chatMore = false, chatBefore = 0, chatLoading = false, chatNone = false, lastUserAt = 0;
-function bubbles(list) {
-  // Neighbouring tool lines fold into one row; a long quiet gap shows the time.
-  const frag = document.createDocumentFragment();
-  let tools = null, prevT = 0;
+// The conversation as pieces: a message, a folded run of tool lines, a time.
+// Each has a key, so what is already on screen stays there as it is (an opened
+// row stays open) and only what's new is drawn.
+function pieces(list) {
+  const out = []; let run = null, prevT = 0;
   for (const m of list) {
-    if (m.time && prevT && m.time - prevT > 3600) frag.append(el("div", "when", new Date(m.time * 1000).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"})));
+    if (m.time && prevT && m.time - prevT > 3600) out.push({key: "w" + m.id, make: () => el("div", "when", new Date(m.time * 1000).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"}))});
     if (m.time) prevT = m.time;
     if (m.role === "tool") {
-      if (!tools) { tools = {box: el("details", "toolrow"), lines: el("div"), n: 0}; tools.sum = el("summary"); tools.box.append(tools.sum, tools.lines); frag.append(tools.box); }
-      tools.n++; tools.lines.append(document.createTextNode((tools.n > 1 ? "\n" : "") + m.text));
-      tools.sum.textContent = "⚙ " + (tools.n === 1 ? m.text.split(" · ")[0] : "Used " + tools.n + " tools") + "  ›";
-      continue;
+      if (!run) { run = {key: "t" + m.id, tools: []}; run.make = toolRow.bind(null, run); out.push(run); }
+      run.tools.push(m); continue;
     }
-    tools = null;
-    const d = el("div", "m " + m.role);
-    if (m.role === "user") { d.append(el("div", "b", m.text === "[image]" ? "📷 Photo" : m.text)); if (m.label) { d.classList.add("pending"); d.append(el("div", "lbl", m.label)); } }
-    else d.append(markdown(m.text));
-    frag.append(d);
+    run = null;
+    out.push({key: "m" + m.id + ":" + m.role + ":" + m.text.length + ":" + (m.label || ""), make: () => bubble(m)});
   }
-  return frag;
+  for (const p of out) if (p.tools) p.key += ":" + p.tools.length;
+  return out;
+}
+function toolRow(run) {
+  const box = el("details", "toolrow"), t = run.tools;
+  box.append(el("summary", "", "⚙ " + (t.length === 1 ? t[0].text.split(" · ")[0] : "Used " + t.length + " tools") + "  ›"), el("div", "", t.map(m => m.text).join("\n")));
+  return box;
+}
+function bubble(m) {
+  const d = el("div", "m " + m.role);
+  if (m.role === "user") { d.append(el("div", "b", m.text === "[image]" ? "📷 Photo" : m.text)); if (m.label) { d.classList.add("pending"); d.append(el("div", "lbl", m.label)); } }
+  else d.append(markdown(m.text));
+  return d;
+}
+let drawn = [];
+function drawPieces(list) {
+  const box = $("msgs"), next = pieces(list), old = new Map(drawn.map(p => [p.key, p])), open = new Set(drawn.filter(p => p.tools && p.node.open).map(p => p.key.split(":")[0]));
+  let same = 0;
+  while (same < next.length && same < drawn.length && next[same].key === drawn[same].key) same++;
+  for (const p of next) {
+    const was = old.get(p.key);
+    p.node = was ? was.node : p.make();
+    if (!was && p.tools && open.has(p.key.split(":")[0])) p.node.open = true;
+  }
+  while (box.childNodes.length > same) box.lastChild.remove();
+  box.append(...next.slice(same).map(p => p.node));
+  drawn = next;
 }
 function nearBottom(b) { return b.scrollHeight - b.scrollTop - b.clientHeight < 80; }
 // What you sent from here, shown until the agent's transcript has it (Claude
@@ -877,7 +955,6 @@ function nearBottom(b) { return b.scrollHeight - b.scrollTop - b.clientHeight < 
 let pending = null;
 function renderChat(keepPlace) {
   const b = $("chatbody"), stick = nearBottom(b), from = b.scrollHeight - b.scrollTop;
-  $("msgs").textContent = "";
   let list = chat.filter(m => m.id >= 0);
   if (pending && pending.desk === current) {
     const head = pending.text.slice(0, 60);
@@ -885,7 +962,7 @@ function renderChat(keepPlace) {
     if (landed || Date.now() / 1000 - pending.at > 600) pending = null;
     else list = list.concat([{id: -1, role: "user", text: pending.text, time: pending.at, label: pending.label}]);
   }
-  $("msgs").append(bubbles(list));
+  drawPieces(list);
   $("earlier").textContent = chatNone ? "" : chatMore ? "Scroll up for earlier messages" : chat.length ? "Start of this conversation" : "";
   const u = [...chat].reverse().find(m => m.role === "user");
   lastUserAt = Math.max(u && u.time || 0, pending && pending.desk === current ? pending.at : 0);
@@ -893,11 +970,14 @@ function renderChat(keepPlace) {
   else if (stick) b.scrollTop = b.scrollHeight;
   else $("jump").classList.remove("hidden");
 }
+// One at a time: on a slow link a second would bring the same messages twice.
+let chatAsking = null;
 function refreshChat() {
-  if (!current || tab !== "chat") return;
-  const asked = current;
+  if (!current || tab !== "chat" || chatAsking === current) return;
+  const asked = chatAsking = current;
   const last = chat.filter(m => m.id >= 0).slice(-1)[0];
   api("/api/chat?desk=" + encodeURIComponent(asked) + "&have=" + encodeURIComponent(chatRev) + (last ? "&after=" + last.id : "")).then(r => {
+    if (chatAsking === asked) chatAsking = null;
     if (asked !== current) return;
     if (r.loading) { $("earlier").textContent = "Finding the conversation…"; setTimeout(refreshChat, 800); return; }
     if (r.none) { chatNone = true; if (!chat.length) { setTab("screen", true); } return; }
@@ -905,11 +985,12 @@ function refreshChat() {
     if (r.same) return;
     const first = !chat.length;
     const got = r.messages || [];
-    chat = r.append ? chat.filter(m => m.id >= 0).concat(got) : got;
+    const known = new Set(chat.map(m => m.id));
+    chat = r.append ? chat.filter(m => m.id >= 0).concat(got.filter(m => !known.has(m.id))) : got;
     chatRev = r.rev || ""; chatMore = !!r.more; chatBefore = r.before || 0;
-    renderChat(false);
-    if (first) $("chatbody").scrollTop = $("chatbody").scrollHeight;
-  }).catch(() => {});
+    if (first) { renderChat(false); $("chatbody").scrollTop = $("chatbody").scrollHeight; }
+    else whenFree("chat", () => { if (asked === current) renderChat(false); });
+  }).catch(() => { if (chatAsking === asked) chatAsking = null; });
 }
 $("chatbody").addEventListener("scroll", () => {
   const b = $("chatbody");
@@ -946,9 +1027,12 @@ function setTab(t, quiet) {
   setTimeout(() => { const b = t === "chat" ? $("chatbody") : $("screenbody"); b.scrollTop = b.scrollHeight; }, 50);
 }
 for (const b of $("tabs").querySelectorAll("button")) b.onclick = () => setTab(b.dataset.t);
+let padded = -1;
 function pad() {
   // Room above the first message for the floating header and tabs.
   const top = $("head").offsetHeight - 6;
+  if (top === padded) return;
+  padded = top;
   $("chat").style.paddingTop = top + "px";
   $("screen").style.paddingTop = top + "px";
 }
@@ -963,12 +1047,15 @@ function refreshDesk() {
     deskState = r;
     const k = r.running ? r.activity : "off";
     if (tab === "screen" && typeof r.text === "string") {
-      const sc = $("screenbody");
-      const fromBottom = sc.scrollHeight - sc.scrollTop, top = sc.scrollTop, atBottom = fromBottom - sc.clientHeight < 40;
-      const st = $("screentext"); st.textContent = ""; if (r.running) linkify(st, r.text);
       have = r.hash || ""; lines = r.lines || 0;
-      sc.scrollTop = atBottom ? sc.scrollHeight : growing ? sc.scrollHeight - fromBottom : top;
-      growing = false;
+      const grew = growing; growing = false;
+      whenFree("screen", () => {
+        if (asked !== current) return;
+        const sc = $("screenbody");
+        const fromBottom = sc.scrollHeight - sc.scrollTop, top = sc.scrollTop, atBottom = fromBottom - sc.clientHeight < 40;
+        const st = $("screentext"); st.textContent = ""; if (r.running) linkify(st, r.text);
+        sc.scrollTop = atBottom ? sc.scrollHeight : grew ? sc.scrollHeight - fromBottom : top;
+      });
       const more = lines >= want && want < 5000;
       $("top").textContent = !r.running ? current + " isn't running. Start it and it picks up its conversation where it left off."
         : more ? "Scroll up for earlier lines" : "Start of what Coldfall keeps for this desk";
@@ -977,8 +1064,8 @@ function refreshDesk() {
     $("place").textContent = [labels[k] || k, r.place].filter(Boolean).join(" · ");
     ring(r.context);
     const model = r.model ? r.model.replace(/^claude-/i, "") : "";
-    $("model").textContent = "";
-    if (model) { $("model").append(document.createTextNode(model + " ")); if (r.effort) $("model").append(el("span", "ef", r.effort)); }
+    const tag = el("div"); if (model) { tag.append(document.createTextNode(model + " ")); if (r.effort) tag.append(el("span", "ef", r.effort)); }
+    swap($("model"), tag);
     $("model").classList.toggle("hidden", !model);
     // Working: the agent's own spark, and how long since you last asked.
     const working = k === "working";
@@ -1010,8 +1097,12 @@ function refreshDesk() {
     $("notice").classList.toggle("hidden", !r.notice);
     $("open").classList.toggle("hidden", r.running);
     $("open").textContent = "Start " + current;
+    // The box goes away when there's nobody to write to, but never from under
+    // someone writing: hiding it drops the keyboard, and what's typed next.
+    // The Mac refuses what can't be sent and says why; the words stay here.
     const canSend = r.running && k !== "blocked" && r.agent;
-    $("composer").classList.toggle("hidden", !canSend);
+    const writing = document.activeElement === $("msg") || $("msg").value.trim() !== "" || photos.length > 0;
+    $("composer").classList.toggle("hidden", !canSend && !writing);
     $("msg").placeholder = "Reply to " + current + "…";
     sendState();
   }).catch(() => { fetching = false; });
@@ -1027,13 +1118,29 @@ for (const [label, key] of [["1","1"],["2","2"],["3","3"],["↑","up"],["↓","d
 }
 
 // --- sending ------------------------------------------------------------------
-function grow() { const t = $("msg"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, window.innerHeight * .34) + "px"; sendState(); }
+// Measured only when the words might no longer fit, or there are fewer of
+// them: measuring lays out the page, and this runs on every letter.
+let grownFor = 0;
+function grow() {
+  const t = $("msg"), n = t.value.length;
+  if (n < grownFor || t.scrollHeight > t.clientHeight + 1 || !t.style.height) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, window.innerHeight * .34) + "px"; }
+  grownFor = n;
+  sendState();
+}
 // Send when there's something to send; stop (Esc) when the agent is working
 // and the box is empty, as in Claude. Stop waits a few seconds after a send,
 // so a second tap on the same spot can't end the turn it just started, and a
 // tap goes by what's in the box then: dictation can fill it without telling
 // the page, and words in the box are never thrown away by a stop.
 const arrow = $("send").querySelector("svg").cloneNode(true);
+// Half a message outlives the phone putting the app away. Yours, on your phone only.
+let draftTimer = 0;
+function keepDraft() {
+  clearTimeout(draftTimer);
+  const desk = current, text = $("msg").value;
+  if (!text) { if (desk) store.set("cf.draft." + desk, null); return; }
+  draftTimer = setTimeout(() => { if (desk) store.set("cf.draft." + desk, text); }, 400);
+}
 let sentAt = 0, stopShown = 0, stopWake = 0;
 const stopHold = 4000;
 function sendState() {
@@ -1044,15 +1151,17 @@ function sendState() {
   const stop = empty && working && !held;
   if (stop && !$("send").classList.contains("stop")) stopShown = Date.now();
   const b = $("send");
-  b.classList.toggle("stop", stop);
-  b.textContent = "";
-  if (stop) { b.append(el("i")); b.setAttribute("aria-label", "Stop this turn"); }
-  else { b.append(arrow.cloneNode(true)); b.setAttribute("aria-label", "Send"); }
+  // Redrawn only when it turns into the other one, never under a finger's tap.
+  if (stop !== b.classList.contains("stop") || !b.firstChild) {
+    b.classList.toggle("stop", stop);
+    b.replaceChildren(stop ? el("i") : arrow.cloneNode(true));
+    b.setAttribute("aria-label", stop ? "Stop this turn" : "Send");
+  }
   // Dimmed, never disabled: a disabled button ignores the tap, and the box
   // may hold dictated words the page hasn't been told about yet.
   b.classList.toggle("idle", empty && !stop);
 }
-$("msg").addEventListener("input", grow);
+$("msg").addEventListener("input", () => { typedAt = Date.now(); grow(); keepDraft(); });
 for (const ev of ["change", "keyup", "compositionend", "blur", "focus"]) $("msg").addEventListener(ev, sendState);
 $("send").onclick = () => {
   const desk = current;
@@ -1070,18 +1179,25 @@ $("send").onclick = () => {
   }
   if (photos.some(p => !p.path)) { say("Wait for the photos to finish uploading."); return; }
   let text = $("msg").value.trim();
+  const typedText = text;
   if (photos.length) text = (text || "Have a look at " + (photos.length === 1 ? "this photo" : "these photos") + ".") + "\n\n" + photos.map(p => p.path).join("\n");
   if (!text) return;
   pending = {desk, text, at: Date.now() / 1000, label: "Sending…"};
   sentAt = Date.now();
   trouble("send", text.length + " characters" + (photos.length ? ", " + photos.length + " photos" : ""));
   renderChat(false); $("chatbody").scrollTop = $("chatbody").scrollHeight;
-  $("msg").value = ""; const sentPhotos = photos; photos = []; renderPhotos(); grow();
+  $("msg").value = ""; const sentPhotos = photos; photos = []; renderPhotos(); grow(); keepDraft();
   act("/api/send", {desk, text}).then(r => {
     if (r.outcome === "sent") {
-      drafts[desk] = ""; photoDrafts[desk] = [];
       if (pending && pending.desk === desk) { pending.label = deskState && deskState.activity === "working" ? "Queued until it finishes this turn" : "Sent"; renderChat(false); }
-    } else if (current === desk) { pending = null; renderChat(false); $("msg").value = text.split("\n\n/")[0]; photos = sentPhotos; renderPhotos(); grow(); }
+    } else {
+      // Not sent: back in the box, ahead of anything written since, or kept
+      // for that desk if you've moved to another.
+      const back = now => now.trim() ? typedText + "\n" + now : typedText;
+      if (pending && pending.desk === desk) pending = null;
+      if (current === desk) { renderChat(false); $("msg").value = back($("msg").value); photos = sentPhotos.concat(photos); renderPhotos(); grow(); keepDraft(); }
+      else { drafts[desk] = back(drafts[desk] || ""); photoDrafts[desk] = sentPhotos.concat(photoDrafts[desk] || []); store.set("cf.draft." + desk, drafts[desk] || null); }
+    }
     if (current === desk) { if (r.outcome !== "sent") say(r.message); chatRev = ""; setTimeout(refreshChat, 900); setTimeout(refreshDesk, 600); }
   }).catch(e => say(e.message));
 };
@@ -1139,10 +1255,11 @@ $("open").onclick = () => start(current);
 // --- moving between desks -----------------------------------------------------
 function show() {
   const m = location.hash.match(/^#desk=(.+)$/);
-  if (current) { drafts[current] = $("msg").value; photoDrafts[current] = photos; }
+  if (current) { drafts[current] = $("msg").value; photoDrafts[current] = photos; clearTimeout(draftTimer); store.set("cf.draft." + current, $("msg").value || null); }
   current = m ? decodeURIComponent(m[1]) : null;
   closeDrawer();
-  $("msg").value = (current && drafts[current]) || "";
+  $("msg").value = (current && (drafts[current] ?? store.get("cf.draft." + current))) || "";
+  later.clear();
   photos = (current && photoDrafts[current]) || [];
   renderPhotos();
   document.body.classList.toggle("indesk", !!current);
@@ -1151,7 +1268,7 @@ function show() {
   $("place").textContent = "";
   $("note").textContent = "";
   $("screentext").textContent = ""; $("top").classList.add("hidden");
-  $("msgs").textContent = ""; $("earlier").textContent = ""; $("working").classList.add("hidden");
+  $("msgs").textContent = ""; drawn = []; chatAsking = null; $("earlier").textContent = ""; $("working").classList.add("hidden");
   chat = []; chatRev = ""; chatMore = false; chatNone = false; lastUserAt = 0; deskState = null;
   want = 400; have = ""; lines = 0; growing = false; fetching = false;
   for (const id of ["question", "notice", "open"]) $(id).classList.add("hidden");
@@ -1164,11 +1281,16 @@ function show() {
     deskTimer = setInterval(refreshDesk, 2000);
     chatTimer = setInterval(refreshChat, 2500);
   }
-  listTimer = setInterval(() => { if (!current || wide() || document.body.classList.contains("drawer")) refreshList(); }, 3000);
-  renderList(); grow(); fit();
+  // Inside a desk it only brings a new card or reminder: less often.
+  let beats = 0;
+  listTimer = setInterval(() => { if (!current || wide() || document.body.classList.contains("drawer") || ++beats % 3 === 0) refreshList(); }, 3000);
+  renderList(true); grow(); fit();
 }
 // Back from the background or the network: look again at once.
-function wake() { if (document.hidden) return; if (newer) { tryUpdate(); return; } failures = 0; conn(true); refreshList(); loadLook(); if (current) { fetching = false; refreshDesk(); refreshChat(); } seen(); }
+// The page is told it has the focus several ways at once, and on some phones
+// each time the message box is tapped.
+let wokeAt = 0;
+function wake() { if (document.hidden || Date.now() - wokeAt < 1500) return; wokeAt = Date.now(); if (newer) { tryUpdate(); return; } failures = 0; conn(true); refreshList(); loadLook(); if (current) { fetching = false; refreshDesk(); refreshChat(); } seen(); }
 window.addEventListener("pageshow", wake);
 window.addEventListener("online", wake);
 window.addEventListener("focus", wake);

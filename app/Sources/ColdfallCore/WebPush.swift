@@ -64,7 +64,8 @@ public enum WebPush {
     static func host(_ endpoint: String) -> String? {
         guard endpoint.utf8.count <= 2048, let u = URLComponents(string: endpoint), u.scheme == "https",
               u.user == nil, u.password == nil, u.port == nil || u.port == 443,
-              let h = u.host?.lowercased(), !h.isEmpty else { return nil }
+              let h = u.host?.lowercased(), !h.isEmpty,
+              h.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }) else { return nil }
         return h
     }
 

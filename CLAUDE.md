@@ -314,6 +314,10 @@ in the throwaway ui.json: curl `http://127.0.0.1:47101/?t=<inbox-token>` (127.0.
 which `tailscale serve` points at; the Tailscale address is on 47100) for the
 cookie, then the `/api/*` routes with `X-Coldfall: 1` on POSTs. A Mac can't reach
 its own Tailscale address, so the tailnet side is only checkable from another device.
+The page lives in `web/phone` (`page.html`, `style.css`, `js/*.js` joined in order, the service worker and the small pages);
+`scripts/phone-page.sh` compiles it into `InboxPage.swift`, which is never edited by hand (CI runs it with `--check`). After any change run
+`PLAYWRIGHT=<a playwright-core folder> node scripts/phone-test.mjs`: real use in Safari's engine at an iPhone's size against a made-up Mac
+(slow, busy, failing, away). Chrome alone misses Safari's lost taps. Never redraw anything under a finger or between letters (`whenFree`, `swap`).
 The page is also an app for a phone's Home Screen (`/manifest.webmanifest`, `/sw.js`, `/icon-512.png`)
 and takes notification subscriptions (`/api/push/*`; see `WebPush` in the core). The phone's chat view reads each desk's transcript (see `Chat` in the core; `coldfall-cli chat <desk> --roles` checks
 the reader on a real desk without printing the conversation). What goes wrong on the phone page (errors, failed or slow requests, stalls, reloads) and problem reports written on it

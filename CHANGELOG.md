@@ -33,6 +33,18 @@ opens this file.
 
 ### Fixed
 
+- **The phone page takes what you type, and Send sends.** In Safari a tap on Send could do nothing: it closed the keyboard, the button was
+  redrawn under your finger, and the tap was lost. The message box could also vanish for a moment while a desk was busy, taking the
+  keyboard and the next letters with it. Nothing is redrawn under a finger or between letters now.
+- **The phone page keeps your words.** A message that couldn't be sent no longer replaces what you've typed since, moving to another desk
+  right after sending no longer erases your next draft, and half a message is still there when you reopen the app.
+- **The phone page is steadier.** A slow connection no longer shows messages twice, an opened row stays open while a desk works, a card
+  shows up while you're inside a desk, and a photo gets a minute on a slow connection.
+- **A card stays in sight on the Mac.** A desk's question or reminder now shows in the bar at the bottom and on the desk's row until you
+  deal with it. It used to be a banner, gone in seconds.
+- **Safer phone page.** Answering a decision through an always-on machine asks for Face ID like any other answer. Coldfall names and dates
+  each question itself, a Face ID file it can't read still means Face ID is needed, the Mac tells you when a phone is added, and a big
+  upload from someone without your link is refused at once.
 - **A desk whose script calls it something else can ask and remind.** `decide` and `notify` now know a desk by its conversation's title too
   (`conversation` in `desks.toml`), where they used to say there was no such desk.
 

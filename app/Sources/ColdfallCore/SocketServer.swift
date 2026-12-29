@@ -80,8 +80,11 @@ public final class SocketServer {
             if c < 0 {
                 lock.lock(); let done = stopped; lock.unlock()
                 if done { return }
-                if errno == EINTR { continue }
-                return
+                // A caller that hung up first, or no room for a moment: the address
+                // must not go quiet for good over it.
+                if errno == EBADF || errno == EINVAL { return }
+                if errno != EINTR { usleep(50_000) }
+                continue
             }
             lock.lock()
             let full = open >= maxOpen

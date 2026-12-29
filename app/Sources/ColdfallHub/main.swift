@@ -189,12 +189,12 @@ final class MacLink {
     }
 
     /// The Mac's desk list, each tagged with the Mac; remembers which desks are the Mac's.
-    func list() -> (desks: [[String: Any]], notices: [Any])? {
+    func list() -> (desks: [[String: Any]], notices: [Any], decisions: [Any])? {
         guard let r = call(method: "GET", path: "/api/desks", query: [:], headers: [:], body: Data()), r.status == 200,
               let j = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any] else { return nil }
         let ds = (j["desks"] as? [[String: Any]] ?? []).map { d -> [String: Any] in var d = d; d["machine"] = label; return d }
         desks = Set(ds.compactMap { $0["name"] as? String })
-        return (ds, j["notices"] as? [Any] ?? [])
+        return (ds, j["notices"] as? [Any] ?? [], j["decisions"] as? [Any] ?? [])
     }
 }
 
@@ -233,9 +233,10 @@ func handle(_ r: Inbox.Request) -> Inbox.Response {
         case .allowed:
             if Inbox.faceIDRoutes.contains(r.path), let no = Inbox.needsFaceID(fields) { return no }
             // The proof says Face ID was checked here. With no passkey here,
-            // it wasn't, so the Mac is left to ask for its own.
+            // it wasn't, so the Mac is left to ask for its own; nor for a page
+            // that doesn't ask, so one missing from the list can't slip by.
             return mac.call(method: r.method, path: r.path, query: r.query, headers: r.headers, body: r.body,
-                            proven: PhoneKey.required || !Inbox.faceIDRoutes.contains(r.path))
+                            proven: PhoneKey.required && Inbox.faceIDRoutes.contains(r.path))
                 ?? .json(["message": "The \(mac.label) didn't answer. It may be asleep or away."], status: 503)
         }
     }
@@ -247,6 +248,7 @@ func handle(_ r: Inbox.Request) -> Inbox.Response {
        var j = (try? JSONSerialization.jsonObject(with: resp.body)) as? [String: Any], let m = mac.list() {
         j["desks"] = (j["desks"] as? [[String: Any]] ?? []) + m.desks
         j["notices"] = (j["notices"] as? [Any] ?? []) + m.notices
+        j["decisions"] = (j["decisions"] as? [Any] ?? []) + m.decisions
         let headers = resp.headers
         resp = .json(j)
         resp.headers += headers.filter { $0.0 != "Content-Type" }

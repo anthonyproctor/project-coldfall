@@ -307,6 +307,9 @@ public enum RemoteOpen {
         guard var d = r.text.flatMap({ try? JSONDecoder().decode(Decision.Item.self, from: Data($0.utf8)) }), d.desk == r.desk else {
             return Answer(.empty, "Nothing was put up: the question couldn't be read.")
         }
+        // Named and dated here: an answer counts for one question, so whoever
+        // asks can't give two of them the same id, or one that never expires.
+        d.id = Decision.newId(); d.time = now.timeIntervalSince1970
         // A rule's card is always drawn from the rule: its answers aren't the asker's to word.
         if let k = d.keep { d = KeptRules.card(k, desk: d.desk, id: d.id, time: d.time) }
         if let why = Decision.problem(d) { return Answer(.empty, why) }

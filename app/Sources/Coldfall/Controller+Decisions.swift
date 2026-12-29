@@ -80,7 +80,7 @@ extension Controller {
             RemoteOpen.answer(r, .init(.empty, why)); return
         }
         let a = RemoteOpen.askDecision(r, names: desks.map(\.name), hidden: Set(desks.filter(\.hidden).map(\.name)))
-        if a.outcome == .asked, ui.notifyDesks, let q = Decision.all().first(where: { $0.desk == r.desk && r.text?.contains($0.id) == true }), q.keep == nil {
+        if a.outcome == .asked, ui.notifyDesks, let q = Decision.all().last(where: { $0.desk == r.desk && a.message.contains($0.id) }) {
             notifier.notice(id: "decision." + r.desk, title: "\(r.desk) needs a decision", body: q.question)
         }
         if a.outcome == .cleared { notifier.clear(id: "decision." + r.desk) }

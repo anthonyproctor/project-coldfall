@@ -77,6 +77,7 @@ echo "releasing $TAG after $PREV"
 say "2. checks"
 ( cd app && swift build -c release ) || fail "build failed"
 ( cd app && ./.build/release/coldfall-test ) || fail "tests failed"
+scripts/phone-page.sh --check || fail "web/phone changed without scripts/phone-page.sh"
 ( cd server && npm ci --silent && npm test ) || fail "server tests failed"
 if (cd app && grep -rlE '^import (AppKit|SwiftUI|UIKit|PDFKit|SwiftTerm)' Sources/ColdfallCore/); then
   fail "ColdfallCore imported a UI framework"

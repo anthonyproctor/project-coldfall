@@ -46,7 +46,14 @@ public enum PhoneKey {
         return Secret.write(d, to: path)
     }
     /// Answering needs Face ID once any phone has a key.
-    public static var required: Bool { !keys().isEmpty }
+    /// A file that's there but can't be read still asks: never open by accident.
+    public static var required: Bool {
+        guard let d = FileManager.default.contents(atPath: path) else { return FileManager.default.fileExists(atPath: path) }
+        return (try? JSONDecoder().decode([Key].self, from: d))?.isEmpty != true
+    }
+    /// A phone was added: the app says so on the Mac, since whoever was quickest
+    /// in those five minutes is the one that got in.
+    nonisolated(unsafe) public static var onAdded: (() -> Void)?
     /// Forget every phone (Settings). Answering no longer asks.
     public static func forgetAll() { try? FileManager.default.removeItem(atPath: path) }
 
@@ -184,6 +191,7 @@ public enum PhoneKey {
             let saved = save(all)
             pairUntil = .distantPast        // one phone per opening
             lock.unlock()
+            if saved { onAdded?() }
             return saved ? .success(k) : .failure(.badData)
         } catch let f as Failure { return .failure(f) } catch { return .failure(.badData) }
     }

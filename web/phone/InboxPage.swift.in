@@ -1,0 +1,45 @@
+// Made by scripts/phone-page.sh from web/phone (this wrapper is InboxPage.swift.in there). Do not edit.
+import Foundation
+
+extension Inbox {
+    /// The whole page. Agent output only ever reaches it through textContent,
+    /// never innerHTML, so nothing a desk prints can become markup.
+    /// The page as served: the template with its own version written in,
+    /// so a page left open on a phone can tell that the Mac now serves a
+    /// newer one (see `pageVersion`).
+    public static let page = pageTemplate.replacingOccurrences(of: "__PAGE_VERSION__", with: pageVersion)
+    /// Which page this Coldfall serves: a hash of it, sent with every answer.
+    public static let pageVersion = textHash(pageTemplate)
+
+    static let pageTemplate = #"""
+@@pageTemplate@@
+"""#
+
+    /// What lets a phone keep the inbox on its Home Screen as an app. No
+    /// secret in it: a phone fetches this without the cookie.
+    public static let manifest = #"""
+@@manifest@@
+"""#
+
+    /// The part of the app that runs on the phone without the page open.
+    /// Three jobs: show a notification that arrives, open the inbox when it's
+    /// tapped, and keep the page's empty frame so the app opens to "can't
+    /// reach your Mac" instead of a browser error. It keeps nothing a desk
+    /// said: only "/" is ever stored, and the page holds no desk data itself.
+    public static let worker = #"""
+@@worker@@
+"""#
+
+    /// Shown instead of the inbox when the secret isn't there: a page opened
+    /// from a Home Screen has no address bar to put the link in.
+    /// The glasses' page: one session, the desks marked for glasses, a box to
+    /// send, and the latest reply in large type (see Glasses). Plain on purpose:
+    /// the glasses' own app shapes it for the lens.
+    public static let glassesPage = #"""
+@@glassesPage@@
+"""#
+
+    public static let askPage = #"""
+@@askPage@@
+"""#
+}
