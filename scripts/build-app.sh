@@ -192,6 +192,9 @@ elif [ "$rc" = 3 ]; then
   rm -rf "$PENDING"
   mv "$APP" "$PENDING"
   APP="$PENDING"
+  # Not one of the apps macOS offers for a file: opened from here it would be
+  # a second Coldfall beside the one that's running.
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP" 2>/dev/null || true
   echo "built $APP"
   echo "  $DEST is in use (Coldfall or its held desks run from it), so it was left alone."
   echo "  to switch: quit Coldfall, then scripts/install-app.sh, then open it"
