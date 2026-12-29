@@ -111,6 +111,38 @@ enum SelfUpdate {
     /// without asking.
     static var relaunching = false
 
+    /// An update is building, from the window or asked for by the CLI.
+    static var busy = false
+
+    static func steps(pull: Bool) -> [(String, [String])] {
+        (pull ? [("pulling", ["git", "pull", "--ff-only"])] : []) + [("building", ["./scripts/build-app.sh", installDir])]
+    }
+
+    /// The same update with nobody at the Mac (`coldfall-cli update`). `blocked`
+    /// is asked again once it's built, for what came up meanwhile. No desk is
+    /// restarted after it.
+    static func unattended(root: String, pull: Bool, blocked: @escaping () -> String?) {
+        busy = true
+        let todo = steps(pull: pull), from = version
+        func fail(_ why: String) { busy = false; ExitLog.note("update stopped: \(why)"); UpdateAsk.write(.init(.failed, why: why, from: from)) }
+        func next(_ i: Int) {
+            guard i < todo.count else {
+                if let why = blocked() { fail("it's built, but " + why); return }
+                UpdateAsk.write(.init(.relaunching, from: from))
+                wantsRestart = false
+                relaunch(root: root)
+                return
+            }
+            let (label, argv) = todo[i]
+            UpdateAsk.write(.init(label == "pulling" ? .pulling : .building, from: from))
+            var tail: [String] = []
+            run(argv, cwd: root, onLine: { tail.append($0); if tail.count > 20 { tail.removeFirst() } }) { code in
+                code == 0 ? next(i + 1) : fail(UpdateAsk.reason(label, code: code, output: tail))
+            }
+        }
+        next(0)
+    }
+
     static func relaunch(root: String) {
         relaunching = true
         restartLater(wantsRestart ? heldDesks().restartable : [])
@@ -252,7 +284,7 @@ final class UpdateWindow: NSWindowController {
     private func finish() {
         guard SelfUpdate.settleEdits() else {
             built = true
-            busy = false
+            busy = false; SelfUpdate.busy = false
             goBtn.title = "Relaunch"
             goBtn.isEnabled = true
             status.stringValue = "ready when you are"
@@ -269,16 +301,15 @@ final class UpdateWindow: NSWindowController {
 
     @objc private func go() {
         guard !busy else { return }
+        guard !SelfUpdate.busy else { status.stringValue = "already updating"; return }
         // Before the build, so nobody comes back to a question that has held
         // it up. Asked again before the relaunch, for edits made meanwhile.
         guard SelfUpdate.settleEdits() else { return }
         if built { relaunch(); return }
-        busy = true; goBtn.isEnabled = false
+        busy = true; SelfUpdate.busy = true; goBtn.isEnabled = false
         log.string = ""
 
-        let steps: [(String, [String])] = (pullToggle.state == .on
-            ? [("pulling", ["git", "pull", "--ff-only"])] : [])
-            + [("building", ["./scripts/build-app.sh", SelfUpdate.installDir])]
+        let steps = SelfUpdate.steps(pull: pullToggle.state == .on)
 
         func next(_ i: Int) {
             guard i < steps.count else {
@@ -291,13 +322,14 @@ final class UpdateWindow: NSWindowController {
             status.stringValue = label
             say("$ " + argv.joined(separator: " "))
             SelfUpdate.run(argv, cwd: root, onLine: { [weak self] in self?.say("  " + $0) }) { [weak self] code in
-                guard let self else { return }
+                // The window was replaced while it built: this update goes no further.
+                guard let self else { SelfUpdate.busy = false; return }
                 if code != 0 {
                     // A failed build must not relaunch: that would replace a
                     // working app with nothing.
                     self.status.stringValue = "\(label) failed — nothing was changed"
                     self.say("\n\(label) exited \(code). The running app is untouched.")
-                    self.busy = false; self.goBtn.isEnabled = true
+                    self.busy = false; SelfUpdate.busy = false; self.goBtn.isEnabled = true
                     return
                 }
                 next(i + 1)

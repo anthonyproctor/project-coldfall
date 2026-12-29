@@ -10,6 +10,10 @@ opens this file.
 
 ### Added
 
+- **Update Coldfall without being at the Mac.** `coldfall-cli update` does what Update and relaunch does, even with the screen locked, so
+  you can have it done from your phone. It never ends a desk: if one wouldn't keep running, or a file isn't saved, it says so and changes
+  nothing, and a build that fails leaves Coldfall as it was. A desk can do it only if you add `can_update = true` to its entry in
+  `desks.toml`. For a Coldfall built from source.
 - **Desks can ask you for a decision.** Instead of a wall of text, a card in Needs You with one question, the facts behind it and two to
   four answers, the desk's pick first. Press one and the desk is told, with a moment to undo. An answer that sends something or spends
   money shows exactly what will happen before a second press. If the desk asks something else meanwhile, a press on the old card does

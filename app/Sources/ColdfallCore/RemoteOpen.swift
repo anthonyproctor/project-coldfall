@@ -76,6 +76,8 @@ public enum RemoteOpen {
         case held
         /// `close`: wrapping up, or asked to; not by this desk; mid-work.
         case closing, notAllowed, busy
+        /// `update`: on its way (UpdateAsk).
+        case updating
     }
 
     public struct Answer: Codable, Equatable {
@@ -186,8 +188,10 @@ public enum RemoteOpen {
         public var time: Double
         public var pid: Int32
         public var desks: [DeskState]
-        public init(time: Double = Date().timeIntervalSince1970, pid: Int32 = ProcessInfo.processInfo.processIdentifier, desks: [DeskState]) {
-            self.time = time; self.pid = pid; self.desks = desks
+        /// The app's version. One that says it can be asked to update.
+        public var version: String?
+        public init(time: Double = Date().timeIntervalSince1970, pid: Int32 = ProcessInfo.processInfo.processIdentifier, desks: [DeskState], version: String? = nil) {
+            self.time = time; self.pid = pid; self.desks = desks; self.version = version
         }
     }
 
@@ -208,7 +212,7 @@ public enum RemoteOpen {
     /// taken for open. Then the check for that ran before the one for notices,
     /// so 0.3.94 and 0.3.95 refused every `notify`: one list now, tested
     /// against everything coldfall-cli sends.
-    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, decide, unknown }
+    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, decide, update, unknown }
     public static func route(_ r: Request) -> Route {
         switch r.action {
         case nil, "open": return .open
@@ -217,6 +221,7 @@ public enum RemoteOpen {
         case "close": return .close
         case "notify", "unnotify": return .notify
         case "decide", "undecide": return .decide
+        case "update": return .update
         default: return .unknown
         }
     }

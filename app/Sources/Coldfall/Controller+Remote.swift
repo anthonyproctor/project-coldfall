@@ -21,6 +21,7 @@ extension Controller {
                 case .close: serveClose(r); changed = true; continue
                 case .notify: serveNotify(r); continue
                 case .decide: serveDecide(r); continue
+                case .update: serveUpdate(r); continue
                 case .unknown:
                     // From a newer coldfall-cli: never taken for "open".
                     if RemoteOpen.claim(r) { RemoteOpen.answer(r, RemoteOpen.Answer(.empty, "This Coldfall doesn't know how to \(r.action ?? ""). Update it first.")) }
@@ -52,8 +53,27 @@ extension Controller {
                                             turnEndedAt: s?.turnEndedAt?.timeIntervalSince1970,
                                             needsYou: s?.isBlocked, outputAt: s?.lastOutput?.timeIntervalSince1970,
                                             signaled: s?.isSignaled, wrapping: wraps[d.name] != nil || closeAsked[d.name] != nil)
-            }))
+            }, version: SelfUpdate.version))
         }
+    }
+
+    /// `coldfall-cli update` (see UpdateAsk).
+    func serveUpdate(_ r: RemoteOpen.Request) {
+        guard RemoteOpen.claim(r) else { return }
+        let check = r.text?.contains("check") == true
+        let a = UpdateAsk.decide(caller: r.from, desks: desks, check: check, updateState())
+        if a.outcome == .updating, let root = SelfUpdate.sourceRoot {
+            ExitLog.note("update asked for by \(r.from ?? "coldfall-cli")")
+            SelfUpdate.unattended(root: root, pull: r.text?.contains("no-pull") != true) { [weak self] in
+                self.map { UpdateAsk.problem($0.updateState()) } ?? "Coldfall is closing"
+            }
+        }
+        RemoteOpen.answer(r, a)
+    }
+
+    func updateState() -> UpdateAsk.State {
+        .init(source: SelfUpdate.sourceRoot != nil, ends: SelfUpdate.runningDesks(), unsaved: reader.hasUnsavedEdits,
+              dialog: NSApp.modalWindow != nil, updating: SelfUpdate.busy)
     }
 
     /// `coldfall-cli notify`: a desk asking for you in its own words (see

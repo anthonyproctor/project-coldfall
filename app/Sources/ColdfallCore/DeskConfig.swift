@@ -71,6 +71,8 @@ public struct Desk {
     public var wakeFrom: [String]?
     /// Which other desks may close this one (`close_from`; see CloseDesk). Nil: only the hub.
     public var closeFrom: [String]?
+    /// May update Coldfall with `coldfall-cli update` (`can_update`; see UpdateAsk).
+    public var canUpdate = false
     /// Whether a desk that was itself woken may wake this one in the same
     /// run (`wake_chain`). Off: wakes go one step deep.
     public var wakeChain: Bool = false
@@ -465,6 +467,7 @@ public enum DeskConfig {
             case "icon":    current?.icon = val.isEmpty ? nil : String(val.prefix(2))
             case "color", "colour": current?.color = DeskColor.rgb(val) == nil ? nil : val.lowercased()
             case "wake_from": current?.wakeFrom = TomlText.stringArray(val)
+            case "can_update": current?.canUpdate = (val.trimmingCharacters(in: .whitespaces) == "true")
             case "close_from": current?.closeFrom = TomlText.stringArray(val)
             case "wake_chain": current?.wakeChain = val == "true"
             case "wake_per_hour": current?.wakePerHour = Int(val).map { max(0, $0) }
@@ -625,6 +628,7 @@ public enum DeskConfig {
             if let w = d.wakeFrom {
                 out += "wake_from = [" + w.map { "\"\(TomlText.escape($0))\"" }.joined(separator: ", ") + "]\n"
             }
+            if d.canUpdate { out += "can_update = true\n" }
             if let w = d.closeFrom {
                 out += "close_from = [" + w.map { "\"\(TomlText.escape($0))\"" }.joined(separator: ", ") + "]\n"
             }

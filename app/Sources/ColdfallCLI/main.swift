@@ -321,6 +321,36 @@ case "open":
     print(a.message)
     exit(a.outcome == .started || a.outcome == .alreadyRunning ? 0 : 1)
 
+case "update":
+    // Update and relaunch without the button (see UpdateAsk). Exit 0 updated
+    // (or nothing in the way, with --check), 3 still going, 4 not allowed,
+    // 1 otherwise.
+    var timeout: TimeInterval = 100
+    if let k = args.firstIndex(of: "--timeout"), k + 1 < args.count, let t = Double(args[k + 1]) { timeout = t }
+    func stands() -> UpdateAsk.Ending? {
+        UpdateAsk.last().map { UpdateAsk.ending($0, now: RemoteOpen.status().map { ($0.pid, $0.version) }) }
+    }
+    if args.contains("--status") {
+        guard let e = stands() else { print("Coldfall hasn't been updated this way yet."); exit(0) }
+        print(e.words); exit(e.code)
+    }
+    guard let app = RemoteOpen.status() else { print("Project Coldfall isn't running. Open the app on the Mac first."); exit(1) }
+    guard app.version != nil else { print("The Coldfall that's running is too old to update this way. Use Update Project Coldfall on the Mac once; nothing was done."); exit(1) }
+    let me = ProcessInfo.processInfo.environment["CLAUDE_DESK"].flatMap { $0.isEmpty ? nil : $0 }
+    let asked = Date().timeIntervalSince1970
+    guard let a = remote(RemoteOpen.Request(desk: "", action: "update", text: [args.contains("--check") ? "check" : "", args.contains("--no-pull") ? "no-pull" : ""].joined(separator: " "), from: me)) else { exit(1) }
+    print(a.message)
+    guard a.outcome == .updating else { exit(a.outcome == .cleared ? 0 : a.outcome == .notAllowed ? 4 : 1) }
+    let until = Date().addingTimeInterval(timeout)
+    while Date() < until {
+        Thread.sleep(forTimeInterval: 1)
+        guard let r = UpdateAsk.last(), r.time >= asked - 1, let e = stands() else { continue }
+        if case .going = e { continue }
+        print(e.words); exit(e.code)
+    }
+    print("Still updating. `coldfall-cli update --status` says how it ended.")
+    exit(3)
+
 case "close":
     // Wrap Up & Stop by asking (see CloseDesk): with no name, the desk this
     // runs in. Exit 0 closed (or, for itself, going to), 2 stayed open,
@@ -823,6 +853,9 @@ default:
       hosts              ssh hosts and Tailscale machines that could become desks
       connector          what the Family Connector has waiting (counts and ids, no words)
       open <desk> [--show]  start a desk in the running Coldfall, as a click does
+      update             update Coldfall and relaunch it, as the button does; running desks keep running
+                         (only when the person asks; --check only looks, --status how the last one ended, --no-pull;
+                         exit 0 updated, 3 still going, 4 not allowed; see can_update)
       close [desk]       wrap a desk up and stop it once its notes are saved; no name: the desk this runs in
                          (only when the person asks; exit 0 closed, 2 stayed open, 3 still saving, 4 not allowed; see close_from)
       running            which desks the running Coldfall has going, and how each is doing

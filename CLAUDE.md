@@ -153,6 +153,10 @@ desk's choices were last read on (see `PromptCheck` in the core), and `--termina
 the phone page and a Mac banner, and a phone notification in fixed words. `--terminal out.txt --feed --feed-notice`
 snapshots Needs You with a made-up one. Try it only in a throwaway home.
 
+`coldfall-cli update` is Update and relaunch without the button (see `UpdateAsk` in the core; `--check` only looks, `--status` says how
+the last one ended). It is still a relaunch: only with the person's go-ahead for that update. Try it with a throwaway copy of the bundle
+that has its own identifier, executable name, `LSEnvironment` home and `DWSourceRoot`, since the app is reopened by `open`.
+
 `coldfall-cli decide --from <desk> "question" --option "answer :: why" …` puts up a decision with answers to press (see `Decision` in the
 core, `Controller+Decisions.swift` in the app); `--feed-decision ask|confirm|sending` with `--terminal out.txt --feed` snapshots its cards.
 `--decide-selftest <desk>` (a throwaway home, questions asked from outside with the CLI) does the presses for real and quits.

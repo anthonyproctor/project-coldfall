@@ -6252,9 +6252,42 @@ do {
     check("close: a reminder isn't an answer", end(note: ("buy milk", 120)) == .waiting)
     check("close: stopped by hand isn't called saved", { if case .closed(let m) = end(running: false, seen: true) { return m.contains("before it confirmed") }; return false }())
     eq("close: sent something else, it stays", end(seen: true).code, 2)
+    // `coldfall-cli update`.
+    do {
+        var may = Desk(name: "hub", runtime: "claude"); may.canUpdate = true
+        let ds = [may, Desk(name: "deals", runtime: "claude")]
+        func out(_ who: String?, check: Bool = false, _ s: UpdateAsk.State = .init()) -> RemoteOpen.Outcome { UpdateAsk.decide(caller: who, desks: ds, check: check, s).outcome }
+        eq("update: the person may", out(nil), .updating)
+        eq("update: a desk that says can_update may", out("hub"), .updating)
+        eq("update: another may not", out("deals"), .notAllowed)
+        eq("update: nor one there's no entry for", out("stranger"), .notAllowed)
+        eq("update: nor even look", out("deals", check: true), .notAllowed)
+        eq("update: looking does nothing", out(nil, check: true), .cleared)
+        eq("update: never when it would end a desk", out(nil, .init(ends: ["work"])), .blocked)
+        check("update: and says which", UpdateAsk.decide(caller: nil, desks: ds, check: true, .init(ends: ["work", "api"])).message.contains("end api, work, which don't"))
+        eq("update: nor over an unsaved edit", out(nil, .init(unsaved: true)), .blocked)
+        eq("update: nor under an open question", out(nil, .init(dialog: true)), .blocked)
+        eq("update: nor twice at once", out(nil, .init(updating: true)), .busy)
+        eq("update: nor without source", out(nil, .init(source: false)), .empty)
+        func end(_ s: UpdateAsk.Run.Step, _ now: (Int32, String?)?, after: Double = 5) -> UpdateAsk.Ending {
+            UpdateAsk.ending(.init(s, why: "x", from: "v1", pid: 10, time: 100), now: now.map { (pid: $0.0, version: $0.1) }, at: 100 + after)
+        }
+        eq("update: building", end(.building, (10, "v1")).code, 3)
+        eq("update: closed to relaunch", end(.relaunching, nil).code, 3)
+        eq("update: back on the new one", end(.relaunching, (11, "v2")), .done("Updated from v1 to v2, and relaunched."))
+        check("update: back on the same one says so", end(.relaunching, (11, "v1")).words.contains("same version"))
+        eq("update: never came back", end(.relaunching, nil, after: 200).code, 1)
+        eq("update: never closed", end(.relaunching, (10, "v1"), after: 200).code, 1)
+        eq("update: died while building", end(.building, nil).code, 1)
+        eq("update: someone else restarted it while building", end(.building, (11, "v2")).code, 1)
+        check("update: failed says why, and that nothing changed", end(.failed, (10, "v1")).words.contains("x. The Coldfall that was running is untouched"))
+        eq("update: a failed step's last words", UpdateAsk.reason("building", code: 2, output: ["a", "", "b", "c", " d "]), "building failed (exit 2): b / c / d")
+        let p = testSandbox + "/canupdate.toml"; DeskConfig.write(ds, to: p)
+        eq("update: can_update survives a write", DeskConfig.load(path: p).map(\.canUpdate), [true, false])
+    }
 // Every action coldfall-cli sends has somewhere to go: `notify` had none in 0.3.94 and 0.3.95.
     for (a, to) in [(nil, .open), ("open", .open), ("read", .readOrSend), ("send", .readOrSend), ("sleep", .sleep), ("close", .close),
-                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide)] as [(String?, RemoteOpen.Route)] {
+                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide), ("update", .update)] as [(String?, RemoteOpen.Route)] {
         eq("cli: \(a ?? "no action") goes where it should", RemoteOpen.route(.init(desk: "deals", action: a)), to)
     }
     eq("cli: a request the app doesn't know isn't taken for opening the desk", RemoteOpen.route(.init(desk: "deals", action: "dance")), .unknown)
