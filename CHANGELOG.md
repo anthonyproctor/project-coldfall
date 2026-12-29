@@ -8,6 +8,10 @@ opens this file.
 
 ## [Unreleased]
 
+## [0.3.96] - 2026-12-28
+
+Desks can leave you reminders again, and Settings and themes behave.
+
 ### Fixed
 
 - **Desks can leave you reminders again.** Since 0.3.94 Coldfall refused every one (`coldfall-cli notify`), so a desk that needed you
@@ -2045,7 +2049,8 @@ First build.
 - Tests, CI, and guards that keep the core free of UI code and keep private
   paths out of the repo.
 
-[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.95...HEAD
+[Unreleased]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.96...HEAD
+[0.3.96]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.95...v0.3.96
 [0.3.95]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.94...v0.3.95
 [0.3.94]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.93...v0.3.94
 [0.3.93]: https://github.com/anthonyproctor/project-coldfall/compare/v0.3.92...v0.3.93
