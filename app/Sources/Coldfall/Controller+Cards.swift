@@ -125,7 +125,7 @@ extension Controller {
             return FeedPanel.Item(desk: name, runtime: d.runtime, icon: d.icon, reason: s.reason,
                                   prompt: choices(of: s, on: screen), tail: tail,
                                   unread: PromptCheck.unread(stamp(of: s), read: ui.choicesRead))
-        } + Notice.all().compactMap { n in
+        } + decisionCards() + Notice.all().compactMap { n in
             guard let d = desks.first(where: { $0.name == n.desk }), !d.hidden else { return nil }
             let stayed = n.text.hasPrefix(WrapUp.stayed(n.desk))
             return FeedPanel.Item(desk: n.desk, runtime: d.runtime, icon: d.icon, reason: stayed ? "stayed open" : "left you a reminder",

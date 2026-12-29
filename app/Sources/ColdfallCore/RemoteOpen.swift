@@ -70,6 +70,8 @@ public enum RemoteOpen {
         case slept, keptAwake
         /// `notify`: the desk's notice is up, or taken down (or there was none).
         case noticed, cleared, empty
+        /// `decide`: the desk's question is up.
+        case asked
         /// `send` to a desk under review: waiting in Needs You (RelayReview).
         case held
         /// `close`: wrapping up, or asked to; not by this desk; mid-work.
@@ -206,7 +208,7 @@ public enum RemoteOpen {
     /// taken for open. Then the check for that ran before the one for notices,
     /// so 0.3.94 and 0.3.95 refused every `notify`: one list now, tested
     /// against everything coldfall-cli sends.
-    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, unknown }
+    public enum Route: Equatable { case open, readOrSend, sleep, close, notify, decide, unknown }
     public static func route(_ r: Request) -> Route {
         switch r.action {
         case nil, "open": return .open
@@ -214,6 +216,7 @@ public enum RemoteOpen {
         case "sleep": return .sleep
         case "close": return .close
         case "notify", "unnotify": return .notify
+        case "decide", "undecide": return .decide
         default: return .unknown
         }
     }
@@ -278,6 +281,21 @@ public enum RemoteOpen {
             return Answer(.empty, "Nothing was put up: the notice was empty.")
         }
         return Answer(.noticed, "Put up a notice from \(r.desk) in Needs You.")
+    }
+
+    /// `coldfall-cli decide`: the question in `text`, as JSON, or none to take the desk's down.
+    public static func askDecision(_ r: Request, names: [String], hidden: Set<String>, now: Date = Date()) -> Answer {
+        if let no = unknownOrHidden(r.desk, names: names, hidden: hidden) { return no }
+        if r.action == "undecide" {
+            return Decision.clear(desk: r.desk, now: now) ? Answer(.cleared, "Took down \(r.desk)'s question.")
+                                                         : Answer(.cleared, "\(r.desk) had no question up.")
+        }
+        guard let d = r.text.flatMap({ try? JSONDecoder().decode(Decision.Item.self, from: Data($0.utf8)) }), d.desk == r.desk else {
+            return Answer(.empty, "Nothing was put up: the question couldn't be read.")
+        }
+        if let why = Decision.problem(d) { return Answer(.empty, why) }
+        Decision.add(d, now: now)
+        return Answer(.asked, "Asked in Needs You (decision \(d.id)). The answer will be typed here as a message. Carry on with what doesn't depend on it.")
     }
 
     static func unknownOrHidden(_ desk: String, names: [String], hidden: Set<String>) -> Answer? {

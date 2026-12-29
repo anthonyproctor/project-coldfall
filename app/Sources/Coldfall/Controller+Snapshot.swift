@@ -679,6 +679,21 @@ extension Controller {
                                                    + "Chrome window on the Mac, then I'll carry on with the price check.",
                                                    unread: "It stays until you dismiss it or a day passes, even if the desk is stopped.", notice: true))
                     }
+                    // `--feed-decision [confirm|sending]`: plus made-up decisions (coldfall-cli decide), one part way through.
+                    if let k = CommandLine.arguments.firstIndex(of: "--feed-decision"), let o = me.desks.first(where: { $0.runtime != "shell" }) {
+                        let a = Decision.Item(id: "a", desk: o.name, question: "Which account should the $1,200 come from?",
+                                              facts: ["Checking would drop to $840 before Friday's bills", "Savings has $9,300 and no transfer fee"],
+                                              options: [.init(label: "Use checking", why: "Tight until Friday"), .init(label: "Use savings", why: "Nothing else is due from it"),
+                                                        .init(label: "Wait until Friday", why: "The bill is due the 4th")], best: 1)
+                        let b = Decision.Item(id: "b", desk: o.name, question: "Send the reply to Sam?", facts: ["Sam asked twice since Monday"],
+                                              options: [.init(label: "Send it", why: "The dates are confirmed", confirm: "To: Sam\n\nSaturday works. We'll be there at 10 and bring the ladder."),
+                                                        .init(label: "Leave it")], best: 0)
+                        let next = k + 1 < CommandLine.arguments.count ? CommandLine.arguments[k + 1] : ""
+                        list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: a.question, prompt: nil, tail: "x", unread: "",
+                                                   decision: .init(item: a, state: next == "sending" ? .sending(1) : .asking)))
+                        list.append(FeedPanel.Item(desk: o.name, runtime: o.runtime, icon: o.icon, reason: b.question, prompt: nil, tail: "x", unread: "",
+                                                   decision: .init(item: b, state: next == "confirm" ? .confirming(0) : .asking)))
+                    }
                     // `--feed-pr`: plus a made-up pull request with a failing check, from the first agent desk.
                     if CommandLine.arguments.contains("--feed-pr"), let o = me.desks.first(where: { $0.runtime != "shell" }),
                        let p = PullRequest.parse(#"{"number":12,"title":"Cart totals round once, at the end","state":"OPEN","isDraft":false,"url":"https://example.com/pr/12","reviewDecision":"CHANGES_REQUESTED","headRefOid":"abc123","statusCheckRollup":[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"},{"name":"test (macOS)","status":"COMPLETED","conclusion":"FAILURE"}]}"#),

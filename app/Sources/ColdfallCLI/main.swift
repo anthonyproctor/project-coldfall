@@ -528,6 +528,26 @@ case "notify":
     print(a.message)
     exit(a.outcome == .noticed || a.outcome == .cleared ? 0 : 1)
 
+case "decide":
+    // A desk asking for a decision: a question, its facts, two to four
+    // answers and the one it would pick, shown in Needs You as buttons.
+    // Exit 0 when Coldfall has it, 2 when it can't be asked as given.
+    let req: RemoteOpen.Request
+    switch Decision.parse(Array(args.dropFirst())) {
+    case .wrong(let why): print(why + "\n" + Decision.usage); exit(2)
+    case .list:
+        out(Decision.all().map { ["desk": $0.desk, "id": $0.id, "question": $0.question, "options": $0.options.map(\.label), "time": $0.time] as [String: Any] }); exit(0)
+    case .clear(let d): req = RemoteOpen.Request(desk: d, action: "undecide")
+    case .ask(let q):
+        guard let j = try? JSONEncoder().encode(q) else { print("That couldn't be asked."); exit(1) }
+        req = RemoteOpen.Request(desk: q.desk, action: "decide", text: String(decoding: j, as: UTF8.self))
+    }
+    guard RemoteOpen.status() != nil else { print("Project Coldfall isn't running, so nobody was asked. Ask in the conversation instead."); exit(1) }
+    do { try RemoteOpen.submit(req) } catch { print("Couldn't reach Coldfall: \(error.localizedDescription)"); exit(1) }
+    guard let a = RemoteOpen.wait(for: req, timeout: 10) else { print("Coldfall didn't answer within 10 seconds."); exit(1) }
+    print(a.message)
+    exit(a.outcome == .asked || a.outcome == .cleared ? 0 : 1)
+
 case "read":
     // A desk's screen as text, without opening it. `--lines N` from the
     // bottom (default 60).

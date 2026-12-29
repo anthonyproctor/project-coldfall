@@ -6254,7 +6254,7 @@ do {
     eq("close: sent something else, it stays", end(seen: true).code, 2)
 // Every action coldfall-cli sends has somewhere to go: `notify` had none in 0.3.94 and 0.3.95.
     for (a, to) in [(nil, .open), ("open", .open), ("read", .readOrSend), ("send", .readOrSend), ("sleep", .sleep), ("close", .close),
-                    ("notify", .notify), ("unnotify", .notify)] as [(String?, RemoteOpen.Route)] {
+                    ("notify", .notify), ("unnotify", .notify), ("decide", .decide), ("undecide", .decide)] as [(String?, RemoteOpen.Route)] {
         eq("cli: \(a ?? "no action") goes where it should", RemoteOpen.route(.init(desk: "deals", action: a)), to)
     }
     eq("cli: a request the app doesn't know isn't taken for opening the desk", RemoteOpen.route(.init(desk: "deals", action: "dance")), .unknown)
@@ -6529,6 +6529,57 @@ do {
     check("notice: cleared", Notice.clear(desk: "work", now: t0.addingTimeInterval(12)))
     check("notice: clearing twice says there was none", !Notice.clear(desk: "work", now: t0.addingTimeInterval(12)))
     eq("notice: what's left", Notice.all(now: t0.addingTimeInterval(13)).map(\.desk), ["deals"])
+
+    // A desk asking for a decision (Decision, `coldfall-cli decide`).
+    do {
+        func ask(_ a: String...) -> Decision.Parsed { Decision.parse(a, now: t0) }
+        func wrong(_ p: Decision.Parsed) -> String? { if case .wrong(let w) = p { return w }; return nil }
+        guard case .ask(let q) = ask("--from", "work", "Send the reply", "to Sam?", "--fact", "Sam asked twice", "--option", "Send it :: The dates are set",
+                                     "--confirm", "To: Sam\n\nSaturday works.\u{1B}[31m", "--option", "Leave it", "--best", "leave it") else { check("decide: read", false); return }
+        eq("decide: the question", q.question, "Send the reply to Sam?")
+        eq("decide: the answers and why", q.options.map { "\($0.label)|\($0.why ?? "-")" }, ["Send it|The dates are set", "Leave it|-"])
+        eq("decide: what will be sent goes with the option before it, line breaks kept, escapes out", q.options.map(\.confirm), ["To: Sam\n\nSaturday works.", nil])
+        eq("decide: the recommended one comes first", q.order, [1, 0])
+        check("decide: no desk", wrong(ask("Why?", "--option", "a", "--option", "b")) != nil)
+        check("decide: one answer isn't a choice", wrong(ask("--from", "work", "Go?", "--option", "Yes")) != nil)
+        check("decide: nor five", wrong(ask("--from", "work", "Go?", "--option", "a", "--option", "b", "--option", "c", "--option", "d", "--option", "e")) != nil)
+        check("decide: two the same", wrong(ask("--from", "work", "Go?", "--option", "Yes", "--option", "yes")) != nil)
+        check("decide: a recommendation that isn't there", wrong(ask("--from", "work", "Go?", "--option", "a", "--option", "b", "--best", "c")) != nil)
+        check("decide: confirm with no option before it", wrong(ask("--from", "work", "Go?", "--confirm", "x", "--option", "a", "--option", "b")) != nil)
+        check("decide: what will be sent is refused when too long, never cut",
+              wrong(ask("--from", "work", "Go?", "--option", "a", "--confirm", String(repeating: "x", count: Decision.maxConfirm + 1), "--option", "b")) != nil)
+        check("decide: a mistyped flag isn't part of the question", wrong(ask("--from", "work", "Go?", "--option", "a", "--option", "b", "--bst", "a")) != nil)
+        eq("decide: taking it down", ask("--from", "work", "--clear"), .clear("work"))
+        eq("decide: the answer, as typed", Decision.message(q, 1),
+           "My answer to \"Send the reply to Sam?\": Leave it. If anything about it has changed since you asked, ask me again first. (decision \(q.id))")
+        check("decide: one that sends covers only what was shown", Decision.message(q, 0)?.contains("this covers only that") == true)
+        eq("decide: an answer that isn't there", Decision.message(q, 2), nil)
+
+        Decision.add(q, now: t0)
+        var other = q; other.id = "zz"; other.question = "Send the new version to Sam?"
+        Decision.add(other, now: t0)
+        eq("decide: asking again replaces the desk's last", Decision.all(now: t0).map(\.id), ["zz"])
+        check("decide: so an answer to the old one finds nothing", !Decision.clear(desk: "work", id: q.id, now: t0))
+        Decision.rename(from: "work", to: "office", now: t0)
+        eq("decide: follows a renamed desk", Decision.all(now: t0).map(\.desk), ["office"])
+        check("decide: kept for this account alone", ((try? FileManager.default.attributesOfItem(atPath: Decision.path))?[.posixPermissions] as? Int) == 0o600)
+        eq("decide: gone after a week", Decision.all(now: t0.addingTimeInterval(Decision.ttl + 1)), [])
+        check("decide: taken down", Decision.clear(desk: "office", now: t0) && Decision.all(now: t0).isEmpty)
+
+        func serve(_ desk: String, _ action: String, _ d: Decision.Item?) -> RemoteOpen.Outcome {
+            let j = d.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+            return RemoteOpen.askDecision(.init(desk: desk, action: action, text: j), names: ["work", "secret"], hidden: ["secret"], now: t0).outcome
+        }
+        eq("decide: asked", serve("work", "decide", q), .asked)
+        eq("decide: a desk can't ask as another", serve("work", "decide", { var x = q; x.desk = "secret"; return x }()), .empty)
+        eq("decide: nor a hidden one", serve("secret", "decide", { var x = q; x.desk = "secret"; return x }()), .hiddenDesk)
+        eq("decide: nothing to read", serve("work", "decide", nil), .empty)
+        eq("decide: checked again by the app", serve("work", "decide", { var x = q; x.options = []; return x }()), .empty)
+        eq("decide: and taken down", serve("work", "undecide", nil), .cleared)
+        eq("decide: with nothing left up", Decision.all(now: t0), [])
+        let need = ActivityModel.Need(desk: "work", what: "x", options: [], since: nil, kind: .decision)
+        check("decide: Activity says so and opens Needs You", need.tag == "DECISION" && need.main == "Open Needs You" && need.waits && !need.dismisses)
+    }
 
     // What the app does with the CLI's request.
     let names = ["deals", "work", "secret"], hidden: Set<String> = ["secret"]

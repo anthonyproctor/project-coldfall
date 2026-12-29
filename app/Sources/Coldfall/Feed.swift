@@ -40,14 +40,26 @@ final class FeedPanel: NSObject {
         var sourcing: SourcingCard? = nil
         /// Those buttons are for an agent with no desk yet (NewAgents).
         var newAgent = false
+        /// A decision it wants (Decision), and how far answering it has got.
+        var decision: DecisionCard? = nil
         struct SourcingCard: Equatable {
             let key: String
             /// Button titles, the first the main one.
             let buttons: [String]
         }
     }
+    struct DecisionCard: Equatable {
+        /// Picked but not told yet: `confirming` shows what will happen first,
+        /// `sending` is the moment to take it back in.
+        enum State: Equatable { case asking, confirming(Int), sending(Int) }
+        let item: Decision.Item
+        var state: State = .asking
+        var note: String? = nil
+    }
+    enum DecisionPress: Equatable { case pick(Int), confirm, back, dismiss }
     /// The same card's kind, for Activity.
     static func kind(_ it: Item) -> ActivityModel.Kind {
+        if it.decision != nil { return .decision }
         if it.relay != nil { return .message }
         if it.notice { return it.stayedOpen ? .stayedOpen : .reminder }
         if it.pr != nil { return .pullRequest }
@@ -81,6 +93,8 @@ final class FeedPanel: NSObject {
     /// A held message's buttons: its id and the choice. Returns a line to
     /// show on the card when it couldn't be done.
     var onRelay: ((String, RelayChoice) -> String?)?
+    /// A decision's buttons: its id and the press.
+    var onDecision: ((String, DecisionPress) -> Void)?
     /// A Claude sourcing card's button: its key and the button's place.
     /// Returns a line to show on the card, or nil when it's done.
     var onSourcing: ((String, Int) -> String?)?
@@ -214,6 +228,7 @@ final class FeedPanel: NSObject {
                 guard let id = it.relay else { return }
                 if let note = self?.onRelay?(id, c) { card?.say(note) } else { self?.refresh(force: true) }
             }
+            card.onDecision = { [weak self] p in if let id = it.decision?.item.id { self?.onDecision?(id, p) } }
             card.onSourcing = { [weak self, weak card] n in
                 guard let k = it.sourcing?.key else { return }
                 if let note = self?.onSourcing?(k, n) { card?.say(note) } else { self?.refresh(force: true) }
@@ -375,12 +390,14 @@ private final class FeedCard: NSView {
     var onSend: ((String) -> Void)?
     var onMemory: ((MemoryWindow.Action) -> Void)?
     var onRelay: ((FeedPanel.RelayChoice) -> Void)?
+    var onDecision: ((FeedPanel.DecisionPress) -> Void)?
     var onSourcing: ((Int) -> Void)?
     private var fixes: [FeedPanel.Item.Fix] = []
     private let note = NSTextField(labelWithString: "")
     private var options: [Prompt.Option] = []
     private var pr: PRWatch.Alert?
     private var setup: [SetupCheck.Finding] = []
+    private var isDecision = false
 
     init(_ it: FeedPanel.Item) {
         super.init(frame: .zero)
@@ -409,7 +426,7 @@ private final class FeedCard: NSView {
         // A task or proposal is about a repository, not a desk here.
         go.isHidden = it.sourcing != nil || it.setup != nil
         var tail: [NSView] = [go]
-        if it.notice || it.pr != nil || it.memory != nil || it.setup != nil, it.relay == nil {
+        if it.notice || it.pr != nil || it.memory != nil || it.setup != nil || it.decision?.state == .asking, it.relay == nil {
             let dismiss = NSButton(title: "Dismiss", target: self, action: #selector(dismissIt))
             dismiss.bezelStyle = .inline
             dismiss.isBordered = false
@@ -427,7 +444,7 @@ private final class FeedCard: NSView {
         let about = it.prompt.map { $0.context.joined(separator: "\n") } ?? it.tail
         let body = NSTextField(wrappingLabelWithString: about)
         // A notice is the agent's sentence to you, not a screen: ordinary type.
-        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil || it.sourcing != nil || it.setup != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        body.font = it.notice || it.pr != nil || it.memory != nil || it.relay != nil || it.sourcing != nil || it.setup != nil || it.decision != nil ? .systemFont(ofSize: 13) : .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         body.textColor = ui.text.withAlphaComponent(0.85)
         body.maximumNumberOfLines = it.prompt == nil ? 10 : Prompt.maxContext
         body.isSelectable = true
@@ -476,6 +493,8 @@ private final class FeedCard: NSView {
             row.orientation = .horizontal
             row.spacing = 8
             col.addArrangedSubview(row)
+        } else if let d = it.decision {
+            addDecision(d, to: col, body: body, why: why, head: head)
         } else if it.relay != nil {
             let approve = NSButton(title: "Approve and Send", target: self, action: #selector(relayApprove))
             approve.bezelStyle = .rounded
@@ -553,12 +572,73 @@ private final class FeedCard: NSView {
 
     func say(_ s: String) { note.stringValue = s; note.isHidden = false }
 
+    /// The question large, the facts under it, then the answers with the
+    /// recommended one first; or what is about to happen, and a way back.
+    private func addDecision(_ d: FeedPanel.DecisionCard, to col: NSStackView, body: NSTextField, why: NSTextField, head: NSStackView) {
+        let ui = Theme.ui, q = d.item
+        isDecision = true
+        why.stringValue = "needs a decision"
+        let ask = NSTextField(wrappingLabelWithString: q.question)
+        ask.font = .systemFont(ofSize: 15, weight: .semibold); ask.textColor = ui.text; ask.isSelectable = true
+        col.insertArrangedSubview(ask, at: 1)
+        ask.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+        body.maximumNumberOfLines = 0
+        body.stringValue = q.facts.map { "•  " + $0 }.joined(separator: "\n")
+        func button(_ title: String, _ sub: String?, _ sel: Selector, tag: Int = 0, main: Bool = false) -> NSButton {
+            let b = NSButton(title: title, target: self, action: sel)
+            b.bezelStyle = .rounded; b.controlSize = .large; b.tag = tag
+            if main { b.bezelColor = .controlAccentColor }
+            if let s = sub { b.toolTip = s }
+            return b
+        }
+        func line(_ s: String, dim: Bool = true) -> NSTextField {
+            let t = NSTextField(wrappingLabelWithString: s)
+            t.font = .systemFont(ofSize: 12.5); t.textColor = dim ? ui.dimText : ui.text; t.isSelectable = false
+            return t
+        }
+        switch d.state {
+        case .asking:
+            for n in q.order {
+                let o = q.options[n]
+                let b = button(o.label + (o.confirm == nil ? "" : "…"), o.why, #selector(decisionPick(_:)), tag: n, main: n == q.best)
+                b.setContentHuggingPriority(.required, for: .horizontal)
+                b.setContentCompressionResistancePriority(.required, for: .horizontal)
+                let words = [n == q.best ? "Recommended" : nil, o.why].compactMap { $0 }.joined(separator: ". ")
+                let row = NSStackView(views: [b, line(words)])
+                row.orientation = .horizontal; row.spacing = 10; row.alignment = .centerY
+                col.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+            }
+        case .confirming(let n):
+            col.addArrangedSubview(line("\(q.options[n].label). This is exactly what will happen:", dim: false))
+            let what = NSTextField(wrappingLabelWithString: q.options[n].confirm ?? "")
+            what.font = .systemFont(ofSize: 13); what.textColor = ui.text; what.isSelectable = true
+            let box = NSView(); box.wantsLayer = true; box.layer?.cornerRadius = 8; box.layer?.backgroundColor = ui.editor.cgColor
+            what.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(what)
+            NSLayoutConstraint.activate([what.topAnchor.constraint(equalTo: box.topAnchor, constant: 10), what.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -10),
+                                         what.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12), what.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12)])
+            col.addArrangedSubview(box)
+            box.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
+            let row = NSStackView(views: [button("Yes, \(q.options[n].label)", nil, #selector(decisionConfirm), main: true), button("Back", nil, #selector(decisionBack))])
+            row.orientation = .horizontal; row.spacing = 8
+            col.addArrangedSubview(row)
+        case .sending(let n):
+            let row = NSStackView(views: [line("Telling \(q.desk): \(q.options[n].label)", dim: false), button("Undo", nil, #selector(decisionBack))])
+            row.orientation = .horizontal; row.spacing = 10; row.alignment = .centerY
+            col.addArrangedSubview(row)
+        }
+        if let s = d.note { DispatchQueue.main.async { [weak self] in self?.say(s) } }
+    }
+    @objc private func decisionPick(_ b: NSButton) { onDecision?(.pick(b.tag)) }
+    @objc private func decisionConfirm() { onDecision?(.confirm) }
+    @objc private func decisionBack() { onDecision?(.back) }
+
     @objc private func pick(_ b: NSButton) {
         guard options.indices.contains(b.tag) else { return }
         onAnswer?(options[b.tag])
     }
     @objc private func goTo() { onGo?() }
-    @objc private func dismissIt() { onDismiss?() }
+    @objc private func dismissIt() { if onDecision != nil, isDecision { onDecision?(.dismiss) } else { onDismiss?() } }
     @objc private func fix(_ b: NSButton) { if fixes.indices.contains(b.tag) { onMemory?(fixes[b.tag].action) } }
     @objc private func relayApprove() { onRelay?(.approve) }
     @objc private func sourcingPick(_ b: NSButton) { onSourcing?(b.tag) }

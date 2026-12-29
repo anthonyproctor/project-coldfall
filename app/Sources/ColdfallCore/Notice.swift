@@ -26,7 +26,7 @@ public enum Notice {
     /// What a notice may say: one paragraph of plain text. Terminal escapes and
     /// other control characters are dropped, runs of space become one, and it is
     /// cut at `maxText`. Empty means there was nothing to say.
-    public static func clean(_ s: String) -> String {
+    public static func clean(_ s: String, max: Int = Notice.maxText) -> String {
         var out = ""
         // Inside an escape: after ESC, a CSI (ESC [ … final) or an OSC (ESC ] … BEL or ESC \\).
         enum Esc { case none, start, csi, osc, oscEsc }
@@ -45,8 +45,8 @@ public enum Notice {
             out.unicodeScalars.append(u)
         }
         let words = out.split(whereSeparator: { $0 == " " }).joined(separator: " ")
-        guard words.count > maxText else { return words }
-        return String(words.prefix(maxText - 1)) + "…"
+        guard words.count > max else { return words }
+        return String(words.prefix(max - 1)) + "…"
     }
 
     // Read again only when the file changes: the app asks every tick.

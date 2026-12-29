@@ -380,6 +380,7 @@ extension Controller {
         feed.onGo = { [weak self] n in n == MemoryWindow.card ? self?.openMemory() : self?.showDesk(named: n) }
         feed.onMemory = { [weak self] a in self?.memoryAction(a) }
         feed.onRelay = { [weak self] id, c in self?.relayChoice(id, c) }
+        feed.onDecision = { [weak self] id, p in self?.decide(id, p) }
         meter.onMac = { [weak self] in self?.openMemory() }
         memoryWindow.onAction = { [weak self] a in self?.memoryAction(a) }
         feed.onAnswer = { [weak self] n, p, o in self?.answer(desk: n, asked: p, with: o) }

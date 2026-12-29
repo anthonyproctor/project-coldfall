@@ -174,6 +174,10 @@ final class Controller: NSObject, NSApplicationDelegate, LocalProcessTerminalVie
     var phoneAlerted: [String: Date] = [:]
     let peek = PeekPanel()
     let feed = FeedPanel()
+    /// Decisions part way through being answered, by id (Controller+Decisions).
+    var decisionState: [String: FeedPanel.DecisionCard.State] = [:]
+    var decisionNotes: [String: String] = [:]
+    var decisionWork: [String: DispatchWorkItem] = [:]
     let changes = ChangesPanel()
     /// The Family Connector, when it runs and has let Coldfall in.
     let connector = ConnectorWatch()

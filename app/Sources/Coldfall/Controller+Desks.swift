@@ -518,6 +518,7 @@ extension Controller {
         prAlerts.removeAll { $0.desk == old }
         movedOnPaths.removeValue(forKey: old)
         Notice.clear(desk: old)
+        Decision.rename(from: old, to: new)
         ui.tabLayout.renamed(from: old, to: new)
     }
 
@@ -529,6 +530,7 @@ extension Controller {
         noticePhoned.removeValue(forKey: name)
         movedOnPaths.removeValue(forKey: name)
         Notice.clear(desk: name)
+        Decision.clear(desk: name)
         prBannered.removeValue(forKey: name); ui.prDismissed.removeValue(forKey: name)
         wrapNotes.removeValue(forKey: name); ui.wrapNoted.removeValue(forKey: name); ui.summarised.removeValue(forKey: name); ui.wrappedUp.removeValue(forKey: name)
         ui.wrapNext.removeValue(forKey: name); wraps.removeValue(forKey: name)

@@ -20,6 +20,7 @@ extension Controller {
                 case .sleep: serveSleep(r); continue
                 case .close: serveClose(r); changed = true; continue
                 case .notify: serveNotify(r); continue
+                case .decide: serveDecide(r); continue
                 case .unknown:
                     // From a newer coldfall-cli: never taken for "open".
                     if RemoteOpen.claim(r) { RemoteOpen.answer(r, RemoteOpen.Answer(.empty, "This Coldfall doesn't know how to \(r.action ?? ""). Update it first.")) }
