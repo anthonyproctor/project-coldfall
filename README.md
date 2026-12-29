@@ -413,6 +413,8 @@ Every test is a regression for a fault that actually shipped, not an invented ca
 
 ## Contributing
 
+**Changed something to fit how you work? Show us, even if it's messy.** Everyone uses AI differently, and what you changed says more than a feature request. Push it to your fork and post a link in [Discussions](../../discussions), or just describe it. It doesn't have to be finished, and you don't have to open a pull request.
+
 Bugs and features in [Issues](../../issues/new/choose); ideas, questions and polls in [Discussions](../../discussions). **👍 on an issue is the vote** — priorities are ranked by reactions, and every priority in the roadmap is currently one person's guess.
 
 Security touching process execution, file access, the phone inbox or the bridge goes to a private advisory rather than an issue: [SECURITY.md](SECURITY.md) says how, and what counts.
